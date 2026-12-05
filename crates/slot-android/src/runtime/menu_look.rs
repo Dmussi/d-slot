@@ -535,7 +535,7 @@ mod render {
             assert!(engine.menu_held.is_none());
         }
         // Refresh Library opens nothing: back to the shelf, where its scan shows.
-        engine.overlay = ShelfOverlay::Library { row: 5 };
+        engine.overlay = ShelfOverlay::Library { row: LIBRARY_REFRESH_ROW };
         engine.handle(Input::Key(96, true));
         assert_eq!(engine.overlay, ShelfOverlay::None);
         assert!(!engine.external_pending);
@@ -842,7 +842,7 @@ mod render {
         let pages: Vec<(&str, ShelfOverlay)> = vec![
             ("01_menu", ShelfOverlay::Menu { row: 1 }),
             ("02_library_top", ShelfOverlay::Library { row: 0 }),
-            ("03_library_end", ShelfOverlay::Library { row: 5 }),
+            ("03_library_end", ShelfOverlay::Library { row: LIBRARY_REFRESH_ROW }),
             ("03_saves_states", ShelfOverlay::SavesStates { row: 3 }),
             ("04_settings", ShelfOverlay::Settings { row: 1 }),
             ("05_systems", ShelfOverlay::ScreenSettings { row: 0 }),
@@ -860,9 +860,9 @@ mod render {
             shoot(&mut engine, &dir, &format!("{name}.png"));
         }
         // A long page on its way down a row.
-        engine.overlay = ShelfOverlay::Library { row: 4 };
+        engine.overlay = ShelfOverlay::Library { row: LIBRARY_ROMM_ROW };
         shoot(&mut engine, &dir, "13_slide_a.png");
-        engine.overlay = ShelfOverlay::Library { row: 5 };
+        engine.overlay = ShelfOverlay::Library { row: LIBRARY_REFRESH_ROW };
         for _ in 0..3 {
             engine.draw(0, || {});
             std::thread::sleep(std::time::Duration::from_millis(25));
