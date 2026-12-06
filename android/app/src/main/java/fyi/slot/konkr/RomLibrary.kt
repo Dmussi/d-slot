@@ -373,6 +373,9 @@ internal object RomLibrary {
                 "GBC" -> "gbc"
                 else -> "gb"
             } else extension
+        // A ZIP holding a disc image (or a playlist) counts only in its
+        // system's folder, like the image itself.
+        if (zipped && !Systems.discFile(embeddedExtension, disc)) return null
         val gba = embeddedExtension == "gba"
         val home = Systems.isHome(embeddedExtension)
         var homeHeader = Systems.HomeHeader("", "", false)
