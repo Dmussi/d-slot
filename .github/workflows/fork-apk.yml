@@ -15,7 +15,8 @@ on:
     branches: [retroarch-launch]
 
 permissions:
-  contents: read
+  # Publishing the build as a release, which D-Slot's updater reads.
+  contents: write
 
 jobs:
   fork-apk:
@@ -74,9 +75,15 @@ jobs:
           code="$(sed -nE 's/^ *versionCode = ([0-9]+)$/\1/p' "$gradle")"
           name="$(sed -nE 's/^ *versionName = "([^"]+)"$/\1/p' "$gradle")"
           test -n "$code" && test -n "$name"
+          # Each build is newer than the last: slot.'s version, then this
+          # repository's run number (D-Slot's updater compares them).
+          name="$name-dslot.${GITHUB_RUN_NUMBER}"
+          code=$((code * 1000 + GITHUB_RUN_NUMBER))
+          sed -i -E "s/^( *versionCode = )[0-9]+$/\1$code/; s/^( *versionName = )\"[^\"]+\"$/\1\"$name\"/" "$gradle"
+          grep -E '^ *version(Code|Name) = ' "$gradle"
           echo "VERSION_CODE=$code" >> "$GITHUB_ENV"
           echo "VERSION_NAME=$name" >> "$GITHUB_ENV"
-          echo "slot. $name ($code)"
+          echo "D-Slot $name ($code)"
       - name: Export Slot keycap graphics for Android Apps
         run: |
           cargo run --locked -p slot-ui --example export_apps_legend -- android/app/src/main/assets/apps_controls
@@ -113,6 +120,8 @@ jobs:
             export SLOT_SIGNING_STORE_PASSWORD="$FORK_KEYSTORE_PASSWORD"
             export SLOT_SIGNING_KEY_PASSWORD="$FORK_KEYSTORE_PASSWORD"
             export SLOT_SIGNING_KEY_ALIAS="$FORK_KEY_ALIAS"
+            # Only builds with the permanent key are published as updates.
+            echo "SIGNED=1" >> "$GITHUB_ENV"
             # The secrets checked before the build: a bad paste says so here.
             if ! keytool -list -keystore "$SLOT_SIGNING_STORE_FILE" -storepass "$FORK_KEYSTORE_PASSWORD" \
                 -alias "$FORK_KEY_ALIAS" > "$RUNNER_TEMP/keytool.log" 2>&1; then
@@ -134,6 +143,20 @@ jobs:
           APK=android/app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='com.dmussi.dslot'"
           mv "$APK" "$RUNNER_TEMP/D-Slot-${VERSION_NAME}.apk"
+      - name: Publish the release D-Slot updates from
+        if: env.SIGNED == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          apk="$RUNNER_TEMP/D-Slot-${VERSION_NAME}.apk"
+          cp "$apk" "$RUNNER_TEMP/D-Slot-${VERSION_NAME}-arm64.apk"
+          (cd "$RUNNER_TEMP" && sha256sum "D-Slot-${VERSION_NAME}-arm64.apk" > SHA256SUMS.txt)
+          gh release create "v${VERSION_NAME}" \
+            "$RUNNER_TEMP/D-Slot-${VERSION_NAME}-arm64.apk" "$RUNNER_TEMP/SHA256SUMS.txt" \
+            --repo "${{ github.repository }}" --target "${{ github.sha }}" \
+            --title "D-Slot ${VERSION_NAME}" \
+            --notes "$(git log -1 --pretty=%s%n%n%b)"
       - uses: actions/upload-artifact@v6
         with:
           name: D-Slot-${{ env.VERSION_NAME }}-arm64
