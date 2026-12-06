@@ -349,6 +349,9 @@ static RPC_DEFAULT_RESPONSIVE: AtomicBool = AtomicBool::new(false);
 pub(crate) static DEVICE_NAME: Mutex<(String, String)> = Mutex::new((String::new(), String::new()));
 // The GLES owner reports a stable selection, never dereferencing SAF URIs itself.
 static WARM_ROM_URI: Mutex<Option<String>> = Mutex::new(None);
+// The shelf's selected cart for a second display (Dmussi fork): platform
+// name, title and ROM URI, tab-separated; None in a game or a menu.
+pub(super) static SELECTED_CART: Mutex<Option<String>> = Mutex::new(None);
 // Read-only GL-owned library swap gate for Kotlin's background scanner.
 static LIBRARY_UPDATE_SAFE: AtomicBool = AtomicBool::new(false);
 // A12 diagnostic A/B. Default keeps A11 recovery; flag file selects legacy.
@@ -1010,6 +1013,20 @@ const SHORT_VALUES: [(&str, &str); 3] = [
 ];
 /// Labels too long for their value on a narrow screen (the RG Rotate's
 /// square one, Siham 2026-11-19).
+/// One line for the second display: tabs and newlines in a title would
+/// break Kotlin's split, so they become spaces.
+fn selected_cart_line(platform: &str, title: &str, uri: &str) -> String {
+    let clean = |text: &str| text.replace(['\t', '\n', '\r'], " ");
+    format!("{}\t{}\t{}", clean(platform), clean(title), clean(uri))
+}
+
+#[cfg(test)]
+#[test]
+fn selected_cart_line_keeps_three_fields() {
+    let line = selected_cart_line("Game Boy Advance", "Zelda\tMinish", "content://x/y");
+    assert_eq!(line.split('\t').collect::<Vec<_>>(), ["Game Boy Advance", "Zelda Minish", "content://x/y"]);
+}
+
 fn narrow_label(label: &str) -> &str {
     if out_w() >= 600 { return label; }
     match label {
@@ -11138,6 +11155,18 @@ impl Engine {
         let mut last = WARM_ROM_URI.lock().unwrap_or_else(|e|e.into_inner());
         if *last != candidate { *last = candidate; }
         drop(last);
+        let on_shelf = !self.inserted && self.game.is_none()
+            && self.pending_game.is_none() && !self.awaiting_game
+            && matches!(self.overlay, ShelfOverlay::None);
+        let selected = if on_shelf {
+            self.shelves[self.active].carts
+                .get(self.shelves[self.active].index)
+                .map(|cart| selected_cart_line(cart.platform.name(), cart.navigation_title(),
+                    &cart.rom.to_string_lossy()))
+        } else { None };
+        let mut shown = SELECTED_CART.lock().unwrap_or_else(|e|e.into_inner());
+        if *shown != selected { *shown = selected; }
+        drop(shown);
         let title_at = Instant::now();
         self.refresh_selected_title();
         crate::frame_watch::span(crate::frame_watch::SPAN_TITLE, title_at.elapsed());
