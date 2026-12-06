@@ -357,11 +357,13 @@ internal class SecondScreen(
                             else -> shown.art?.let { SecondScreenArt.picture(app, it, current.platform, current.uri) }
                         }
                     } catch (_: Exception) { null }
+                    // D-Slot's own record of the game's play (PlayStats).
+                    val played = if (shown == Page.INFO) playedText(app, current.uri) else null
                     val bitmap = (result as? File)?.let { BitmapFactory.decodeFile(it.absolutePath) }
                     main.post {
                         if (mine != token) return@post
                         if (shown == Page.INFO) {
-                            facts.text = infoText(result as? SecondScreenArt.Info)
+                            facts.text = infoText(result as? SecondScreenArt.Info, played)
                         } else {
                             picture.setImageBitmap(bitmap)
                             if (bitmap == null) {
@@ -375,13 +377,14 @@ internal class SecondScreen(
             } catch (_: java.util.concurrent.RejectedExecutionException) { }
         }
 
-        private fun infoText(info: SecondScreenArt.Info?): String {
+        private fun infoText(info: SecondScreenArt.Info?, played: String?): String {
+            val head = played?.let { it + "\n\n" }.orEmpty()
             if (info == null || info.isEmpty()) {
-                return if (ScreenScraperAccount.login(context) == null)
+                return head + if (ScreenScraperAccount.login(context) == null)
                     "Sign in to ScreenScraper in Settings > Artwork for game info."
                 else "No game info found."
             }
-            return buildString {
+            return head + buildString {
                 if (info.name.isNotBlank()) appendLine(info.name)
                 listOf(info.year, info.genre).filter { it.isNotBlank() }.joinToString(" · ")
                     .takeIf { it.isNotBlank() }?.let { appendLine(it) }
@@ -394,6 +397,16 @@ internal class SecondScreen(
     }
 
     companion object {
+        /** Last played, play time and launches of a game played from
+         *  D-Slot, or null (off the UI thread: it may read the file). */
+        internal fun playedText(context: Context, uri: String): String? = try {
+            val format = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM,
+                java.text.DateFormat.SHORT)
+            PlayStats.lines(PlayStats.get(context.filesDir, GameKeys.name(uri))) { at ->
+                format.format(java.util.Date(at))
+            }
+        } catch (_: Exception) { null }
+
         private const val TAG = "SecondScreen"
         private const val POLL_MS = 200L
         private const val LOST_WAIT_MS = 2_000L

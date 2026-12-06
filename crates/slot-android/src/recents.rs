@@ -1,9 +1,10 @@
-//! Slot v1.7 ten-entry Recents rack, isolated in private Android storage.
+//! Slot v1.7's Recents rack (30 games in D-Slot, ten upstream), isolated in
+//! private Android storage.
 //! Preserve actual ROM/SRAM/RTC locations; only remember stable ROM URIs.
 use std::path::Path;
 use slot_store::Cart;
 const FILE: &str = "konkr-recents.json";
-const MAX: usize = 10;
+const MAX: usize = 30;
 
 pub fn load(root: &Path) -> Vec<String> {
     std::fs::read(root.join(FILE)).ok()
@@ -42,14 +43,14 @@ pub fn carts(ids: &[String], base: &[&[Cart]]) -> Vec<Cart> {
 mod tests {
     use super::*;
     #[test]
-    fn actual_launch_is_most_recent_and_never_duplicates_or_exceeds_ten() {
+    fn actual_launch_is_most_recent_and_never_duplicates_or_exceeds_thirty() {
         let mut recent=vec![];
-        for i in 0..15 { recent=append_previous(&recent,&format!("content://game/{i}")); }
-        assert_eq!(recent.len(),10);
-        assert_eq!(recent[0],"content://game/14");
-        assert_eq!(recent[9],"content://game/5");
+        for i in 0..35 { recent=append_previous(&recent,&format!("content://game/{i}")); }
+        assert_eq!(recent.len(),MAX);
+        assert_eq!(recent[0],"content://game/34");
+        assert_eq!(recent[29],"content://game/5");
         let again=append_previous(&recent,"content://game/9");
-        assert_eq!(again.len(),10);
+        assert_eq!(again.len(),MAX);
         assert_eq!(again[0],"content://game/9");
         assert_eq!(again.iter().filter(|s|s.ends_with("/9")).count(),1);
     }

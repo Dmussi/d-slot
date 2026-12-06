@@ -2931,6 +2931,7 @@ class MainActivity : Activity() {
                         if (problem == null) {
                             externalGame = rawUri
                             externalSaveGame = saveSync?.first
+                            externalPlayStarted(rawUri)
                             uiHandler.removeCallbacks(externalGameFallback)
                             uiHandler.postDelayed(externalGameFallback, 5_000L)
                         }
@@ -5307,7 +5308,42 @@ class MainActivity : Activity() {
         val uri = externalGame ?: return
         externalGame = null
         externalSavesAfter()
+        externalPlayEnded()
         nativeGameError(uri, "quiet:Played in another emulator")
+    }
+
+    /** The game played in another emulator and when it left (main thread
+     *  only): its play time is the time until D-Slot is back (PlayStats). */
+    private var externalPlay: Pair<String, Long>? = null
+    private val playStatsWorker = Executors.newSingleThreadExecutor { task ->
+        Thread(task, "dslot-play-stats").apply { isDaemon = true }
+    }
+
+    /** A game left for its emulator: last played now, one more launch. */
+    private fun externalPlayStarted(rawUri: String) {
+        externalPlay = rawUri to SystemClock.elapsedRealtime()
+        val now = System.currentTimeMillis()
+        val dir = filesDir
+        playStats { PlayStats.update(dir, GameKeys.name(rawUri)) { PlayStats.launched(it, now) } }
+    }
+
+    /** D-Slot is back: the session's time is added (not when absurd). */
+    private fun externalPlayEnded() {
+        val (rawUri, since) = externalPlay ?: return
+        externalPlay = null
+        val played = SystemClock.elapsedRealtime() - since
+        val dir = filesDir
+        playStats { PlayStats.update(dir, GameKeys.name(rawUri)) { PlayStats.ended(it, played) } }
+    }
+
+    private fun playStats(work: () -> Unit) {
+        try {
+            playStatsWorker.execute {
+                try { work() } catch (error: Exception) { SlotLog.w(TAG, "Play stats not kept", error) }
+            }
+        } catch (error: Exception) {
+            SlotLog.w(TAG, "Play stats not queued", error)
+        }
     }
 
     /** The game in RetroArch whose save syncs with RomM when D-Slot is

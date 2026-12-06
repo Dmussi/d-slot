@@ -868,6 +868,9 @@ const SYSTEM_ORDER: [Platform; 15] = [
 const SYSTEM_TITLES: [usize; 15] = [91, 92, 93, 121, 122, 123, 157, 158, 159, 160, 161, 162, 180, 182, 183];
 // Special racks follow the supported platforms, not hard-coded GB-era indices.
 const RECENTS_RACK: usize = Platform::ALL.len();
+/// MainActivity's "quiet:" GameError when D-Slot is back from a game it
+/// sent to another emulator (RetroArch or a standalone app).
+const EXTERNAL_RETURN: &str = "Played in another emulator";
 const FAVORITES_RACK: usize = RECENTS_RACK + 1;
 /// The 3.0 test shelf (3.0.0-cartes1), after Library > RomM's rack.
 const TEST_RACK: usize = Platform::ALL.len() + 4;
@@ -4961,6 +4964,10 @@ impl Engine {
                     set_message(text.to_string());
                 } else if let Some(why) = message.strip_prefix("quiet:") {
                     crate::game::log_launch_timing(&format!("Launch cancelled: {why}"));
+                    // Back from a game played in another emulator: it was
+                    // played, so it goes first on Recents (its cart is still
+                    // the selected one, seated until now).
+                    if why == EXTERNAL_RETURN { self.record_recent(); }
                 } else {
                     set_error_message(game_error_text(&message), &message);
                 }
