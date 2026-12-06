@@ -1,286 +1,45 @@
 GB: File:Game-Boy-FL.png
-    found: File:Game-Boy-Original.jpg
-    found: File:Game-Boy-Camera.jpg
-    found: File:Nintendo-Game-Boy-Advance-Milky-Blue-FL.jpg
-    found: File:Nintendo-Super-Game-Boy-JP-2.jpg
-    found: File:Nintendo-Game-Boy-Advance-Purple-FL.jpg
-    found: File:GameCube-Game-Boy-Player.jpg
-    found: File:Game-Boy-FL.jpg
-    found: File:Game-Boy-Original.png
-    found: File:Nintendo-Super-Game-Boy-JP.jpg
-    found: File:Nintendo-Game-Boy-Advance-Black-FL.png
-    found: File:Nintendo-Game-Boy-Color-FL.jpg
-    found: File:Nintendo-Game-Boy-Advance-Black-FL.jpg
-    found: File:Nintendo-Game-Boy-Advance-Milky-Blue-FL.png
-    found: File:Game-Boy-Light-Motherboard-Bottom.jpg
-    found: File:Game-Boy-Pocket-FL.jpg
-    found: File:Game-Boy-Pocket-FR.jpg
-    found: File:Game-Boy-Light-FL.jpg
-    found: File:Game-Boy-Pocket-FL.png
     saved 526x640
 GBC: File:Nintendo-Game-Boy-Color-FL.png
-    found: File:Nintendo-Game-Boy-Advance-Milky-Blue-FL.jpg
-    found: File:WonderSwan-Color-Blue-Left.jpg
-    found: File:Nintendo-Game-Boy-Color-FL.jpg
-    found: File:Game-Boy-Color-Yellow.jpg
-    found: File:Nintendo-Game-Boy-Color-FR.jpg
-    found: File:Nintendo-Game-Boy-Color-Cartridge.jpg
-    found: File:Nintendo-Game-Boy-Advance-Purple-FL.jpg
-    found: File:Nintendo Game Boy Color RAM.jpg
-    found: File:Nintendo Game Boy Color AMP.jpg
-    found: File:Nintendo-Game-Boy-Color-FL.png
-    found: File:Nintendo-Game-Boy-Color-BL.jpg
-    found: File:Nintendo-Game-Boy-Color-Motherboard-buttoms.jpg
-    found: File:Nintendo-Game-Boy-Color-BR.jpg
-    found: File:Nintendo-Game-Boy-Color-Motherboard-Top.jpg
-    found: File:Nintendo Game Boy Color crystal oscillator.jpg
-    found: File:Nintendo Game Boy Color LCD bias generator.jpg
-    found: File:Game-Boy-Color-Purple.jpg
-    found: File:Nintendo Game Boy Color CPU CGB.jpg
-    found: File:Nintendo-Game-Boy-Color-Motherboard-Bottom.jpg
-    found: File:Nintendo-Game-Boy-Color-Motherboard-Bottom volume potentiometer.jpg
     saved 464x640
 GBA: File:Nintendo-Game-Boy-Advance-Purple-FL.png
-    found: File:Nintendo-Game-Boy-Advance-Milky-Blue-FL.jpg
-    found: File:Nintendo-Game-Boy-Advance-Purple-FL.jpg
-    found: File:Nintendo-Game-Boy-Advance-Black-FL.png
-    found: File:Nintendo-Game-Boy-Advance-Milky-Blue-FL.png
-    found: File:Nintendo-Game-Boy-Advance-Black-FL.jpg
-    found: File:Nintendo-Game-Boy-Advance-Purple-FL cropped.jpg
-    found: File:Nintendo-Game-Boy-Advance-White-FL.jpg
-    found: File:Game-Boy-Advance-Player.jpg
-    found: File:Nintendo-Game-Boy-Advance-Cartridge.jpg
-    found: File:Nintendo-Game-Boy-Advance-Headphone-Adapter.jpg
-    found: File:Nintendo-Game-Boy-Advance-Rose-Colored-Gaming-Original-Game-Boy.jpg
-    found: File:Nintendo-Game-Boy-Advance-Purple-FL.png
-    found: File:Nintendo-Game-Boy-Advance-Rose-Colored-Gaming-Super-NES.jpg
-    found: File:Nintendo-Game-Boy-Advance-Rose-Colored-Gaming-Super-Famicom.jpg
-    found: File:Nintendo-Game-Boy-Advance-Pink-FL.jpg
-    found: File:Nintendo-Game-Boy-Advance-SP-Battery.jpg
     saved 640x418
 NES: File:NES-Console-Set.png
-    found: File:FC-Twin-Console-Set-H.jpg
-    found: File:NES-Console-Set.png
-    found: File:NES-Console-Set.jpg
-    found: File:NES-101-Console-Set.jpg
-    found: File:Hyperkin-RetroN-Console-Set.jpg
-    found: File:SNES-Mod1-Console-Set.jpg
     saved 640x330
 SNES: File:SNES-Mod1-Console-Set.jpg
-    found: File:SNES-Model-2-Set.jpg
-    found: File:SNES-Model-2-Set.png
-    found: File:SNES-Mod1-Console-Set.jpg
     saved 640x305
 N64: File:N64-Console-Set.png
-    found: File:N64-Console-Set.png
-    found: File:N64-Console-Set.jpg
-    found: File:N64-Console-Bottom.jpg
     saved 640x344
 GC: File:GameCube-Console-Set.png
-    found: File:GameCube-Set.jpg
-    found: File:GameCube-Silver-Optional-Set.jpg
-    found: File:Panasonic-Q-Console-Set.png
-    found: File:GameCube-Console-Set.png
     saved 640x352
 NDS: File:Nintendo-DS-Lite-Black-Open.png
-    found: File:Nintendo-3DS-XL-angled.jpg
-    found: File:Nintendo-DS-Fat-Blue.jpg
-    found: File:Nintendo DS montage.png
-    found: File:Nintendo-DS-Styli.jpg
-    found: File:Nintendo-DS-Lite-w-stylus.png
-    found: File:Nintendo-DS-Mk1-wifi (cropped).jpg
-    found: File:Nintendo-DS-Mk1-Motherboard-Top.jpg
-    found: File:Nintendo-DS-Mk1-power management (cropped).jpg
-    found: File:Nintendo-DS-Lite-Motherboard-Bottom.jpg
-    found: File:Nintendo-DS-Lite-Motherboard-Top.jpg
-    found: File:Nintendo-2DS-angle.jpg
-    found: File:Nintendo-DS-Mk1-Motherboard-Bottom.jpg
-    found: File:Intelligent-Systems-Nintendo-DS-Nitro-Burner.jpg
-    found: File:Nintendo-Wii-DS-Buffalo-Wifi-USB-Connector.jpg
-    found: File:Nintendo-ds-lite-black.jpg
-    found: File:Game-Boy-Nintendo-DS-Slots.jpg
-    found: File:Nintendo-2DS-angle.png
-    found: File:Nintendo-3DS-XL-angled.png
     saved 640x532
 N3DS: File:Nintendo-3DS-AquaOpen.png
-    found: File:Nintendo-3DS-AquaOpen.jpg
-    found: File:Nintendo-3DS-XL-angled.jpg
-    found: File:Nintendo-3DS-AquaOpen.png
-    found: File:Nintendo-3DS-XL-angled.png
-    found: File:Nintendo 3DS circle pad.jpg
-    found: File:Nintendo-2DS-angle.jpg
-    found: File:Nintendo-2DS-angle.png
     saved 640x580
 MD: File:Sega-Mega-Drive-JP-Mk1-Console-Set.png
-    found: File:Sega-Mega-Drive-JP-Mk1-Console-Set.jpg
-    found: File:Sega-Mega-Drive-JP-Mk1-Console-Set.png
-    found: File:Sega-Genesis-NA-Mk2-Console-Set.png
-    found: File:Sega-Genesis-Mod3-Set.jpg
-    found: File:Sega-Genesis-Mod2-Set.jpg
-    found: File:Sega-Genesis-Mod1-Set.png
-    found: File:Sega-Genesis-Mod1-Set.jpg
-    found: File:Sega-Genesis-Mod2-Set.png
-    found: File:Genesis-CDX-Console-Set.jpg
-    found: File:Sega-CD-Model1-Set.jpg
-    found: File:Sega-CD-Model2-Set.jpg
-    found: File:Sega-CD-Model2-Set.png
-    found: File:Victor-WonderMega-RG-M2-Console-Set.jpg
     saved 640x305
 SMS: File:Sega-Master-System-Set.png
-    found: File:Sega-Master-System-Set.jpg
-    found: File:Sega-Master-System-MkII-Console-FL.png
-    found: File:Sega-Master-System-Game-Cartridge-1.jpg
-    found: File:Sega-Master-System-Controllers.jpg
-    found: File:Sega-Master-System-Set.png
-    found: File:Sega-Master-System-Console-FL.jpg
-    found: File:Sega-Master-System-Console-FL.png
-    found: File:Sega-Master-System-Console-FR.jpg
-    found: File:Sega-Master-System-Control-Stick.jpg
-    found: File:Sega-Master-System-Console-BL.jpg
-    found: File:Sega-Master-System-Console-BR.jpg
-    found: File:Sega-Master-System-MkII-wController.jpg
-    found: File:Sega-Master-System-Super-Tennis-Card.jpg
-    found: File:Sega-Master-System-Game-Cartridge-2.jpg
-    found: File:Sega-Master-System-MkII-Black-Motherboard-1.jpg
-    found: File:Sega-Master-System-MkII-Black-Open-1.jpg
-    found: File:Sega-Master-System-MkII-Black-Motherboard-4.jpg
-    found: File:Sega-Master-System-MkII-Black-Open-3.jpg
-    found: File:Sega-Master-System-Mk1-Motherboard-BR.jpg
-    found: File:Sega-Master-System-MkII-Black-Motherboard-3.jpg
     saved 640x337
 GG: File:Sega-Game-Gear-WB.png
-    found: File:Game-Gear-Handheld.jpg
-    found: File:Sega-Game-Gear-FR.jpg
-    found: File:Sega-Game-Gear-Handheld-04.jpg
-    found: File:Sega-Game-Gear-Handheld-01.jpg
-    found: File:Sega-Game-Gear-Handheld-03.jpg
-    found: File:Sega-Game-Gear-Open-04.jpg
-    found: File:Sega-Game-Gear-Motherboard-03.jpg
-    found: File:Sega-Game-Gear-Open-03.jpg
-    found: File:Sega-Game-Gear-Open-01.jpg
-    found: File:Sega-Game-Gear-Motherboard-05.jpg
-    found: File:Sega-Game-Gear-Motherboard-02.jpg
-    found: File:Sega-Game-Gear-Handheld-02.jpg
-    found: File:Sega-Game-Gear-Motherboard-01.jpg
-    found: File:Sega-Game-Gear-wTv-Tuner.jpg
-    found: File:Sega-Game-Gear-Open-02.jpg
-    found: File:Sega-Game-Gear-Motherboard-04.jpg
-    found: File:Sega-Game-Gear-LCD-Element-02.jpg
-    found: File:Sega-Game-Gear-Daughter-Board-2.jpg
-    found: File:Sega-Game-Gear-LCD-Element-01.jpg
-    found: File:Sega-Game-Gear-Daughter-Board-1.jpg
     saved 640x388
-DC: NOTHING
+DC: File:Sega-Dreamcast-Console-FL.png
+    saved 640x448
 PSX: File:PSX-Console-wController.png
-    found: File:PSX-Console-wController.jpg
-    found: File:PSX-Console-wController.png
-    found: File:PSX-Memory-Card.jpg
-    found: File:PSX-Memory-Card.png
-    found: File:PSX-DualShock-Controller.jpg
     saved 640x290
 PSP: File:Sony-PSP-1000-Body.png
-    found: File:Psp-1000.jpg
-    found: File:Sony-PSP-1000-Body.jpg
-    found: File:Sony-PSP-1000-Body.png
-    found: File:PSP 1000 circle pad.jpg
-    found: File:Psp-battery-types.jpg
-    found: File:Psp-battery-charger.jpg
-    found: File:PlayStation-Vita-1101-FL.jpg
-    found: File:PlayStation-Vita-1101-FL.png
-    found: File:PlayStation-Vita-1101-FR.jpg
-    found: File:PlayStation-Vita-1101-BL.jpg
-    found: File:PlayStation-Vita-1101-BR.jpg
     saved 640x348
 PCE: File:PC-Engine-Console-Set.png
-    found: File:PC-Engine-Console-Set.png
-    found: File:PC-Engine-Console-Set.jpg
-    found: File:NEC-PC-Engine-Console-FL.jpg
-    found: File:NEC-PC-Engine-Console-BL.jpg
-    found: File:NEC-PC-Engine-Console-FR.jpg
-    found: File:NEC-PC-Engine-Console-FL.png
-    found: File:NEC-PC-Engine-Console-BR.jpg
-    found: File:NEC-PC-Engine-Core-Grafx-Console-FR.jpg
-    found: File:NEC-PC-Engine-Core-Grafx-Console-BR.jpg
-    found: File:NEC-PC-Engine-Core-Grafx-Console-BL.jpg
-    found: File:NEC-PC-Engine-Core-Grafx-Console-FL.jpg
-    found: File:NEC-PC-Engine-Core-Grafx-II-Console-BR.jpg
-    found: File:NEC-PC-Engine-Core-Grafx-II-Console-FL.jpg
-    found: File:NEC-PC-Engine-Core-Grafx-II-Console-BL.jpg
-    found: File:NEC-PC-Engine-Core-Grafx-II-Console-FR.jpg
     saved 640x256
-NEOGEO: NOTHING
-    found: File:Neo-Geo-CD-TopLoader-wController-FL.jpg
-    found: File:Neo-Geo-AES-BR.jpg
-    found: File:Neo-Geo-AES-FL.png
-    found: File:Neo-Geo-AES-Opened-FL.jpg
-    found: File:Neo-Geo-AES-Opened-BR.jpg
-    found: File:Neo-Geo-AES-Opened-BL.jpg
-    found: File:Neo-Geo-AES-BL.jpg
-    found: File:Neo-Geo-AES-FR.jpg
-    found: File:Neo-Geo-AES-FL.jpg
-    found: File:Neo-Geo-AES-Power-Supply.jpg
-    found: File:Neo-Geo-AES-Controller-FL.jpg
-    found: File:Neo-Geo-AES-Controller-BR.jpg
-    found: File:Neo-Geo-AES-Controller-BL.jpg
-    found: File:Neo-Geo-AES-Controller-FR.jpg
-    found: File:Neo-Geo-AES-Opened-FR.jpg
-    found: File:Neo-Geo-AES-Composite-Cable.jpg
-    found: File:Neo-Geo-CD-TL-BR.jpg
-    found: File:Neo-Geo-AES-Cartridge-Bottom.jpg
+NEOGEO: File:Neo-Geo-AES-FL.png
+    saved 640x378
 NGP: File:Neo-Geo-Pocket-Color-Blue-Left.png
-    found: File:Neo Geo Pocket Sides.jpg
-    found: File:Neo Geo Pocket Motherboard Front.jpg
-    found: File:Neo-Geo-Pocket-Anthra-Left.jpg
-    found: File:Neo Geo Pocket Flat Back.jpg
-    found: File:Neo Geo Pocket Flat Front.jpg
-    found: File:Neo Geo Pocket Color Front.jpg
-    found: File:Neo Geo Pocket Flat Front Interior.jpg
-    found: File:Neo Geo Pocket Flat Back Interior.jpg
-    found: File:Neo Geo Pocket Flat Back 2.jpg
-    found: File:Neo Geo Pocket Motherboard Back.jpg
-    found: File:Neo-Geo-Pocket-Color-Blue-Left.jpg
-    found: File:Neo-Geo-Pocket-Color-Anthra-Left.jpg
-    found: File:Neo Geo Pocket Color Back Interior.jpg
-    found: File:Neo Geo Pocket Color Top Interior.jpg
-    found: File:Neo Geo Pocket Color Back 2.jpg
-    found: File:Neo Geo Pocket Color Back 1.jpg
-    found: File:Neo-Geo-Pocket-Batteries.jpg
-    found: File:Neo-Geo-Pocket-Anthra-Left.png
-    found: File:Neo-Geo-Pocket-Color-w-batteries.jpg
-    found: File:Neo-Geo-Pocket-Color-Blue-Left.png
     saved 640x462
 WS: File:WonderSwan-Color-Blue-Left.png
-    found: File:WonderSwan-Black-Left.jpg
-    found: File:WonderSwan-Color-Blue-Left.jpg
-    found: File:WonderSwan-WonderWave-PocketStation.jpg
-    found: File:SwanCrystal-Wine-Left.jpg
-    found: File:WonderSwan-Color-Blue-Left.png
-    found: File:WonderSwan-Color-Back-wBattery.jpg
-    found: File:WonderSwan-Black-Left.png
-    found: File:Wonder-Swan-Crystal.jpg
-    found: File:SwanCrystal-Wine-Left.png
-    found: File:Neo-Geo-Pocket-Color-Blue-Left.png
-    found: File:Neo-Geo-Pocket-Anthra-Left.png
     saved 640x439
 LYNX: File:Atari-Lynx-I-Handheld.png
-    found: File:Atari-Lynx-Carrying-Case.jpg
-    found: File:Atari-Lynx-Handheld-Angled.jpg
-    found: File:Atari-Lynx-Back-Top.jpg
-    found: File:Atari-Lynx-Front-Top.jpg
-    found: File:Atari-Lynx-Back-Botton.jpg
-    found: File:Atari-Lynx-Flat-Front.jpg
-    found: File:Atari-Lynx-Front-Bottom.jpg
-    found: File:Atari-Lynx-Cig-Lighter-Adapter.jpg
-    found: File:Atari-Lynx-II-RAM.jpg
-    found: File:Atari-Lynx-I-Handheld.png
-    found: File:Atari-Lynx-I-Sun-Visor.jpg
-    found: File:Atari-Lynx-II-Handheld-Angled.jpg
-    found: File:Atari-Lynx-II-Motherboard cpu.jpg
-    found: File:Atari-Lynx-II-Front-Flat.jpg
-    found: File:Atari-Lynx-II-Top-Laid.jpg
-    found: File:Atari-Lynx-II-Front-Laid.jpg
-    found: File:Atari-Lynx-II-Back-Flat.jpg
-    found: File:Atari-Lynx-II-Motherboard gpu.jpg
-    found: File:Atari-Lynx-II-Handheld-Angled.png
     saved 640x368
 POKEMINI: NOTHING
+    found: File:Pokémon mini system.jpg | CC BY-SA 3.0 | Sesu Prime | not taken
+    found: File:Pokemon mini logo.svg | Public domain | Nintendo | not taken
+    found: File:PokemonMini.JPG | CC BY-SA 3.0 |  | not taken
+    found: File:Pokemon mini.png | CC BY-SA 3.0 | Sesu Prime | not taken
