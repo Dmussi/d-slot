@@ -91,7 +91,13 @@ pub fn console_photo(platform: Platform) -> Option<&'static [u8]> {
         Platform::Psp => include_bytes!("../../../assets/consoles/photos/PSP.webp"),
         Platform::Dc => include_bytes!("../../../assets/consoles/photos/DC.webp"),
         Platform::Gc => include_bytes!("../../../assets/consoles/photos/GC.webp"),
-        Platform::Pokemini | Platform::Pico8 | Platform::Switch => return None,
+        // The Switch's once the Console photos workflow has fetched it
+        // (build.rs looks for the file).
+        #[cfg(switch_photo)]
+        Platform::Switch => include_bytes!("../../../assets/consoles/photos/SWITCH.webp"),
+        #[cfg(not(switch_photo))]
+        Platform::Switch => return None,
+        Platform::Pokemini | Platform::Pico8 => return None,
     })
 }
 
@@ -111,8 +117,9 @@ mod tests {
         let with = Platform::ALL.into_iter().filter_map(console_photo).inspect(|photo| {
             assert!(photo.len() > 1000 && &photo[..4] == b"RIFF" && &photo[8..12] == b"WEBP");
         }).count();
-        // All but the Pokemon mini, PICO-8 and the Switch, which have none yet.
-        assert_eq!(with, Platform::ALL.len() - 3);
+        // All but the Pokemon mini and PICO-8, which have none yet, and the
+        // Switch until its photo is fetched.
+        assert_eq!(with, Platform::ALL.len() - 3 + usize::from(cfg!(switch_photo)));
     }
 
     #[test]
