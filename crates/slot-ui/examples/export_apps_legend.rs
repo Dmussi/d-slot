@@ -68,6 +68,7 @@ fn export(destination: &std::path::Path) -> Result<(), Box<dyn std::error::Error
         ("heading-emulators.png", heading("EMULATORS")),
         ("heading-screenscraper.png", heading("SCREENSCRAPER")),
         ("heading-artwork.png", heading("ARTWORK")),
+        ("heading-what-s-new.png", heading("WHAT'S NEW")),
         ("heading-get-apps.png", heading("GET APPS")),
         ("heading-app-lists.png", heading("APP LISTS")),
         ("heading-d-slot-folder.png", heading("D-SLOT FOLDER")),

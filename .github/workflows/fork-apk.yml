@@ -27,6 +27,10 @@ jobs:
       ANDROID_HOME: /usr/local/lib/android/sdk
     steps:
       - uses: actions/checkout@v5
+        with:
+          # The whole history and its tags: the release notes list the
+          # commits since the last release.
+          fetch-depth: 0
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -152,11 +156,21 @@ jobs:
           apk="$RUNNER_TEMP/D-Slot-${VERSION_NAME}.apk"
           cp "$apk" "$RUNNER_TEMP/D-Slot-${VERSION_NAME}-arm64.apk"
           (cd "$RUNNER_TEMP" && sha256sum "D-Slot-${VERSION_NAME}-arm64.apk" > SHA256SUMS.txt)
+          # What's new: the commits since the last release (the newest
+          # D-Slot tag behind this commit), else the last ten.
+          previous="$(git describe --tags --abbrev=0 --match 'v*-dslot.*' HEAD 2>/dev/null || true)"
+          if [ -n "$previous" ]; then
+            changes="$(git log --no-merges --pretty='- %s' -40 "$previous..HEAD")"
+          else
+            changes="$(git log --no-merges --pretty='- %s' -10)"
+          fi
+          [ -n "$changes" ] || changes="$(git log -1 --pretty='- %s')"
+          printf "## What's new\n\n%s\n" "$changes" > "$RUNNER_TEMP/notes.md"
           gh release create "v${VERSION_NAME}" \
             "$RUNNER_TEMP/D-Slot-${VERSION_NAME}-arm64.apk" "$RUNNER_TEMP/SHA256SUMS.txt" \
             --repo "${{ github.repository }}" --target "${{ github.sha }}" \
             --title "D-Slot ${VERSION_NAME}" \
-            --notes "$(git log -1 --pretty=%s%n%n%b)"
+            --notes-file "$RUNNER_TEMP/notes.md"
       - uses: actions/upload-artifact@v6
         with:
           name: D-Slot-${{ env.VERSION_NAME }}-arm64

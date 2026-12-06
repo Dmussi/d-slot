@@ -66,6 +66,41 @@ internal object SlotUpdatePolicy {
     fun assetPath(path: String): Boolean =
         REPOS.any { path.startsWith("/$OWNER/$it/releases/download/") }
 
+    /** A release's notes (GitHub's markdown body) as plain lines: its
+     *  "What's new" heading dropped, bullets as "•", no emphasis marks. */
+    fun plainNotes(body: String, limit: Int = 1500): String {
+        val lines = body.replace("\r\n", "\n").replace('\r', '\n').lineSequence()
+            .map { it.trim() }
+            .filterNot { it.matches(Regex("""#+\s*What['’]s new\s*""", RegexOption.IGNORE_CASE)) }
+            .map { line ->
+                line.replace(Regex("""^#+\s*"""), "")
+                    .replace(Regex("""^[-*+]\s+"""), "• ")
+                    .replace("**", "").replace("__", "").replace("`", "")
+            }
+            .toList()
+        val text = lines.joinToString("\n").replace(Regex("\n{3,}"), "\n\n").trim()
+        return if (text.length <= limit) text else text.take(limit).substringBeforeLast('\n') + "\n…"
+    }
+
+    /** Every newer release's notes, newest first ([notes]: version to
+     *  body), within [limit] characters in all. */
+    fun changelog(notes: List<Pair<String, String>>, limit: Int = 6000): String {
+        val sorted = notes.sortedWith { a, b ->
+            when { newer(a.first, b.first) -> -1; newer(b.first, a.first) -> 1; else -> 0 }
+        }
+        val out = StringBuilder()
+        for ((version, body) in sorted.take(15)) {
+            val part = "D-Slot $version\n" + plainNotes(body).ifBlank { "• (no notes)" }
+            if (out.isNotEmpty() && out.length + part.length + 2 > limit) {
+                out.append("\n\n…and older builds.")
+                break
+            }
+            if (out.isNotEmpty()) out.append("\n\n")
+            out.append(part)
+        }
+        return out.toString()
+    }
+
     /** The version a release tag names, or null for any other tag. */
     fun tagVersion(tag: String): String? = TAG.matchEntire(tag)?.groupValues?.get(1)
 

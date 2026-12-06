@@ -382,6 +382,25 @@ internal class SlotModalDialog(
     }
 
     /** The sentence under the title, for a form with several modes. */
+    /** A block of text in the page that scrolls (release notes): all of
+     *  its lines, where the message shows five. */
+    fun addText(text: String): TextView {
+        val view = SlotUi.label(activity, text, 14f, SlotUi.menuMuted, upper = false).apply {
+            letterSpacing = 0.02f
+            setLineSpacing(0f, 1.2f)
+            setPadding(0, 0, 0, dp(10))
+        }
+        body.addView(view)
+        body.removeView(errorText)
+        body.addView(errorText)
+        return view
+    }
+
+    /** The page up (-1) or down (1) by most of its height. */
+    fun scrollPage(direction: Int) {
+        scroll.smoothScrollBy(0, direction * (scroll.height * 0.8f).toInt())
+    }
+
     fun setMessage(message: String) {
         messageText?.text = message
     }

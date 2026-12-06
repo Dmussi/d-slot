@@ -729,6 +729,34 @@ class MainActivity : Activity() {
      *  download starts once the player comes back with it allowed. */
     private var updateAfterPermission = false
 
+    /** About's Install: what's new first (this update's notes and every
+     *  build's since the installed one), then INSTALL or BACK. Without
+     *  notes (an older release) the install starts at once, as before. */
+    private fun showUpdateNotes() {
+        val notes = slotUpdater.notes()
+        if (notes.isBlank() || nativeIsPlaying()) { installUpdate(); return }
+        var installing = false
+        try {
+            nativeExternalBegin()
+            val dialog = SlotModalDialog(this, "WHAT'S NEW", "",
+                onDismiss = { if (!installing) nativeExternalReturn() })
+            dialog.addText(notes)
+            dialog.addButton("INSTALL") {
+                installing = true
+                dialog.dismiss()
+                nativeExternalReturn()
+                installUpdate()
+            }
+            dialog.addButton("BACK") { dialog.dismiss() }
+            dialog.setShoulders("UP", "DOWN", { dialog.scrollPage(-1) }, { dialog.scrollPage(1) })
+            dialog.show()
+            dialog.focusFirst()
+        } catch (error: Exception) {
+            SlotLog.w(TAG, "Cannot show the update's notes", error)
+            if (!installing) { nativeExternalReturn(); installUpdate() }
+        }
+    }
+
     /** Asks Android's "install unknown apps" for slot. first, so the
      *  installer follows the download at once (Siham 2026-11-15). */
     private fun installUpdate() {
@@ -1367,7 +1395,7 @@ class MainActivity : Activity() {
                 80 -> exportLogs()
                 19 -> slotUpdater.check(true)
                 20 -> slotUpdater.openNotes()
-                21 -> installUpdate()
+                21 -> showUpdateNotes()
                 22 -> {
                     val enabled = slotUpdater.toggle()
                     slotUpdater.refreshVisibleStatus()

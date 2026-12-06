@@ -85,7 +85,9 @@ internal class SlotUpdater(private val context: Context, private val notify: (In
         }
     }
 
-    private data class Release(val version: String, val page: String, val apk: String, val sha: String)
+    /** [notes]: what's new in it and every release since this one, newest first. */
+    private data class Release(val version: String, val page: String, val apk: String, val sha: String,
+                               val notes: String = "")
     private val prefs = context.getSharedPreferences("slot-updater-v1", Context.MODE_PRIVATE)
     /** The download's progress, 0 to 100, on the main thread (Siham
      *  2026-11-15: 45 MB with only "DOWNLOADING..." felt stuck). */
@@ -123,7 +125,7 @@ internal class SlotUpdater(private val context: Context, private val notify: (In
             if (SlotUpdatePolicy.newer(name, version()) &&
                 SlotUpdatePolicy.releasePage(page) && allowedAsset(apk) &&
                 sha.matches(Regex("[0-9a-fA-F]{64}"))) {
-                latest = Release(name, page, apk, sha)
+                latest = Release(name, page, apk, sha, prefs.getString("notes", "").orEmpty())
             }
         }
         publish(if (latest == null) CURRENT else AVAILABLE, latest?.version ?: version())
@@ -177,11 +179,12 @@ internal class SlotUpdater(private val context: Context, private val notify: (In
                 if (found != null) {
                     prefs.edit().putString("installed", version())
                         .putString("latest", found.version).putString("page", found.page)
-                        .putString("apk", found.apk).putString("sha", found.sha).apply()
+                        .putString("apk", found.apk).putString("sha", found.sha)
+                        .putString("notes", found.notes).apply()
                     publish(AVAILABLE, found.version)
                 } else {
                     prefs.edit().remove("latest").remove("page").remove("apk")
-                        .remove("sha").apply()
+                        .remove("sha").remove("notes").apply()
                     publish(CURRENT, version())
                 }
             } catch (error: Exception) {
@@ -196,6 +199,8 @@ internal class SlotUpdater(private val context: Context, private val notify: (In
     private fun findRelease(): Release? {
         val all = JSONArray(String(bytes(API, 768 * 1024)))
         var best: Release? = null
+        // What's new in every release newer than this build, for the update window.
+        val notes = ArrayList<Pair<String, String>>()
         for (i in 0 until all.length()) {
             val release = all.optJSONObject(i) ?: continue
             if (release.optBoolean("draft")) continue
@@ -203,6 +208,7 @@ internal class SlotUpdater(private val context: Context, private val notify: (In
             val next = SlotUpdatePolicy.tagVersion(tag) ?: continue
             if (!SlotUpdatePolicy.eligible(version(), next,
                     release.optBoolean("prerelease"))) continue
+            notes += next to release.optString("body").take(8_000)
             if (best != null && !SlotUpdatePolicy.newer(next, best.version)) continue
             val page = release.optString("html_url")
             if (!SlotUpdatePolicy.releasePage(page)) continue
@@ -239,8 +245,11 @@ internal class SlotUpdater(private val context: Context, private val notify: (In
             if (sha == null) continue
             best = Release(next, page, apk, sha)
         }
-        return best
+        return best?.copy(notes = SlotUpdatePolicy.changelog(notes))
     }
+
+    /** What's new in the update offered, and in every build since this one. */
+    fun notes(): String = latest?.notes.orEmpty()
 
     fun openNotes() {
         val url = latest?.page ?: RELEASES
@@ -321,6 +330,7 @@ internal class SlotUpdater(private val context: Context, private val notify: (In
             prefs.edit().putString("installed", version())
                 .putString("latest", found.version).putString("page", found.page)
                 .putString("apk", found.apk).putString("sha", found.sha)
+                .putString("notes", found.notes)
                 .putLong("success", System.currentTimeMillis()).apply()
             found
         } else cached

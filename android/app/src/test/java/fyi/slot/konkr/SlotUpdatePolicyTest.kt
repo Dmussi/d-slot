@@ -72,4 +72,12 @@ class SlotUpdatePolicyTest {
         assertEquals(0, SlotUpdatePolicy.apkRank("D-Slot-1.3.5-arm64.apk", "1.3.6"))
         assertEquals(0, SlotUpdatePolicy.apkRank("SHA256SUMS.txt", "1.3.6"))
     }
+
+    @Test fun releaseNotesReadAsPlainLinesNewestFirst() {
+        assertEquals("• Guide: saved per game\n• Fix x",
+            SlotUpdatePolicy.plainNotes("## What's new\n\n- Guide: **saved** per game\r\n- Fix `x`\n"))
+        assertEquals("D-Slot 3.2.2-dslot.22\n• Newest\n\nD-Slot 3.2.2-dslot.20\n• Older",
+            SlotUpdatePolicy.changelog(listOf("3.2.2-dslot.20" to "- Older", "3.2.2-dslot.22" to "- Newest")))
+        assertTrue(SlotUpdatePolicy.changelog(List(20) { "3.2.2-dslot.$it" to "- " + "x".repeat(900) }).length < 6100)
+    }
 }
