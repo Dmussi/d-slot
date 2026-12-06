@@ -310,7 +310,7 @@ enum ShelfOverlay {
     Romm,
 }
 
-const MENU_TEXT: [&str; 193] = [
+const MENU_TEXT: [&str; 194] = [
     "MENU",                             // 0
     "Library",                          // 1
     "Cart Studio",                      // 2
@@ -509,6 +509,7 @@ const MENU_TEXT: [&str; 193] = [
     "Get Apps",                           // 190, Library: install and update apps (Obtainium lists)
     "Artwork",                            // 191, Settings: ES-DE media, ScreenScraper, second screen
     "Search",                             // 192, the main menu's first row (D-Slot)
+    "Setup Wizard",                       // 193, Settings: the first-run setup again (D-Slot)
 ];
 
 /// The main menu, top to bottom: Search (D-Slot), Library, Cart Studio,
@@ -920,10 +921,14 @@ const HALO_WALLPAPER_VALUE: usize = 124;
 /// wallpaper (GENERAL when it shows General's), or General's.
 const WALLPAPER_PICK_KEY: usize = 103;
 
-/// Settings: Interface, Artwork, Controls, then Handheld on a console with
-/// a page of its own (the RG Rotate). Status Bar is under Interface (Siham
-/// 2026-11-14).
-const SETTINGS_ROWS: [usize; 4] = [81, ARTWORK_ROW, 125, 146];
+/// Settings: Interface, Artwork, Controls, Setup Wizard, then Handheld on a
+/// console with a page of its own (the RG Rotate). Status Bar is under
+/// Interface (Siham 2026-11-14).
+const SETTINGS_ROWS: [usize; 5] = [81, ARTWORK_ROW, 125, SETUP_WIZARD_ROW, 146];
+/// Settings > Setup Wizard: the first-run setup's windows again
+/// (MainActivity's UI action 140), which send ExternalReturn when they close.
+const SETUP_WIZARD_ROW: usize = 193;
+const SETUP_WIZARD_ACTION: i32 = 140;
 /// Settings > Artwork: a window (MainActivity's UI action 92) for the ES-DE
 /// media folder, the ScreenScraper account and the second screen.
 const ARTWORK_ROW: usize = 191;
@@ -2579,6 +2584,11 @@ impl Engine {
                                     Some(ARTWORK_ROW) => if !self.external_pending {
                                         UI_ACTION.lock().unwrap_or_else(|e| e.into_inner())
                                             .push_back(ARTWORK_ACTION);
+                                        self.external_pending = true;
+                                    },
+                                    Some(SETUP_WIZARD_ROW) => if !self.external_pending {
+                                        UI_ACTION.lock().unwrap_or_else(|e| e.into_inner())
+                                            .push_back(SETUP_WIZARD_ACTION);
                                         self.external_pending = true;
                                     },
                                     Some(125) => self.overlay = ShelfOverlay::ControlsSettings { row: 0 },
