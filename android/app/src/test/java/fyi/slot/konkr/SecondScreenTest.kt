@@ -30,8 +30,13 @@ class SecondScreenTest {
     @Test fun guidesAreFiledAndSearchedByTheGamesName() {
         assertEquals("fireemblem", GuideActivity.keyOf("Fire Emblem (USA) [!]"))
         assertEquals("Fire Emblem", GuideActivity.searchName("Fire Emblem (USA) [!]"))
-        assertEquals("https://gamefaqs.gamespot.com/search?game=Fire+Emblem",
-            GuideActivity.gameFaqsSearch("Fire Emblem (USA)"))
+        assertEquals("The Legend of Zelda A Link to the Past",
+            GuideActivity.searchName("Legend of Zelda, The - A Link to the Past (USA)"))
+        assertEquals("Pokemon Emerald Version", GuideActivity.searchName("Pokemon - Emerald_Version (USA, Europe)"))
+        assertEquals("https://duckduckgo.com/?q=%5C+Fire+Emblem+Game+Boy+Advance+guides+site%3Agamefaqs.gamespot.com",
+            GuideActivity.gameFaqsPage("Fire Emblem (USA)", "Game Boy Advance"))
+        assertEquals("https://duckduckgo.com/?q=Fire+Emblem+walkthrough+guide",
+            GuideActivity.webSearch("Fire Emblem (USA)", ""))
     }
 
     @Test fun nothingSelectedMeansNoCart() {

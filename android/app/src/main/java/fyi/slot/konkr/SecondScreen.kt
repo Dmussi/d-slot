@@ -68,7 +68,9 @@ internal class SecondScreen(
         if (panel != null) return
         val display = secondDisplay() ?: return
         panel = try {
-            Panel(activity, display) { cart -> GuideActivity.open(activity, SecondScreenArt.gameName(cart.uri)) }
+            Panel(activity, display) { cart ->
+                GuideActivity.open(activity, SecondScreenArt.gameName(cart.uri), cart.system)
+            }
                 .also { made ->
                     // Android dismisses a presentation itself when its display
                     // goes or changes: it is made again at the next poll, not
@@ -102,7 +104,14 @@ internal class SecondScreen(
     override fun onDisplayRemoved(displayId: Int) {
         if (panel?.display?.displayId == displayId) detach()
     }
-    override fun onDisplayChanged(displayId: Int) { }
+    /** A second screen switched off (a lid closed) lets its picture go; one
+     *  switched on again gets it back at once. */
+    override fun onDisplayChanged(displayId: Int) {
+        if (!running) return
+        val state = displays.getDisplay(displayId)?.state
+        if (panel?.display?.displayId == displayId && state == Display.STATE_OFF) detach()
+        else if (panel == null) attach()
+    }
 
     /** The shelf's selected cart, as slot-android publishes it (its shelf
      *  key last, since the second screen's pages). */
@@ -132,8 +141,8 @@ internal class SecondScreen(
     }
 
     private class Panel(
-        context: Context, display: Display, private val openGuide: (Selection) -> Unit,
-    ) : Presentation(context, display) {
+        private val owner: Activity, display: Display, private val openGuide: (Selection) -> Unit,
+    ) : Presentation(owner, display) {
         private lateinit var picture: ImageView
         private lateinit var facts: TextView
         private lateinit var factsScroll: android.widget.ScrollView
@@ -152,6 +161,10 @@ internal class SecondScreen(
 
         override fun onCreate(savedInstanceState: Bundle?) {
             super.onCreate(savedInstanceState)
+            // Touches only: the window never takes the input focus, so the
+            // controller keeps driving the shelf on the main screen after a
+            // tap or a swipe here.
+            window?.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
             page = savedPage(context)
             val font: Typeface = SlotUi.font(context)
             val pad = SlotUi.dp(context, 20)
@@ -219,7 +232,15 @@ internal class SecondScreen(
                         if (Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy) * 1.5f) {
                             turn(if (dx < 0) 1 else -1)
                         } else if (page == Page.GUIDE && Math.abs(dx) < slop && Math.abs(dy) < slop) {
-                            cart?.let(openGuide)
+                            val selected = cart
+                            if (selected == null) {
+                                hint.text = "Choose a game on the shelf first."
+                                hint.visibility = View.VISIBLE
+                            } else {
+                                hint.text = "Opening the guide…"
+                                openGuide(selected)
+                                main.postDelayed({ render() }, 3_000L)
+                            }
                         }
                     }
                 }
@@ -236,6 +257,10 @@ internal class SecondScreen(
             loader.shutdownNow()
             super.onStop()
         }
+
+        /** Should a key reach this window anyway, it is the shelf's. */
+        override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =
+            owner.dispatchKeyEvent(event)
 
         fun show(selection: Selection?) {
             cart = selection
@@ -270,8 +295,8 @@ internal class SecondScreen(
                 picture.visibility = View.GONE
                 val name = SecondScreenArt.gameName(current.uri)
                 hint.text = if (GuideActivity.hasGuide(context, name))
-                    "Tap to open this game's guide.\nIt opens here beside the game when you play."
-                else "Tap to find a guide on GameFAQs or Neoseeker."
+                    "Tap to open this game's guide.\nIt also opens here beside the game when you play."
+                else "Tap to find this game's guide.\nSwipe left or right for the other pages."
                 hint.visibility = View.VISIBLE
                 return
             }
