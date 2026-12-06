@@ -28,7 +28,6 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.EditText
 import android.widget.FrameLayout
-import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -77,7 +76,7 @@ class GuideActivity : Activity() {
     private lateinit var listScroll: ScrollView
     private lateinit var contentsView: LinearLayout
     private lateinit var contentsScroll: ScrollView
-    private lateinit var bar: LinearLayout
+    private lateinit var bar: FlowRow
     private lateinit var help: TextView
     private lateinit var status: TextView
     private lateinit var inputRow: LinearLayout
@@ -149,9 +148,9 @@ class GuideActivity : Activity() {
             maxLines = 1
         }
         help = text(12f, SlotUi.muted).apply { setPadding(pad * 2, 0, pad * 2, 0) }
-        bar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+        // The buttons wrap onto a second row on a narrow screen: all of
+        // them in sight, Close always first.
+        bar = FlowRow(this, pad).apply {
             setPadding(pad, pad, pad, pad)
             addView(button("✕ Close") { finish() })
         }
@@ -178,10 +177,8 @@ class GuideActivity : Activity() {
             setBackgroundColor(SlotUi.background)
             addView(title)
             addView(help)
-            addView(HorizontalScrollView(this@GuideActivity).apply {
-                isHorizontalScrollBarEnabled = false
-                addView(bar)
-            })
+            addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT))
             addView(inputRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT))
             addView(status)
@@ -787,7 +784,9 @@ return '';})()"""
   c.querySelectorAll('a[href]').forEach(function(a){a.setAttribute('href',a.href);});
   return c.innerHTML;}
  var r={title:document.title,kind:'',content:'',next:''};
- var pres=document.querySelectorAll('#faqwrap pre, pre[id^="faqspan"]');
+ var pres=document.querySelectorAll('#faqwrap pre, #faqtext pre, .faqtext pre, .ftext pre, pre[id^="faqspan"]');
+ if(!pres.length){var big=null;document.querySelectorAll('pre').forEach(function(p){
+  if((p.innerText||'').length>1500&&(!big||p.innerText.length>big.innerText.length))big=p;});if(big)pres=[big];}
  if(pres.length){var t=[];pres.forEach(function(p){t.push(p.innerText);});r.kind='txt';r.content=t.join('\n');}
  else{var parts=document.querySelectorAll('#faqwrap .ffaq, div.ffaq');
   if(parts.length){var h='';parts.forEach(function(p){h+=clean(p);});r.kind='html';r.content=h;}
@@ -916,5 +915,42 @@ return '';})()"""
             (context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager)
                 .getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
                 .firstOrNull { it.displayId != Display.DEFAULT_DISPLAY && it.state != Display.STATE_OFF }
+    }
+}
+
+/** Children left to right, onto a new row when the next doesn't fit. */
+private class FlowRow(context: Context, private val gap: Int) : ViewGroup(context) {
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val width = View.MeasureSpec.getSize(widthMeasureSpec)
+        val room = (width - paddingLeft - paddingRight).coerceAtLeast(1)
+        var x = 0
+        var y = 0
+        var line = 0
+        for (i in 0 until childCount) {
+            val child = getChildAt(i)
+            if (child.visibility == View.GONE) continue
+            child.measure(View.MeasureSpec.makeMeasureSpec(room, View.MeasureSpec.AT_MOST),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+            if (x > 0 && x + child.measuredWidth > room) { x = 0; y += line + gap; line = 0 }
+            x += child.measuredWidth + gap
+            line = maxOf(line, child.measuredHeight)
+        }
+        setMeasuredDimension(width, y + line + paddingTop + paddingBottom)
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        val room = (r - l - paddingLeft - paddingRight).coerceAtLeast(1)
+        var x = 0
+        var y = 0
+        var line = 0
+        for (i in 0 until childCount) {
+            val child = getChildAt(i)
+            if (child.visibility == View.GONE) continue
+            if (x > 0 && x + child.measuredWidth > room) { x = 0; y += line + gap; line = 0 }
+            child.layout(paddingLeft + x, paddingTop + y,
+                paddingLeft + x + child.measuredWidth, paddingTop + y + child.measuredHeight)
+            x += child.measuredWidth + gap
+            line = maxOf(line, child.measuredHeight)
+        }
     }
 }
