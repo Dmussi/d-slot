@@ -25,6 +25,10 @@ internal object Systems {
     const val PICO8 = "PICO8"
     const val NEOGEO = "NEOGEO"
     const val PCE = "PCE"
+    /** Nintendo DS and 3DS (Dmussi fork): no cores of slot.'s own, always
+     *  played in a standalone emulator or RetroArch. */
+    const val NDS = "NDS"
+    const val N3DS = "N3DS"
 
     /** A Neo Geo game is a whole .zip set (FinalBurn Neo reads it by its
      *  name): "zip" is its cartridge extension, the scan's rom_ext. */

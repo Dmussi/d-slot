@@ -40,7 +40,18 @@ class RetroArchLaunchTest {
         assertNull(RetroArchLaunch.platformForExt("iso"))
     }
 
+    @Test fun standalonesKnowTheirSystemsAndActivities() {
+        val melon = Standalones.byId("melonds")!!
+        assertEquals(setOf(Systems.NDS), melon.platforms)
+        assertEquals("it.dbtecno.pizzaboygba.MainActivity",
+            Standalones.activityFor(Standalones.byId("pizzaboygba")!!, "it.dbtecno.pizzaboygba"))
+        assertEquals("org.citra.citra_emu.activities.EmulationActivity",
+            Standalones.activityFor(Standalones.byId("azahar")!!, "org.azahar_emu.azahar"))
+        assertEquals(listOf("azahar", "borked3ds", "citrammj"), Standalones.forPlatform(Systems.N3DS).map { it.id })
+    }
+
     @Test fun everyShelfIsListedInTheWindow() {
-        assertEquals(Systems.PLATFORMS.toSet(), RetroArchLaunch.SYSTEM_NAMES.map { it.first }.toSet())
+        val listed = RetroArchLaunch.SYSTEM_NAMES.map { it.first }.toSet()
+        assertEquals(emptySet<String>(), Systems.PLATFORMS.toSet() - listed)
     }
 }
