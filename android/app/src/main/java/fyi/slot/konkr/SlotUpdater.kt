@@ -36,8 +36,8 @@ internal class SlotUpdater(private val context: Context, private val notify: (In
         private const val TAG = "SlotUpdater"
 
         // D-Slot: its own releases (the fork APK workflow publishes one a build).
-        private const val API = "https://api.github.com/repos/Dmussi/slot-for-android/releases?per_page=20"
-        private const val RELEASES = "https://github.com/Dmussi/slot-for-android/releases/"
+        private const val API = "https://api.github.com/repos/Dmussi/d-slot/releases?per_page=20"
+        private const val RELEASES = "https://github.com/Dmussi/d-slot/releases/"
         private const val MAX_APK = 150L * 1024 * 1024
         private val worker = Executors.newSingleThreadExecutor { task ->
             Thread(task, "slot-updater").apply { priority = Thread.MIN_PRIORITY }
