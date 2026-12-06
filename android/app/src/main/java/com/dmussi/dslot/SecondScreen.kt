@@ -497,7 +497,13 @@ internal class SecondScreen(
             } catch (_: java.util.concurrent.RejectedExecutionException) { }
         }
 
-        private fun infoText(info: SecondScreenArt.Info?, played: String?): String {
+        private fun infoText(info: SecondScreenArt.Info?, played: String?): String =
+            gameInfoText(context, info, played)
+    }
+
+    companion object {
+        /** A game's play record, then what ScreenScraper says of it. */
+        internal fun gameInfoText(context: Context, info: SecondScreenArt.Info?, played: String?): String {
             val head = played?.let { it + "\n\n" }.orEmpty()
             if (info == null || info.isEmpty()) {
                 return head + if (ScreenScraperAccount.login(context) == null)
@@ -514,9 +520,7 @@ internal class SecondScreen(
                 if (info.synopsis.isNotBlank()) { appendLine(); append(info.synopsis) }
             }
         }
-    }
 
-    companion object {
         /** Last played, play time and launches of a game played from
          *  D-Slot, or null (off the UI thread: it may read the file). */
         internal fun playedText(context: Context, uri: String): String? = try {

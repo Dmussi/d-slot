@@ -225,6 +225,10 @@ internal object RetroArchLaunch {
     fun drawsBothScreens(context: Context, platform: String, key: String? = null): Boolean =
         platform in Systems.DUAL_SCREEN || Standalones.byId(choiceFor(context, platform, key))?.dualScreen == true
 
+    /** The game (or its system) opens in RetroArch, not a standalone app. */
+    fun usesRetroArch(context: Context, platform: String, key: String? = null): Boolean =
+        Standalones.byId(choiceFor(context, platform, key)) == null && chosenPackage(context) != null
+
     /** RetroArch builds installed on this handheld, in [PACKAGES] order. */
     fun installed(context: Context): List<String> = PACKAGES.filter { name ->
         try {

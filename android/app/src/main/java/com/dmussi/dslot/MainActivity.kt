@@ -1758,15 +1758,21 @@ class MainActivity : Activity() {
                 // gives the controller (the last one started). A guide
                 // already up for this game stays, at its place.
                 val game = SecondScreenArt.gameName(rawUri)
-                val guideBeside = SecondScreen.guideWanted(this@MainActivity) &&
+                // Every game gets the second screen's in-game tabs (Game,
+                // Guide, and Controls in RetroArch), unless its emulator
+                // draws on both screens.
+                val guideBeside = SecondScreen.enabled(this@MainActivity) &&
                     SecondScreen.available(this@MainActivity) &&
                     !RetroArchLaunch.drawsBothScreens(this@MainActivity, platform, launchKey) &&
                     !GuideActivity.isOpenFor(game)
+                val inRetroArch = RetroArchLaunch.usesRetroArch(this@MainActivity, platform, launchKey)
+                val besideTab = GuideActivity.besideTab(this@MainActivity, SecondScreen.guideWanted(this@MainActivity))
                 val system = RetroArchLaunch.SYSTEM_NAMES.firstOrNull { it.first == platform }?.second.orEmpty()
                 val sent = java.util.concurrent.CountDownLatch(1)
                 var problem: String? = null
                 runOnUiThread {
-                    if (guideBeside) GuideActivity.open(this@MainActivity, game, system, besideGame = true)
+                    if (guideBeside) GuideActivity.open(this@MainActivity, game, system, besideGame = true,
+                        uri = rawUri, platform = platform, retroArch = inRetroArch, tab = besideTab)
                     problem = RetroArchLaunch.launch(this@MainActivity, source, name, platform, core, launchKey)
                     // The cart stays in while the game plays elsewhere,
                     // and ejects on the shelf when D-Slot comes back.

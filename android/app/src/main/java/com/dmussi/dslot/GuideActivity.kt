@@ -101,6 +101,20 @@ class GuideActivity : Activity() {
     private var onSecondScreen = false
     /** Opened with a game sent to an emulator (closed when D-Slot is back). */
     private var besideGame = false
+    /** Beside a game: the tabs over the guide (Guide, Game, and Controls
+     *  for a game in RetroArch), and the game they are about. */
+    private enum class Tab { GUIDE, GAME, CONTROLS }
+    private var tab = Tab.GUIDE
+    private var gameUri = ""
+    private var gamePlatform = ""
+    private var inRetroArch = false
+    private var guideStarted = false
+    private var gameShown = false
+    private var guidePane: View? = null
+    private var gamePane: View? = null
+    private var controlsPane: View? = null
+    private var controlsStatus: TextView? = null
+    private val tabButtons = HashMap<Tab, TextView>()
     private var pad = 0
     /** Bumped by every opening, so a slow one finishing late is dropped. */
     private var opening = 0
@@ -126,6 +140,13 @@ class GuideActivity : Activity() {
         key = intent.getStringExtra(EXTRA_KEY).orEmpty().ifBlank { keyOf(game) }
         onSecondScreen = (display?.displayId ?: Display.DEFAULT_DISPLAY) != Display.DEFAULT_DISPLAY
         besideGame = intent.getBooleanExtra(EXTRA_BESIDE_GAME, false)
+        gameUri = intent.getStringExtra(EXTRA_URI).orEmpty()
+        gamePlatform = intent.getStringExtra(EXTRA_PLATFORM).orEmpty()
+        inRetroArch = intent.getBooleanExtra(EXTRA_RETROARCH, false)
+        val tabbed = besideGame && gameUri.isNotBlank()
+        tab = if (!tabbed) Tab.GUIDE
+            else Tab.values().firstOrNull { it.name == intent.getStringExtra(EXTRA_TAB) }
+                ?.takeIf { it != Tab.CONTROLS || inRetroArch } ?: Tab.GAME
         if (onSecondScreen) takeKeys(false)
         font = DSlotUi.font(this)
         pad = DSlotUi.dp(this, 6)
@@ -172,9 +193,8 @@ class GuideActivity : Activity() {
             setPadding(pad * 2, 0, pad * 2, pad)
             text = "Opening the guide…"
         }
-        val root = LinearLayout(this).apply {
+        val guide = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(DSlotUi.background)
             addView(title)
             addView(help)
             addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
@@ -184,6 +204,22 @@ class GuideActivity : Activity() {
             addView(status)
             addView(stage, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         }
+        guidePane = guide
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(DSlotUi.background)
+            if (tabbed) {
+                val panes = FrameLayout(this@GuideActivity)
+                addView(makeTabs(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT))
+                panes.addView(guide, fill())
+                makeGamePane().also { gamePane = it; panes.addView(it, fill()) }
+                if (inRetroArch) makeControlsPane().also { controlsPane = it; panes.addView(it, fill()) }
+                addView(panes, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            } else {
+                addView(guide, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            }
+        }
         setContentView(root)
         // Opened over the shelf: the shelf's screen gets the controller back
         // (see giveBackFocus). Beside a game, the emulator started after us.
@@ -192,9 +228,173 @@ class GuideActivity : Activity() {
         // making loads the browser engine) once it is up.
         root.post {
             if (isFinishing || isDestroyed) return@post
-            makeWebViews()
-            ready = true
-            open()
+            if (tabbed) showTab(tab) else startGuide()
+        }
+    }
+
+    /** The guide's web views and its opening, the first time it is wanted
+     *  (beside a game, only once its tab is up). */
+    private fun startGuide() {
+        if (guideStarted || isFinishing || isDestroyed) return
+        guideStarted = true
+        makeWebViews()
+        ready = true
+        open()
+    }
+
+    // ------------------------------------------------- beside a game ---
+
+    private fun makeTabs(): View = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(pad, pad, pad, 0)
+        val tabs = listOfNotNull(Tab.GAME to "Game", Tab.GUIDE to "Guide",
+            (Tab.CONTROLS to "Controls").takeIf { inRetroArch })
+        for ((which, label) in tabs) {
+            val view = button(label) { showTab(which) }
+            tabButtons[which] = view
+            addView(view, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                .apply { marginEnd = pad })
+        }
+    }
+
+    private fun showTab(next: Tab) {
+        tab = next
+        guidePane?.visibility = if (next == Tab.GUIDE) View.VISIBLE else View.GONE
+        gamePane?.visibility = if (next == Tab.GAME) View.VISIBLE else View.GONE
+        controlsPane?.visibility = if (next == Tab.CONTROLS) View.VISIBLE else View.GONE
+        for ((which, view) in tabButtons) {
+            view.setTextColor(if (which == next) DSlotUi.accent else DSlotUi.muted)
+        }
+        prefs(this).edit().putString(KEY_TAB, next.name).apply()
+        when (next) {
+            Tab.GUIDE -> startGuide()
+            Tab.GAME -> fillGame()
+            Tab.CONTROLS -> checkRetroArch()
+        }
+    }
+
+    private var gamePicture: android.widget.ImageView? = null
+    private var gameFacts: TextView? = null
+
+    /** The Game tab: the game's box beside what is known of it. */
+    private fun makeGamePane(): View {
+        val picture = android.widget.ImageView(this).apply {
+            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+            adjustViewBounds = true
+        }
+        val facts = text(15f, DSlotUi.ink).apply { setLineSpacing(0f, 1.15f) }
+        gamePicture = picture
+        gameFacts = facts
+        val wide = resources.displayMetrics.let { it.widthPixels >= it.heightPixels }
+        return LinearLayout(this).apply {
+            orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+            setPadding(pad * 2, pad * 2, pad * 2, pad * 2)
+            visibility = View.GONE
+            val scroll = ScrollView(this@GuideActivity).apply { addView(facts) }
+            if (wide) {
+                addView(picture, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+                addView(scroll, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.2f)
+                    .apply { leftMargin = pad * 3 })
+            } else {
+                addView(picture, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+                addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1.2f)
+                    .apply { topMargin = pad * 2 })
+            }
+        }
+    }
+
+    private fun fillGame() {
+        if (gameShown) return
+        gameShown = true
+        gameFacts?.text = searchName(game)
+        val app = applicationContext
+        val uri = gameUri
+        val platform = gamePlatform
+        background {
+            val box = try {
+                SecondScreenArt.picture(app, SecondScreenArt.Kind.BOX, platform, uri)
+                    ?.let { android.graphics.BitmapFactory.decodeFile(it.absolutePath) }
+            } catch (_: Exception) { null }
+            main.post { if (!isDestroyed) gamePicture?.setImageBitmap(box) }
+            val words = try {
+                SecondScreen.gameInfoText(app, SecondScreenArt.info(app, platform, uri),
+                    SecondScreen.playedText(app, uri))
+            } catch (_: Exception) { "" }
+            main.post {
+                if (!isDestroyed) gameFacts?.text = listOf(searchName(game), words)
+                    .filter { it.isNotBlank() }.joinToString("\n\n")
+            }
+        }
+    }
+
+    /** The Controls tab: RetroArch's own commands for the game playing on
+     *  the other screen (RetroArchRemote). */
+    private fun makeControlsPane(): View {
+        val words = text(13f, DSlotUi.muted).apply { setPadding(pad, 0, pad, pad) }
+        controlsStatus = words
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad * 2, pad * 2, pad * 2, pad * 2)
+            addView(words)
+        }
+        var armed: TextView? = null
+        for (row in RetroArchRemote.ROWS) {
+            val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            for (command in row) {
+                lateinit var view: TextView
+                view = button(command.label) {
+                    // Reset and Quit ask for a second tap.
+                    if (command.confirm && armed !== view) {
+                        armed?.let { it.text = it.tag as? String ?: it.text }
+                        armed = view
+                        view.text = "Tap again: ${command.label}"
+                        return@button
+                    }
+                    if (command.confirm) { view.text = command.label; armed = null }
+                    sendToRetroArch(command)
+                }
+                view.tag = command.label
+                view.minHeight = DSlotUi.dp(this, 52)
+                line.addView(view, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    .apply { marginEnd = pad; bottomMargin = pad })
+            }
+            column.addView(line, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        return ScrollView(this).apply { addView(column); visibility = View.GONE }
+    }
+
+    private fun sendToRetroArch(command: RetroArchRemote.Command) {
+        controlsStatus?.text = "${command.label}…"
+        background {
+            val sent = RetroArchRemote.send(command.command)
+            // A command RetroArch took leaves no answer: ask whether it is
+            // listening at all, so a tap that did nothing says why.
+            val listening = sent && (command.command == "QUIT" || RetroArchRemote.version() != null)
+            main.post {
+                if (isDestroyed) return@post
+                controlsStatus?.text = if (listening) "Sent: ${command.label}" else RETROARCH_HELP
+            }
+        }
+    }
+
+    private fun checkRetroArch() {
+        controlsStatus?.text = "Looking for RetroArch…"
+        background {
+            // The game may still be starting: a few tries.
+            var version: String? = null
+            for (attempt in 0 until 5) {
+                version = RetroArchRemote.version()
+                if (version != null || isDestroyed || tab != Tab.CONTROLS) break
+                try { Thread.sleep(700L) } catch (_: InterruptedException) { break }
+            }
+            val found = version
+            main.post {
+                if (isDestroyed || tab != Tab.CONTROLS) return@post
+                controlsStatus?.text = if (found != null) "Connected to RetroArch $found. Tap a button."
+                    else RETROARCH_HELP
+            }
         }
     }
 
@@ -754,6 +954,18 @@ class GuideActivity : Activity() {
         private const val EXTRA_SYSTEM = "system"
         private const val EXTRA_KEY = "key"
         private const val EXTRA_BESIDE_GAME = "beside_game"
+        private const val EXTRA_URI = "uri"
+        private const val EXTRA_PLATFORM = "platform"
+        private const val EXTRA_RETROARCH = "retroarch"
+        private const val EXTRA_TAB = "tab"
+        private const val KEY_TAB = "beside_tab"
+        private const val RETROARCH_HELP = "RetroArch isn't answering. In RetroArch, turn on " +
+            "Settings > Network > Network Commands, then start the game again."
+
+        /** The tab the in-game screen opens on: the Guide when the shelf's
+         *  second screen was on its Guide page, else the one used last. */
+        fun besideTab(context: Context, guidePage: Boolean): String =
+            if (guidePage) Tab.GUIDE.name else prefs(context).getString(KEY_TAB, null) ?: Tab.GAME.name
         private const val PREFS = "dslot_guides"
         private const val KEY_ZOOM = "text_zoom"
         private const val MAX_PAGES = 80
@@ -863,7 +1075,8 @@ return '';})()"""
          * beside a game), else over D-Slot. [besideGame]: opened with a game
          * sent to an emulator, and closed when D-Slot comes back.
          */
-        fun open(activity: Activity, game: String, system: String = "", besideGame: Boolean = false) {
+        fun open(activity: Activity, game: String, system: String = "", besideGame: Boolean = false,
+                 uri: String = "", platform: String = "", retroArch: Boolean = false, tab: String = "") {
             if (keyOf(game).isBlank()) {
                 DSlotToast.makeText(activity, "Choose a game on the shelf first.", Toast.LENGTH_SHORT).show()
                 return
@@ -873,6 +1086,10 @@ return '';})()"""
                 .putExtra(EXTRA_SYSTEM, system)
                 .putExtra(EXTRA_KEY, keyOf(game))
                 .putExtra(EXTRA_BESIDE_GAME, besideGame)
+                .putExtra(EXTRA_URI, uri)
+                .putExtra(EXTRA_PLATFORM, platform)
+                .putExtra(EXTRA_RETROARCH, retroArch)
+                .putExtra(EXTRA_TAB, tab)
                 // One guide task, replaced by the next game's guide: a new task
                 // each time piled up a WebView per game played.
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
