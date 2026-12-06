@@ -80,6 +80,9 @@ class MainActivity : Activity() {
     companion object {
         init { System.loadLibrary("slot_android") }
         private const val TAG = "SlotKonkr"
+        /** The shelf's insert animation (slot-android's INSERT_S, 0.73 s) and
+         *  a frame or two: a game for another emulator leaves after it. */
+        private const val EXTERNAL_INSERT_MS = 780L
         // Same bits as slot_retro::sensors.
         private const val SENSOR_ACCELEROMETER = 1
         private const val SENSOR_GYROSCOPE = 2
@@ -2826,21 +2829,35 @@ class MainActivity : Activity() {
                 val platform = RetroArchLaunch.platformForExt(ext)
                 if (!splore && RetroArchLaunch.leavesSlot(this@MainActivity, platform)) {
                     val core = nativeCoreForUri(rawUri)
+                    // The cart seats first: the insert animation plays out
+                    // on the shelf before the emulator covers the screen.
+                    val seatLeft = EXTERNAL_INSERT_MS - (SystemClock.elapsedRealtime() - queuedAt)
+                    if (seatLeft > 0) try { Thread.sleep(seatLeft) } catch (_: InterruptedException) { }
                     val sent = java.util.concurrent.CountDownLatch(1)
                     var problem: String? = null
                     runOnUiThread {
                         problem = RetroArchLaunch.launch(this@MainActivity, source, name, platform!!, core)
+                        // The cart stays in while the game plays elsewhere,
+                        // and ejects on the shelf when D-Slot comes back.
+                        if (problem == null) {
+                            externalGame = rawUri
+                            uiHandler.removeCallbacks(externalGameFallback)
+                            uiHandler.postDelayed(externalGameFallback, 5_000L)
+                        }
                         sent.countDown()
                     }
                     sent.await(10L, TimeUnit.SECONDS)
                     val why = problem
                     if (why == null) {
-                        nativeGameError(rawUri, "quiet:Played in another emulator")
                         // The Guide page up on a dual-screen handheld: the
                         // game's guide opens on the second screen beside it.
                         if (SecondScreen.guideWanted(this@MainActivity) && SecondScreen.available(this@MainActivity) &&
                             !RetroArchLaunch.drawsBothScreens(this@MainActivity, platform!!)) {
-                            runOnUiThread { GuideActivity.open(this@MainActivity, SecondScreenArt.gameName(rawUri)) }
+                            val system = RetroArchLaunch.SYSTEM_NAMES.firstOrNull { it.first == platform }?.second.orEmpty()
+                            runOnUiThread {
+                                GuideActivity.open(this@MainActivity, SecondScreenArt.gameName(rawUri), system,
+                                    besideGame = true)
+                            }
                         }
                     }
                     else nativeGameError(rawUri, "say:$why")
@@ -5195,8 +5212,27 @@ class MainActivity : Activity() {
         stopAudio()
         if (::view.isInitialized) view.close()
         cartSounds.release()
+        // D-Slot closing takes its second-screen content with it.
+        secondScreen.stop()
+        if (isFinishing) GuideActivity.closeAll()
         super.onDestroy()
     }
+
+    /** The cart sent to another emulator, still in its slot on the shelf
+     *  until D-Slot is back (main thread only). */
+    private var externalGame: String? = null
+
+    /** The game's emulator is gone: its cart ejects on the shelf. */
+    private fun endExternalGame() {
+        uiHandler.removeCallbacks(externalGameFallback)
+        val uri = externalGame ?: return
+        externalGame = null
+        nativeGameError(uri, "quiet:Played in another emulator")
+    }
+
+    /** An emulator that never covered D-Slot (it closed at once, or opened
+     *  on the other screen): the cart doesn't wait in its slot for good. */
+    private val externalGameFallback = Runnable { if (resumed) endExternalGame() }
 
     /** Paused by the Home Android sends for the RG Rotate's held middle
      *  button, which slot. (the home app) answers itself: no suspend, the
@@ -5269,6 +5305,10 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         reportTouchscreen()
+        // Back from a game played in another emulator: its cart ejects, and
+        // the guide opened beside it goes, so both screens show the shelf.
+        endExternalGame()
+        GuideActivity.closeBesideGame()
         secondScreen.start()
         // Labels from an ES-DE install's media, for carts added since.
         if (!esdeLabelsChecked && EsdeMedia.tree(this) != null) {
