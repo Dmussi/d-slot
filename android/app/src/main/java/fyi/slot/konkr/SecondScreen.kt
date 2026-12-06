@@ -9,6 +9,7 @@ import android.hardware.display.DisplayManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.Display
 import android.view.Gravity
 import android.view.View
@@ -35,6 +36,12 @@ internal class SecondScreen(
     private var panel: Panel? = null
     private var shown: String? = null
     private var running = false
+    /** When Android last took the picture away itself, and how many times
+     *  in a row: it comes back after a pause, never at once (a display that
+     *  dismisses each new presentation would otherwise keep the UI thread
+     *  making them, and D-Slot stops answering). */
+    private var lostAt = 0L
+    private var lostInARow = 0
 
     private val poll = object : Runnable {
         override fun run() {
@@ -47,6 +54,8 @@ internal class SecondScreen(
     fun start() {
         if (running || !enabled(activity)) return
         running = true
+        lostAt = 0L
+        lostInARow = 0
         displays.registerDisplayListener(this, handler)
         attach()
         handler.post(poll)
@@ -66,6 +75,10 @@ internal class SecondScreen(
 
     private fun attach() {
         if (panel != null) return
+        if (lostAt != 0L) {
+            val wait = if (lostInARow >= 3) LOST_GIVE_UP_MS else LOST_WAIT_MS
+            if (SystemClock.uptimeMillis() - lostAt < wait) return
+        }
         val display = secondDisplay() ?: return
         panel = try {
             Panel(activity, display) { cart ->
@@ -73,10 +86,20 @@ internal class SecondScreen(
             }
                 .also { made ->
                     // Android dismisses a presentation itself when its display
-                    // goes or changes: it is made again at the next poll, not
+                    // goes or changes: it is made again after a pause, not
                     // kept with its loader shut down.
-                    made.setOnDismissListener { if (panel === made) { panel = null; shown = null } }
+                    made.setOnDismissListener {
+                        if (panel === made) {
+                            panel = null
+                            shown = null
+                            val now = SystemClock.uptimeMillis()
+                            lostInARow = if (now - lostAt < LOST_GIVE_UP_MS) lostInARow + 1 else 1
+                            lostAt = now
+                            SlotLog.i(TAG, "Second screen's picture dismissed by Android ($lostInARow in a row)")
+                        }
+                    }
                     made.show()
+                    SlotLog.i(TAG, "Second screen's picture on display ${display.displayId}")
                 }
         } catch (error: WindowManager.InvalidDisplayException) {
             SlotLog.e(TAG, "Second display went away", error); null
@@ -87,9 +110,11 @@ internal class SecondScreen(
     }
 
     private fun detach() {
-        try { panel?.dismiss() } catch (_: Exception) { }
+        // Let go of it first: this dismissal is D-Slot's, not Android's.
+        val gone = panel
         panel = null
         shown = null
+        try { gone?.dismiss() } catch (_: Exception) { }
     }
 
     private fun refresh() {
@@ -104,13 +129,13 @@ internal class SecondScreen(
     override fun onDisplayRemoved(displayId: Int) {
         if (panel?.display?.displayId == displayId) detach()
     }
-    /** A second screen switched off (a lid closed) lets its picture go; one
-     *  switched on again gets it back at once. */
+    /** A second screen switched off (a lid closed) lets its picture go; the
+     *  poll brings it back once the screen is on again. Nothing is made
+     *  here: display changes come in bursts. */
     override fun onDisplayChanged(displayId: Int) {
         if (!running) return
-        val state = displays.getDisplay(displayId)?.state
-        if (panel?.display?.displayId == displayId && state == Display.STATE_OFF) detach()
-        else if (panel == null) attach()
+        if (panel?.display?.displayId == displayId &&
+            displays.getDisplay(displayId)?.state == Display.STATE_OFF) detach()
     }
 
     /** The shelf's selected cart, as slot-android publishes it (its shelf
@@ -141,7 +166,7 @@ internal class SecondScreen(
     }
 
     private class Panel(
-        private val owner: Activity, display: Display, private val openGuide: (Selection) -> Unit,
+        owner: Activity, display: Display, private val openGuide: (Selection) -> Unit,
     ) : Presentation(owner, display) {
         private lateinit var picture: ImageView
         private lateinit var facts: TextView
@@ -258,9 +283,6 @@ internal class SecondScreen(
             super.onStop()
         }
 
-        /** Should a key reach this window anyway, it is the shelf's. */
-        override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =
-            owner.dispatchKeyEvent(event)
 
         fun show(selection: Selection?) {
             cart = selection
@@ -361,6 +383,8 @@ internal class SecondScreen(
     companion object {
         private const val TAG = "SecondScreen"
         private const val POLL_MS = 200L
+        private const val LOST_WAIT_MS = 2_000L
+        private const val LOST_GIVE_UP_MS = 60_000L
         private const val PREFS = "slot_second_screen"
         private const val KEY_ON = "on"
         private const val KEY_PAGE = "page"
