@@ -253,6 +253,11 @@ internal object RetroArchLaunch {
                 setChoice(activity, platform, options[it].first)
             }
         }
+        // Art and info an ES-DE install already scraped, read first.
+        val esde = EsdeMedia.folderName(activity)
+        dialog.addButton(if (esde.isBlank()) "ES-DE MEDIA: CHOOSE FOLDER" else "ES-DE MEDIA: $esde") {
+            EsdeMedia.pick(activity)
+        }
         // Labels: the player's own ScreenScraper account, over this window.
         val account = ScreenScraperAccount.user(activity)
         dialog.addButton(if (account.isBlank()) "SCREENSCRAPER: SIGN IN" else "SCREENSCRAPER: $account") {

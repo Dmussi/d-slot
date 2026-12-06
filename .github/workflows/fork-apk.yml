@@ -110,6 +110,13 @@ jobs:
             export SLOT_SIGNING_STORE_PASSWORD="$FORK_KEYSTORE_PASSWORD"
             export SLOT_SIGNING_KEY_PASSWORD="$FORK_KEYSTORE_PASSWORD"
             export SLOT_SIGNING_KEY_ALIAS="$FORK_KEY_ALIAS"
+            # The secrets checked before the build: a bad paste says so here.
+            if ! keytool -list -keystore "$SLOT_SIGNING_STORE_FILE" -storepass "$FORK_KEYSTORE_PASSWORD" \
+                -alias "$FORK_KEY_ALIAS" > "$RUNNER_TEMP/keytool.log" 2>&1; then
+              echo "::error::FORK_KEYSTORE_* secrets don't open the key: $(tail -1 "$RUNNER_TEMP/keytool.log")"
+              echo "::error::Keystore: $(wc -c < "$SLOT_SIGNING_STORE_FILE") bytes (expect 3468); alias: ${#FORK_KEY_ALIAS} characters (expect 8); password: ${#FORK_KEYSTORE_PASSWORD} characters (expect 24)"
+              exit 1
+            fi
           else
             echo "::warning::No FORK_KEYSTORE_BASE64: this APK has a one-off debug key"
           fi
@@ -117,7 +124,7 @@ jobs:
           export SLOT_NO_CORES=1
           # Errors become annotations, readable without the full log.
           if ! bash scripts/build-konkr-android.sh 2>&1 | tee "$RUNNER_TEMP/build.log"; then
-            grep -E '^e: |error(\[E[0-9]+\])?:|FAILURE|What went wrong' "$RUNNER_TEMP/build.log" | head -30 |
+            grep -E -A4 '^e: |error(\[E[0-9]+\])?:|What went wrong' "$RUNNER_TEMP/build.log" | grep -v '^--$' | head -40 |
               while IFS= read -r line; do echo "::error::${line//%/%25}"; done
             exit 1
           fi

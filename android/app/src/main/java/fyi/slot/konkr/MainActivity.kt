@@ -165,6 +165,7 @@ class MainActivity : Activity() {
     /** The shelf's selected cart for a second display (Dmussi fork). */
     external fun nativeSelectedCart(): String?
     private val secondScreen by lazy { SecondScreen(this) { nativeSelectedCart() } }
+    private var esdeLabelsChecked = false
     external fun nativeSetShelfStatus(code: Int)
     external fun nativeSetScanProgress(done: Int, total: Int)
     external fun nativeSetLibrary(json: String): Int
@@ -4673,6 +4674,11 @@ class MainActivity : Activity() {
     @Deprecated("Android 12 SAF activity result")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == EsdeMedia.REQUEST) {
+            // ES-DE's folder, picked over Library > Emulators (still open).
+            EsdeMedia.picked(this, resultCode, data) { uri -> nativeReloadCartLabel(uri) }
+            return
+        }
         if (requestCode == SlotFolder.REQUEST) {
             wakeCarouselRender()
             slotFolder.picked(resultCode, data)
@@ -5258,6 +5264,12 @@ class MainActivity : Activity() {
         super.onResume()
         reportTouchscreen()
         secondScreen.start()
+        // Labels from an ES-DE install's media, for carts added since.
+        if (!esdeLabelsChecked && EsdeMedia.tree(this) != null) {
+            esdeLabelsChecked = true
+            val app = applicationContext
+            Thread({ EsdeMedia.fillLabels(app) { uri -> nativeReloadCartLabel(uri) } }, "slot-esde-labels").start()
+        }
         if (updateAfterPermission) {
             updateAfterPermission = false
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls()) {
