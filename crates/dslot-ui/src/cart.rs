@@ -589,8 +589,52 @@ pub fn cart_face_with(cart: &Cart, art: Option<Vec<u8>>) -> CartFace {
     if let (Some(bare), Body::Home(m)) = (bare, s.body) {
         frame_over_label(&s, m, &mut face, &bare);
     }
+    if scanned {
+        print_hub(&s, &mut face, cart);
+    }
     clip_to_silhouette(&s, &mut face);
     face
+}
+
+/// A UMD's hub, printed: D-Slot's own name in its own lettering over the
+/// game's title. Nothing on any other shell.
+fn print_hub(s: &Spec, face: &mut CartFace, cart: &Cart) {
+    if !matches!(s.body, Body::Home(HomeMould::Psp)) {
+        return;
+    }
+    let Some(font) = crate::text::label_font() else { return };
+    let k = density::scale();
+    let (lx, ly, lw, lh) = s.label;
+    let (cx, cy) = ((lx as f32 + lw as f32 / 2.0) * k, (ly as f32 + lh as f32 / 2.0) * k);
+    // The hub's radius, as label_frame leaves it over the label.
+    let r = 0.46 * lw.min(lh) as f32 / 2.0 * k;
+    let (fw, fh) = (px(s.w) as i64, px(s.h) as i64);
+    // One block of text in a box 1.5 r wide and `high` r tall, its middle
+    // `mid` r under the hub's.
+    let mut print = |text: &str, mid: f32, high: f32, lines: usize, size: f32, ink: [u8; 3]| {
+        let (w, h) = ((1.5 * r) as u32, (high * r) as u32);
+        if w < 8 || h < 6 {
+            return;
+        }
+        let layout = crate::text::fit_box(font, text, w as f32, h as f32, lines, size * k, 5.0 * k);
+        let coverage = crate::text::coverage(w, h, &layout);
+        let (x0, y0) = ((cx - w as f32 / 2.0) as i64, (cy + mid * r - h as f32 / 2.0) as i64);
+        for y in 0..h as i64 {
+            for x in 0..w as i64 {
+                let a = u32::from(coverage[(y * w as i64 + x) as usize]);
+                let (fx, fy) = (x0 + x, y0 + y);
+                if a == 0 || fx < 0 || fy < 0 || fx >= fw || fy >= fh {
+                    continue;
+                }
+                let d = ((fy * fw + fx) * 4) as usize;
+                for c in 0..3 {
+                    face.rgba[d + c] = ((u32::from(ink[c]) * a + u32::from(face.rgba[d + c]) * (255 - a)) / 255) as u8;
+                }
+            }
+        }
+    };
+    print("D-SLOT", -0.2, 0.62, 1, 30.0, [52, 56, 70]);
+    print(&label_text(cart), 0.4, 0.6, 2, 11.0, [112, 114, 124]);
 }
 
 /// Where a title is written by hand: the label well, but on a disc the
@@ -608,6 +652,14 @@ fn written_well(s: &Spec) -> (u32, u32, u32, u32) {
 fn handwritten(s: &Spec, cart: &Cart) -> Option<CartFace> {
     let font = crate::hand::hand_font()?;
     let mut face = shell_face_of(s, &shell_for(cart), true);
+    // A UMD with no label: its title is printed on the hub, not written
+    // across the disc.
+    if matches!(s.body, Body::Home(HomeMould::Psp)) {
+        print_hub(s, &mut face, cart);
+        shade_label_well(s, &mut face);
+        clip_to_silhouette(s, &mut face);
+        return Some(face);
+    }
     // A bare disc takes its title on the band above the hub, not across
     // the hole.
     let whole = s;
