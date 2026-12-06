@@ -51,6 +51,36 @@ pub fn theme() -> Theme {
     *holder.read().unwrap_or_else(|e| e.into_inner())
 }
 
+// The console bar's plastic redrawn in the wallpaper's accent
+// (mosaic::mosaic_bar), None for its own colours. Set on the thread that
+// draws and read there first, as menu_style's palette.
+static BAR_INK: std::sync::RwLock<Option<dslot_gfx::InkMap>> = std::sync::RwLock::new(None);
+thread_local! {
+    static LOCAL_BAR_INK: std::cell::Cell<Option<Option<dslot_gfx::InkMap>>> = const { std::cell::Cell::new(None) };
+}
+
+pub fn set_bar_ink(ink: Option<dslot_gfx::InkMap>) {
+    if bar_ink() == ink { return; }
+    *BAR_INK.write().unwrap_or_else(|e| e.into_inner()) = ink;
+    LOCAL_BAR_INK.with(|local| local.set(Some(ink)));
+}
+
+pub fn bar_ink() -> Option<dslot_gfx::InkMap> {
+    LOCAL_BAR_INK.with(|local| local.get())
+        .unwrap_or_else(|| *BAR_INK.read().unwrap_or_else(|e| e.into_inner()))
+}
+
+/// A bar texture, in the accent's ink when one is set.
+fn push_bar(tex: TexId, alpha: f32, out: &mut Vec<Draw>) {
+    let ink = bar_ink();
+    if ink.is_some() { out.push(Draw::Ink(ink)); }
+    out.push(Draw::Tex {
+        x: 0.0, y: BAND_Y, w: out_w() as f32, h: MOUTH_H,
+        tex, alpha,
+    });
+    if ink.is_some() { out.push(Draw::Ink(None)); }
+}
+
 fn rgb(c: [u8; 3]) -> [f32; 4] {
     [
         c[0] as f32 / 255.0,
@@ -357,10 +387,7 @@ fn band(x: f32, y: f32, w: f32, h: f32, c: [f32; 4], alpha: f32) -> Draw {
 
 fn draw_slot_back_with(texture: Option<TexId>, alpha: f32, out: &mut Vec<Draw>) {
     if let Some(tex) = texture {
-        out.push(Draw::Tex {
-            x: 0.0, y: BAND_Y, w: out_w() as f32, h: MOUTH_H,
-            tex, alpha,
-        });
+        push_bar(tex, alpha, out);
         return;
     }
     draw_slot_back(alpha, out);
@@ -368,10 +395,7 @@ fn draw_slot_back_with(texture: Option<TexId>, alpha: f32, out: &mut Vec<Draw>) 
 
 fn draw_slot_front_with(texture: Option<TexId>, alpha: f32, out: &mut Vec<Draw>) {
     if let Some(tex) = texture {
-        out.push(Draw::Tex {
-            x: 0.0, y: BAND_Y, w: out_w() as f32, h: MOUTH_H,
-            tex, alpha,
-        });
+        push_bar(tex, alpha, out);
         return;
     }
     draw_slot_front(alpha, out);

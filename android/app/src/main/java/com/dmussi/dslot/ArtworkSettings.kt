@@ -79,6 +79,9 @@ internal object ArtworkSettings {
             dialog.addChoice("WALLPAPER TONE", WallpaperStyle.TONES, WallpaperStyle.tone(main)) {
                 WallpaperStyle.set(main, "tone", it)
             }
+            dialog.addChoice("BAR COLOUR", WallpaperStyle.BARS, WallpaperStyle.bar(main)) {
+                WallpaperStyle.set(main, "bar", it)
+            }
         }
         dialog.addButton("DONE") { dialog.dismiss() }
         dialog.show()

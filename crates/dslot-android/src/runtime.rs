@@ -2092,9 +2092,32 @@ impl Engine {
         *WALLPAPER_TARGET.lock().unwrap_or_else(|e| e.into_inner()) = target;
     }
 
+    /// The console bar in the Default wallpaper's accent (Settings >
+    /// Artwork), so bar and wallpaper are one colour scheme: on a shelf
+    /// showing the mosaic, never under an image, None or custom theme
+    /// colours. None keeps the theme's bar.
+    fn accent_bar(&self) -> Option<[u8; 3]> {
+        self.slot_faces?;
+        if !self.settings.wallpaper_on(self.active).is_mosaic() { return None; }
+        dslot_ui::mosaic_bar()
+    }
+
+    /// accent_bar as the bar's textures take it (Draw::Ink), from how
+    /// bright the plastic of the bar on screen is.
+    fn accent_bar_ink(&self) -> Option<dslot_gfx::InkMap> {
+        let bar = self.accent_bar()?;
+        let shelf = &self.shelves[self.active];
+        let family = shelf.carts.get(shelf.index).map_or(GBA_SLOT, dslot_ui::bitmaps::console_slot_family);
+        let body = dslot_ui::bitmaps::home_slot_luma(family, self.settings.appearance.bar_theme());
+        let (paper, ink) = dslot_ui::bar_ink_map(bar, body);
+        Some(dslot_gfx::InkMap { paper, ink })
+    }
+
     /// Black or white footer ink: the console bar's own (the GBA's with no
-    /// cart yet), or the theme's over a custom-coloured bar.
+    /// cart yet), the accent's on a bar in the wallpaper's colour, or the
+    /// theme's over a custom-coloured bar.
     fn footer_dark_ink(&self) -> bool {
+        if let Some(bar) = self.accent_bar() { return dslot_ui::bar_takes_dark_ink(bar); }
         let shelf = &self.shelves[self.active];
         match self.slot_faces {
             Some(_) => dslot_ui::bitmaps::console_slot_takes_dark_ink(
@@ -4758,6 +4781,7 @@ impl Engine {
             | 1 << 31, Ordering::Release);
         self.refresh_system_status();
         self.refresh_slot_copy_face();
+        dslot_ui::set_bar_ink(self.accent_bar_ink());
         let missing_mix = self.advance_missing();
         let wallpaper_at = Instant::now();
         // The current wallpaper remains available. Do not spend a CRT/cart
@@ -5593,6 +5617,8 @@ mod settings_pages_tests;
 mod select_menu_tests;
 #[cfg(all(test, target_os = "linux"))]
 mod shelf_grid_tests;
+#[cfg(all(test, target_os = "linux"))]
+mod accent_bar_tests;
 
 mod jni_exports;
 mod controls_ui;

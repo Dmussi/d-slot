@@ -185,7 +185,7 @@ class MainActivity : Activity() {
     external fun nativePollUiAction(): Int
     external fun nativeUpdateStatus(status: Int, installed: String, available: String, automatic: Boolean)
     external fun nativeReloadVisualAssets()
-    external fun nativeSetWallpaperStyle(drawing: Int, accent: Int, tone: Int)
+    external fun nativeSetWallpaperStyle(drawing: Int, accent: Int, tone: Int, bar: Int)
     external fun nativePollCartLabelUri(): String?
     external fun nativeWallpaperTarget(): String?
     external fun nativeReloadCartLabel(uri: String)
