@@ -104,12 +104,12 @@ def main():
                 chosen = hits[0]
                 break
         candidates = []
-        if spec.get("search"):
-            candidates = [f for f in info({"generator": "search", "gsrnamespace": 6, "gsrlimit": 20,
-                                           "gsrsearch": spec["search"]}) if free(f)]
+        if spec.get("search") and chosen is None:
+            candidates = info({"generator": "search", "gsrnamespace": 6, "gsrlimit": 30,
+                               "gsrsearch": spec["search"]})
         report.append(f"{name}: " + (chosen["title"] if chosen else "NOTHING"))
         for c in candidates:
-            report.append(f"    found: {c['title']}")
+            report.append(f"    found: {c['title']} | {c['licence']} | {c['artist'][:40]}" + ("" if free(c) else " | not taken"))
         if chosen:
             size = save(name, chosen)
             credits.append(f"- `{name}.webp`: [{chosen['title'][5:]}]({chosen['page']}) by Evan Amos, {chosen['licence'].lower()}.")
