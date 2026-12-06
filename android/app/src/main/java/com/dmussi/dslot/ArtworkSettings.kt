@@ -48,7 +48,8 @@ internal object ArtworkSettings {
     /** [onClose] when the window closes. */
     fun openWindow(activity: Activity, onClose: () -> Unit) {
         val dialog = DSlotModalDialog(activity, "ARTWORK",
-            "Labels, box art and game info come from your ES-DE folder first, then from ScreenScraper.",
+            "Labels, box art and game info come from your ES-DE folder first, then from ScreenScraper. " +
+                "The wallpaper rows style Interface > Wallpaper's Default.",
             onDismiss = {
                 esdeRow = null
                 accountRow = null
@@ -65,6 +66,18 @@ internal object ArtworkSettings {
             dialog.addChoice("SECOND SCREEN", listOf("Off", "Cart & info"),
                 if (SecondScreen.enabled(activity)) 1 else 0) {
                 SecondScreen.setEnabled(activity, it == 1)
+            }
+        }
+        // The Default wallpaper's style, drawn by the native side.
+        (activity as? MainActivity)?.let { main ->
+            dialog.addChoice("WALLPAPER", WallpaperStyle.DRAWINGS, WallpaperStyle.drawing(main)) {
+                WallpaperStyle.set(main, "drawing", it)
+            }
+            dialog.addChoice("WALLPAPER COLOUR", WallpaperStyle.COLOURS, WallpaperStyle.colour(main)) {
+                WallpaperStyle.set(main, "colour", it)
+            }
+            dialog.addChoice("WALLPAPER TONE", WallpaperStyle.TONES, WallpaperStyle.tone(main)) {
+                WallpaperStyle.set(main, "tone", it)
             }
         }
         dialog.addButton("DONE") { dialog.dismiss() }

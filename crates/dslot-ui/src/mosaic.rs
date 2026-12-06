@@ -138,10 +138,103 @@ fn mask(shelf: usize, w: u32, h: u32) -> Option<Vec<u8>> {
     Some(cut)
 }
 
+/// D-Slot's style for the Default wallpaper, over the themes' own: one
+/// drawing on every shelf, a colour of the player's, and how dark it is.
+/// All zero is slot.'s: each shelf's own drawing in its theme's colours.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MosaicStyle {
+    /// 0: each shelf's own drawing; n: MOSAIC_KEYS[n - 1]'s on every shelf.
+    pub drawing: u8,
+    /// 0: the shelf's own colour; n: ACCENTS[n - 1].
+    pub accent: u8,
+    /// 0 Normal (a light ground), 1 Medium, 2 Dark.
+    pub tone: u8,
+}
+
+/// The accents' names, hues (degrees) and how much colour they carry.
+pub const ACCENTS: [(&str, f32, f32); 9] = [
+    ("Yellow", 48.0, 1.0), ("Orange", 27.0, 1.0), ("Red", 4.0, 1.0), ("Pink", 335.0, 1.0),
+    ("Purple", 268.0, 1.0), ("Blue", 218.0, 1.0), ("Teal", 178.0, 1.0), ("Green", 105.0, 1.0),
+    ("Grey", 240.0, 0.08),
+];
+
+static STYLE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+impl MosaicStyle {
+    pub fn bits(self) -> u32 {
+        u32::from(self.drawing) | u32::from(self.accent) << 8 | u32::from(self.tone) << 16
+    }
+    pub fn from_bits(bits: u32) -> Self {
+        Self { drawing: bits as u8, accent: (bits >> 8) as u8, tone: (bits >> 16) as u8 }
+    }
+}
+
+/// The style every mosaic is drawn with from now on (the wallpapers on
+/// screen are remade by whoever changes it).
+pub fn set_mosaic_style(style: MosaicStyle) {
+    STYLE.store(style.bits(), std::sync::atomic::Ordering::Release);
+}
+
+pub fn mosaic_style() -> MosaicStyle {
+    MosaicStyle::from_bits(STYLE.load(std::sync::atomic::Ordering::Acquire))
+}
+
+fn hsl(hue: f32, sat: f32, light: f32) -> [u8; 3] {
+    let c = (1.0 - (2.0 * light - 1.0).abs()) * sat;
+    let h = hue.rem_euclid(360.0) / 60.0;
+    let x = c * (1.0 - (h % 2.0 - 1.0).abs());
+    let (r, g, b) = match h as u32 { 0 => (c, x, 0.0), 1 => (x, c, 0.0), 2 => (0.0, c, x),
+        3 => (0.0, x, c), 4 => (x, 0.0, c), _ => (c, 0.0, x) };
+    let m = light - c / 2.0;
+    [r, g, b].map(|v| ((v + m) * 255.0).round().clamp(0.0, 255.0) as u8)
+}
+
+/// A colour's hue (degrees) and how much colour it carries next to the
+/// Game Boy Color's yellow ground, which the tones were read off.
+fn hue_of(rgb: [u8; 3]) -> (f32, f32) {
+    let [r, g, b] = rgb.map(|v| v as f32 / 255.0);
+    let (max, min) = (r.max(g).max(b), r.min(g).min(b));
+    let (d, l) = (max - min, (max + min) / 2.0);
+    if d < 1e-4 { return (0.0, 0.0); }
+    let hue = if max == r { ((g - b) / d).rem_euclid(6.0) } else if max == g { (b - r) / d + 2.0 }
+        else { (r - g) / d + 4.0 } * 60.0;
+    let sat = d / (1.0 - (2.0 * l - 1.0).abs()).max(1e-4);
+    (hue, (sat / 0.78).min(1.0))
+}
+
+/// Ground and line of a hue in a tone. Normal is the Game Boy Color's
+/// Original mosaic when the hue is its yellow.
+fn toned(hue: f32, colour: f32, tone: u8) -> [[u8; 3]; 2] {
+    match tone {
+        1 => [hsl(hue, 0.42 * colour, 0.47), hsl(hue, 0.50 * colour, 0.64)],
+        2 => [hsl(hue, 0.32 * colour, 0.12), hsl(hue, 0.42 * colour, 0.31)],
+        _ => [hsl(hue, 0.78 * colour, 0.79), hsl(hue, 0.42 * colour, 0.57)],
+    }
+}
+
+/// Ground, then line, of shelf `shelf` in `theme` as the style has them.
+fn colours(shelf: usize, theme: MosaicTheme) -> Option<[[u8; 3]; 2]> {
+    let own = COLOURS.get(shelf)?;
+    let style = mosaic_style();
+    Some(match style.accent {
+        // The shelf's own: its theme's as slot. has them, or its Original
+        // colour's hue in another tone.
+        0 if style.tone == 0 => own[theme as usize],
+        0 => {
+            let (hue, colour) = hue_of(own[MosaicTheme::Original as usize][0]);
+            toned(hue, colour, style.tone)
+        }
+        n => {
+            let (_, hue, colour) = ACCENTS[(usize::from(n) - 1).min(ACCENTS.len() - 1)];
+            toned(hue, colour, style.tone)
+        }
+    })
+}
+
 /// Shelf `shelf`'s ground colour in `theme`: the words over it turn dark
 /// when it is light.
 pub fn mosaic_ground(shelf: usize, theme: MosaicTheme) -> Option<[u8; 3]> {
-    COLOURS.get(shelf).map(|c| c[theme as usize][0])
+    colours(shelf, theme).map(|c| c[0])
 }
 
 /// How a mosaic is drawn: its Halo and Blur, in percent (0 to 100).
@@ -161,8 +254,12 @@ const HALO_AT: f32 = 70.0;
 
 /// Shelf `shelf`'s mosaic in `theme` at w x h, RGBA, as `look` draws it.
 pub fn mosaic(shelf: usize, theme: MosaicTheme, look: MosaicLook, w: u32, h: u32) -> Option<Vec<u8>> {
-    let mut mask = mask(shelf, w, h)?;
-    let [ground, line] = COLOURS.get(shelf)?[theme as usize];
+    let [ground, line] = colours(shelf, theme)?;
+    let drawing = match mosaic_style().drawing {
+        0 => shelf,
+        n => (usize::from(n) - 1).min(MASKS.len() - 1),
+    };
+    let mut mask = mask(drawing, w, h)?;
     if look.halo > 0 {
         let k = look.halo.min(100) as f32 / HALO_AT;
         let (line_part, glow_part) = (1.0 - (1.0 - HALO_LINE) * k, HALO_GLOW * k);
@@ -331,5 +428,27 @@ mod tests {
         let mut flat = vec![90u8; 64 * 48 * 4];
         blur_wallpaper(&mut flat, 64, 48, 100);
         assert!(flat.iter().all(|v| *v == 90));
+    }
+
+    #[test]
+    fn a_style_puts_one_drawing_and_one_colour_on_every_shelf() {
+        // The tones were read off the Game Boy Color's own yellow mosaic.
+        let [ground, line] = toned(48.0, 1.0, 0);
+        let near = |a: [u8; 3], b: [u8; 3]| a.iter().zip(b).all(|(x, y)| x.abs_diff(y) <= 10);
+        assert!(near(ground, COLOURS[2][0][0]) && near(line, COLOURS[2][0][1]), "{ground:?} {line:?}");
+        let luma = |c: [u8; 3]| (299 * c[0] as u32 + 587 * c[1] as u32 + 114 * c[2] as u32) / 1000;
+        for (_, hue, colour) in ACCENTS {
+            let tones: Vec<_> = (0..3).map(|tone| toned(hue, colour, tone)).collect();
+            // Normal, Medium, Dark: each ground darker than the last, and
+            // the line always apart from its ground.
+            assert!(luma(tones[0][0]) > luma(tones[1][0]) + 40 && luma(tones[1][0]) > luma(tones[2][0]) + 40);
+            for [ground, line] in &tones { assert!(luma(*ground).abs_diff(luma(*line)) >= 25); }
+        }
+        assert_eq!(MosaicStyle::from_bits(MosaicStyle { drawing: 3, accent: 6, tone: 2 }.bits()),
+            MosaicStyle { drawing: 3, accent: 6, tone: 2 });
+        assert_eq!(MosaicStyle::from_bits(0), MosaicStyle::default());
+        // A hue read back from a colour made of it.
+        let (hue, colour) = hue_of(hsl(218.0, 0.78, 0.79));
+        assert!((hue - 218.0).abs() < 3.0 && colour > 0.9, "{hue} {colour}");
     }
 }

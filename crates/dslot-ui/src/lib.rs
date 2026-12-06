@@ -11,7 +11,7 @@ pub use art::decode_png_bytes as decode_png;
 mod backdrop;
 pub mod mosaic;
 pub mod consoles;
-pub use mosaic::{blur_wallpaper, mosaic_ground, mosaic_native, MosaicLook, MosaicTheme};
+pub use mosaic::{blur_wallpaper, mosaic_ground, mosaic_native, mosaic_style, set_mosaic_style, MosaicLook, MosaicStyle, MosaicTheme, ACCENTS, MOSAIC_KEYS};
 mod barcode;
 mod battery;
 mod board;

@@ -185,6 +185,7 @@ class MainActivity : Activity() {
     external fun nativePollUiAction(): Int
     external fun nativeUpdateStatus(status: Int, installed: String, available: String, automatic: Boolean)
     external fun nativeReloadVisualAssets()
+    external fun nativeSetWallpaperStyle(drawing: Int, accent: Int, tone: Int)
     external fun nativePollCartLabelUri(): String?
     external fun nativeWallpaperTarget(): String?
     external fun nativeReloadCartLabel(uri: String)
@@ -1155,6 +1156,7 @@ class MainActivity : Activity() {
         DSlotLog.i(TAG, "Device: model=${Build.MODEL} manufacturer=${Build.MANUFACTURER} " +
             "retroid_pocket_classic=$retroidPocketClassic")
         nativeConfigure(filesDir.absolutePath, applicationInfo.nativeLibraryDir, retroidPocketClassic)
+        WallpaperStyle.apply(this, remake = false)
         nativeSetDevice(DSlotDevice.displayName(Build.MANUFACTURER, Build.MODEL), Build.MODEL)
         // The slot. canvas takes the display's shape (3:2 on the KONKR, 16:9,
         // 4:3...) before the renderer builds its first face.
