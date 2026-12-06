@@ -86,6 +86,11 @@ impl GridState {
 
 /// Sideways: the column the page at scroll `x` is nearest to resting on.
 fn column_at(layout: &Showcase, x: f32, width: f32) -> usize {
+    if layout.lap > 0.0 {
+        return (0..layout.starts.len())
+            .min_by(|&a, &b| (layout.rest_near(a, width, x) - x).abs().total_cmp(&(layout.rest_near(b, width, x) - x).abs()))
+            .unwrap_or(0);
+    }
     let room = width - 2.0 * MARGIN;
     let max = (layout.extent - room).max(0.0);
     let rest = |start: f32| (start - MARGIN - (room - layout.w) / 2.0).clamp(0.0, max);
@@ -243,7 +248,7 @@ impl Engine {
             }
             19..=22 | 102 | 103 => {
                 let layout = self.shelves_layout(&order);
-                let next = move_tile(&layout.cells, current, key);
+                let next = layout.step(current, key);
                 self.choose_shelf_tile(&order, current, next);
                 // Sideways, a held direction keeps going, as on the carousel.
                 if layout.scroll == Scroll::Across && matches!(key, 21 | 22) {
@@ -282,12 +287,14 @@ impl Engine {
         self.shelves_grid.glider.tick = Some(now);
         if let Some((key, due, fired)) = self.shelves_grid.glider.held {
             if ms >= due {
-                current = move_tile(&layout.cells, current, key);
+                current = layout.step(current, key);
                 let gap = dslot_ui::shelf_feel::REPEAT_MS[fired.min(dslot_ui::shelf_feel::REPEAT_MS.len() - 1)];
                 self.shelves_grid.glider.held = Some((key, ms + gap, fired + 1));
             }
         }
-        let max = (layout.extent - (width - 2.0 * MARGIN)).max(0.0);
+        let round = layout.lap > 0.0;
+        let max = if round { f32::INFINITY } else { (layout.extent - (width - 2.0 * MARGIN)).max(0.0) };
+        let min = if round { f32::NEG_INFINITY } else { 0.0 };
         let pitch = layout.w + GAP;
         let target = layout.scroll_for(current, width);
         let omega = dslot_ui::shelf_feel::OMEGA;
@@ -302,13 +309,13 @@ impl Engine {
             Motion::Coast => {
                 glider.v *= (-dslot_ui::shelf_feel::COAST_FRICTION * dt).exp();
                 glider.x += glider.v * dt;
-                let edge = glider.x <= 0.0 || glider.x >= max;
-                glider.x = glider.x.clamp(0.0, max);
+                let edge = glider.x <= min || glider.x >= max;
+                glider.x = glider.x.clamp(min, max);
                 if let Some(next) = tile_in_column(&layout, current, column_at(&layout, glider.x, width)) {
                     current = next;
                 }
                 if edge || glider.v.abs() <= dslot_ui::shelf_feel::COAST_END * pitch {
-                    let land = (glider.x + glider.v / omega).clamp(0.0, max);
+                    let land = (glider.x + glider.v / omega).clamp(min, max);
                     if let Some(next) = tile_in_column(&layout, current, column_at(&layout, land, width)) {
                         current = next;
                     }
@@ -317,12 +324,15 @@ impl Engine {
                 }
             }
             Motion::Spring => {
-                let target = layout.scroll_for(current, width);
+                // Round the row, the short way to the chosen one.
+                let target = layout.rest_near(current, width, glider.x);
                 let accel = -2.0 * omega * glider.v - omega * omega * (glider.x - target);
                 glider.v += accel * dt;
                 glider.x += glider.v * dt;
             }
         }
+        // A lap on is the same page: keep the number small.
+        if round && glider.motion != Motion::Finger { glider.x = glider.x.rem_euclid(layout.lap); }
         if let Some(&next) = order.get(current) {
             if next != rack { self.overlay = ShelfOverlay::Shelves { rack: next }; }
         }
@@ -331,7 +341,9 @@ impl Engine {
     /// Sideways, the page under the finger, as the carousel.
     fn shelves_finger(&mut self, action: u8, x: f32, y: f32, ms: i64, layout: &Showcase, order: &[usize]) {
         let width = out_w() as f32;
-        let max = (layout.extent - (width - 2.0 * MARGIN)).max(0.0);
+        let round = layout.lap > 0.0;
+        let max = if round { f32::INFINITY } else { (layout.extent - (width - 2.0 * MARGIN)).max(0.0) };
+        let min = if round { f32::NEG_INFINITY } else { 0.0 };
         let ShelfOverlay::Shelves { rack } = self.overlay else { return };
         let current = order.iter().position(|&r| r == rack).unwrap_or(0);
         let glider = &mut self.shelves_grid.glider;
@@ -367,8 +379,8 @@ impl Engine {
                 if !finger.moved { return; }
                 let want = finger.scroll0 - (x - finger.x0);
                 // Past an end the page gives a little, as a list does.
-                glider.x = if want < 0.0 { want * 0.3 } else if want > max { max + (want - max) * 0.3 } else { want };
-                if let Some(next) = tile_in_column(layout, current, column_at(layout, glider.x.clamp(0.0, max), width)) {
+                glider.x = if want < min { want * 0.3 } else if want > max { max + (want - max) * 0.3 } else { want };
+                if let Some(next) = tile_in_column(layout, current, column_at(layout, glider.x.clamp(min, max), width)) {
                     if let Some(&r) = order.get(next) { self.overlay = ShelfOverlay::Shelves { rack: r }; }
                 }
             }
@@ -380,7 +392,7 @@ impl Engine {
                 let speed = super::touch::speed_of(&finger.samples, ms);
                 let v = (-speed * dslot_ui::shelf_feel::FLING_GAIN)
                     .clamp(-dslot_ui::shelf_feel::COAST_MAX * pitch, dslot_ui::shelf_feel::COAST_MAX * pitch);
-                glider.x = glider.x.clamp(0.0, max);
+                glider.x = glider.x.clamp(min, max);
                 if action == 2 && finger.moved && v.abs() > dslot_ui::shelf_feel::COAST_END * pitch {
                     glider.v = v;
                     glider.motion = Motion::Coast;
@@ -397,8 +409,8 @@ impl Engine {
                     let scroll = glider.x;
                     for (index, &r) in order.iter().enumerate() {
                         let [left, top, w, h] = layout.cells[index];
-                        let left = left - scroll;
-                        if x >= left && x <= left + w && y >= top && y <= top + h {
+                        if y < top || y > top + h { continue; }
+                        if layout.laps(left - scroll, w, width).any(|left| x >= left && x <= left + w) {
                             self.close_shelves(r, true);
                             return;
                         }
@@ -617,6 +629,9 @@ pub(super) struct Showcase {
     pub starts: Vec<f32>,
     /// How far the tiles reach sideways, from the margin.
     pub extent: f32,
+    /// Carousel, more systems than fit: the row goes round, the last
+    /// system next to the first, and this is how long one lap is. Else 0.
+    pub lap: f32,
 }
 
 fn lines(lead: usize, n: usize, len: usize) -> Vec<Vec<usize>> {
@@ -632,7 +647,7 @@ fn lines(lead: usize, n: usize, len: usize) -> Vec<Vec<usize>> {
 pub(super) fn showcase(lead: usize, n: usize, width: f32, aspect: f32, down: bool, one_row: bool) -> Showcase {
     if n == 0 {
         return Showcase { w: 0.0, h: 0.0, scroll: Scroll::Still, cells: Vec::new(), line: Vec::new(),
-            starts: Vec::new(), extent: 0.0 };
+            starts: Vec::new(), extent: 0.0, lap: 0.0 };
     }
     let (top, bottom, margin) = (TOP - 2.0, BOTTOM + 6.0, MARGIN);
     let (aw, ah) = (width - 2.0 * margin, bottom - top);
@@ -642,7 +657,7 @@ pub(super) fn showcase(lead: usize, n: usize, width: f32, aspect: f32, down: boo
     let by_rows = |len: usize, w: f32, h: f32, y0: f32, scroll: Scroll| {
         let ls = lines(lead, n, len);
         let mut sh = Showcase { w, h, scroll, cells: vec![[0.0; 4]; n], line: vec![0; n],
-            starts: Vec::new(), extent: aw };
+            starts: Vec::new(), extent: aw, lap: 0.0 };
         let mut y = y0;
         for (r, row) in ls.iter().enumerate() {
             if r > 0 { y += h + GAP + if r == lead_lines(len) { split } else { 0.0 }; }
@@ -661,7 +676,7 @@ pub(super) fn showcase(lead: usize, n: usize, width: f32, aspect: f32, down: boo
         let h = ah * 0.9;
         let w = h * aspect;
         let mut sh = Showcase { w, h, scroll: Scroll::Across, cells: vec![[0.0; 4]; n], line: vec![0; n],
-            starts: Vec::new(), extent: 0.0 };
+            starts: Vec::new(), extent: 0.0, lap: 0.0 };
         let total = n as f32 * w + (n as f32 - 1.0) * GAP + split;
         let mut x = margin + ((aw - total) / 2.0).max(0.0);
         for i in 0..n {
@@ -671,6 +686,9 @@ pub(super) fn showcase(lead: usize, n: usize, width: f32, aspect: f32, down: boo
             sh.line[i] = i;
         }
         sh.extent = (x + w - margin).max(aw);
+        // More than fit: round and round, so the chosen system is always
+        // the one in the middle (Dmussi 2026-12-06).
+        if total > aw { sh.lap = total + GAP + split; }
         return sh;
     }
     let least = 150.0;
@@ -705,7 +723,7 @@ pub(super) fn showcase(lead: usize, n: usize, width: f32, aspect: f32, down: boo
     let w = h * aspect;
     let ls = lines(lead, n, 2);
     let mut sh = Showcase { w, h, scroll: Scroll::Across, cells: vec![[0.0; 4]; n], line: vec![0; n],
-        starts: Vec::new(), extent: 0.0 };
+        starts: Vec::new(), extent: 0.0, lap: 0.0 };
     let mut x = margin;
     for (c, column) in ls.iter().enumerate() {
         if c > 0 { x += w + GAP + if c == lead_lines(2) { split } else { 0.0 }; }
@@ -721,6 +739,32 @@ pub(super) fn showcase(lead: usize, n: usize, width: f32, aspect: f32, down: boo
 }
 
 impl Showcase {
+    /// Going round: tile `i`'s resting scroll, on the lap nearest `x`.
+    fn rest_near(&self, i: usize, width: f32, x: f32) -> f32 {
+        let rest = self.scroll_for(i, width);
+        if self.lap > 0.0 { rest + self.lap * ((x - rest) / self.lap).round() } else { rest }
+    }
+
+    /// Going round: where a tile at `x` (already scrolled) shows, once or
+    /// twice across a `width` wide page.
+    fn laps(&self, x: f32, w: f32, width: f32) -> impl Iterator<Item = f32> {
+        let lap = self.lap;
+        let first = if lap > 0.0 { (x + w).rem_euclid(lap) - w } else { x };
+        let count = if lap > 0.0 { 3 } else { 1 };
+        (0..count).map(move |k| first + k as f32 * lap).filter(move |&at| at + w >= 0.0 && at <= width)
+    }
+
+    /// The tile the D-pad or a shoulder goes to: round the row when it
+    /// goes round, else the nearest one that way.
+    fn step(&self, index: usize, key: i32) -> usize {
+        let n = self.cells.len();
+        if self.lap > 0.0 && n > 0 {
+            let i = index.min(n - 1);
+            return match key { 21 | 102 => (i + n - 1) % n, 22 | 103 => (i + 1) % n, _ => i };
+        }
+        move_tile(&self.cells, index, key)
+    }
+
     /// How far the page has moved for tile `i` chosen: sideways, its column
     /// in the middle; down, whole rows, its row last of the two in view.
     pub fn scroll_for(&self, i: usize, width: f32) -> f32 {
@@ -729,7 +773,8 @@ impl Showcase {
             Scroll::Still => 0.0,
             Scroll::Across => {
                 let room = width - 2.0 * MARGIN;
-                (self.starts[line] - MARGIN - (room - self.w) / 2.0).clamp(0.0, (self.extent - room).max(0.0))
+                let rest = self.starts[line] - MARGIN - (room - self.w) / 2.0;
+                if self.lap > 0.0 { rest } else { rest.clamp(0.0, (self.extent - room).max(0.0)) }
             }
             Scroll::Down => self.starts[line.saturating_sub(1)] - self.starts[0],
         }
@@ -809,7 +854,7 @@ impl Engine {
             // fade goes as the page comes to that end, never at once.
             let feather = layout.w * 0.45;
             let max = (layout.extent - (width - 2.0 * MARGIN)).max(0.0);
-            let ease = |room: f32| feather * (room / (layout.w * 0.5)).clamp(0.0, 1.0);
+            let ease = |room: f32| if layout.lap > 0.0 { feather } else { feather * (room / (layout.w * 0.5)).clamp(0.0, 1.0) };
             out.push(Draw::Span(Some(dslot_gfx::Span { left: 8.0, right: width - 8.0,
                 feather_left: ease(scroll).max(0.01), feather_right: ease(max - scroll).max(0.01) })));
         }
@@ -824,154 +869,156 @@ impl Engine {
                 Scroll::Down => y -= scroll,
                 Scroll::Still => {}
             }
-            if x + w < 0.0 || x > width { continue; }
-            // Scrolling down, a row on its way in or out fades at the edge.
-            let outside = (top - y).max(0.0) + (y + h - bottom).max(0.0);
-            if outside > h * 0.4 { continue; }
-            let alpha = alpha * (1.0 - outside / (h * 0.4));
-            let chosen = index == selected;
-            let special = id == RECENTS_RACK || id == FAVORITES_RACK;
-            let a = alpha * if chosen { 1.0 } else { 0.86 };
-            let label_h = (h * 0.085).clamp(14.0, 20.0);
-            // The name's pill keeps a margin under it, as at the sides.
-            let pill_h = label_h + 6.0;
-            let name_y = y + h - 10.0 - pill_h / 2.0;
-            let foot = name_y - pill_h / 2.0 - 4.0;
-            let fill = match (light, chosen) {
-                (false, false) => [1.0, 1.0, 1.0, 0.065], (false, true) => [1.0, 1.0, 1.0, 0.15],
-                (true, false) => [1.0, 1.0, 1.0, 0.38], (true, true) => [1.0, 1.0, 1.0, 0.92],
-            };
-            // Carousel: no panel behind a tile; the chosen system is the
-            // one in full, the others smaller and fainter.
-            let bare = self.settings.shelves_row;
-            if bare {
-            } else if light && chosen {
-                // On a light ground the chosen tile is outlined in the words'
-                // colour: white on white alone hardly shows.
-                let [r, g, b] = SHOWCASE_DARK_INK;
-                panel(out, corners, [x - RING, y - RING, w + 2.0 * RING, h + 2.0 * RING], 16.0 + RING,
-                    [r, g, b, 0.78 * alpha], ink);
-                // Opaque under the white, so the ring stays a ring.
-                let under = [ground[0] + (1.0 - ground[0]) * 0.92, ground[1] + (1.0 - ground[1]) * 0.92,
-                    ground[2] + (1.0 - ground[2]) * 0.92, alpha];
-                panel(out, corners, [x, y, w, h], 16.0, under, ink);
-            } else {
-                panel(out, corners, [x, y, w, h], 16.0, [fill[0], fill[1], fill[2], fill[3] * alpha], ink);
-            }
-            // The carts, lightly fanned, inside their tile even lifted:
-            // under the corner pills, over the name's pill, never touching.
-            // Dmussi fork: a system's tile shows its console (its name and
-            // year are part of the picture), not its carts.
-            let console = if special { None } else {
-                self.shelves_grid.consoles.get(id).copied().flatten()
-                    .map(|(white, dark)| if light { dark } else { white })
-            };
-            if let Some(face) = console {
-                let lift = if chosen { 5.0 } else { 0.0 };
-                let top_clear = y + 8.0 + 2.0 * PILL_R + 4.0;
-                let room_h = (y + h - 12.0) - top_clear;
-                let room_w = w - 2.0 * 14.0;
-                let scale = if chosen { 1.0 } else if bare { 0.84 } else { 1.0 / 1.04 };
-                let alpha = if bare && !chosen { alpha * 0.6 } else { alpha };
-                // In its own colours, whatever the theme.
-                out.push(Draw::Ink(None));
-                fit(face, x + w / 2.0, top_clear + room_h / 2.0 - lift, room_w * scale, room_h * scale, alpha, out);
-                out.push(Draw::Ink(ink));
-            }
-            let mut carts = if console.is_some() { Vec::new() }
-                else if id == VIDEO_RACK || id < self.shelves.len() { self.showcase_carts(id) } else { Vec::new() };
-            // GRID: a system's chosen cart alone, large; Recents and
-            // Favorites keep their fan (Siham 2026-11-25).
-            if self.settings.shelves_grid && !special { carts.truncate(1); }
-            let inner = w - 2.0 * 14.0;
-            let lift_px = if chosen { 5.0 } else { 0.0 };
-            let top_clear = y + 8.0 + 2.0 * PILL_R + 4.0;
-            let base = foot - 6.0 - lift_px;
-            // The room a lifted cart has; one at rest is a little smaller.
-            let room_h = foot - 11.0 - top_clear;
-            let rest = if chosen { 1.0 } else { 1.0 / 1.04 };
-            let cx = x + w / 2.0;
-            let widest = carts.iter().map(|c| c.1).fold(0.1f32, f32::max);
-            // The chosen tile opens its fan a little wider.
-            let (turn, spread, back) = if chosen { (0.15f32, 0.30f32, 0.88f32) } else { (0.12, 0.24, 0.9) };
-            let front_h = if carts.len() > 1 {
-                let half = spread * widest + back * 0.5 * (widest * turn.cos() + turn.sin());
-                room_h.min(inner / (2.0 * half)) * rest
-            } else {
-                room_h.min(inner / widest) * rest
-            };
-            let front_w = front_h * carts.first().map_or(1.0, |c| c.1);
-            if let Some(blob) = self.shelves_grid.blob {
-                out.push(Draw::Ink(Some(dslot_gfx::InkMap { paper: [0.0; 3], ink: [0.0; 3] })));
-                let bw = front_w * if carts.len() > 1 { 1.5 } else { 1.05 };
-                out.push(Draw::Tex { x: cx - bw / 2.0, y: base - 7.0 + if chosen { 5.0 } else { 0.0 }, w: bw, h: 16.0,
-                    tex: blob, alpha: alpha * if light { 0.22 } else { 0.55 } });
-            }
-            let draw_order: &[(usize, f32)] = match carts.len() {
-                3 => &[(1, -1.0), (2, 1.0), (0, 0.0)],
-                2 => &[(1, 1.0), (0, 0.0)],
-                1 => &[(0, 0.0)],
-                _ => &[],
-            };
-            // The carts in their own colours, whatever the theme.
-            out.push(Draw::Ink(None));
-            for &(slot, side) in draw_order {
-                let (tex, aspect) = carts[slot];
-                let ch = if side == 0.0 { front_h } else { front_h * back };
-                let cw = ch * aspect;
-                let dx = side * front_h * widest * spread;
-                let dy = if side == 0.0 { 0.0 } else { 0.5 * cw * turn.sin() };
-                let (left, y0) = (cx + dx - cw / 2.0, base - ch - dy);
-                // Opaque, chosen or not: a see-through cart muddies its label.
-                if side == 0.0 {
-                    out.push(Draw::Tex { x: left, y: y0, w: cw, h: ch, tex, alpha });
+            // Going round, a system may show at both edges at once.
+            for x in layout.laps(x, w, width) {
+                // Scrolling down, a row on its way in or out fades at the edge.
+                let outside = (top - y).max(0.0) + (y + h - bottom).max(0.0);
+                if outside > h * 0.4 { continue; }
+                let alpha = alpha * (1.0 - outside / (h * 0.4));
+                let chosen = index == selected;
+                let special = id == RECENTS_RACK || id == FAVORITES_RACK;
+                let a = alpha * if chosen { 1.0 } else { 0.86 };
+                let label_h = (h * 0.085).clamp(14.0, 20.0);
+                // The name's pill keeps a margin under it, as at the sides.
+                let pill_h = label_h + 6.0;
+                let name_y = y + h - 10.0 - pill_h / 2.0;
+                let foot = name_y - pill_h / 2.0 - 4.0;
+                let fill = match (light, chosen) {
+                    (false, false) => [1.0, 1.0, 1.0, 0.065], (false, true) => [1.0, 1.0, 1.0, 0.15],
+                    (true, false) => [1.0, 1.0, 1.0, 0.38], (true, true) => [1.0, 1.0, 1.0, 0.92],
+                };
+                // Carousel: no panel behind a tile; the chosen system is the
+                // one in full, the others smaller and fainter.
+                let bare = self.settings.shelves_row;
+                if bare {
+                } else if light && chosen {
+                    // On a light ground the chosen tile is outlined in the words'
+                    // colour: white on white alone hardly shows.
+                    let [r, g, b] = SHOWCASE_DARK_INK;
+                    panel(out, corners, [x - RING, y - RING, w + 2.0 * RING, h + 2.0 * RING], 16.0 + RING,
+                        [r, g, b, 0.78 * alpha], ink);
+                    // Opaque under the white, so the ring stays a ring.
+                    let under = [ground[0] + (1.0 - ground[0]) * 0.92, ground[1] + (1.0 - ground[1]) * 0.92,
+                        ground[2] + (1.0 - ground[2]) * 0.92, alpha];
+                    panel(out, corners, [x, y, w, h], 16.0, under, ink);
                 } else {
-                    out.push(Draw::Turned { x: left, y: y0, w: cw, h: ch, tex, alpha, turn: side * turn });
+                    panel(out, corners, [x, y, w, h], 16.0, [fill[0], fill[1], fill[2], fill[3] * alpha], ink);
                 }
-            }
-            out.push(Draw::Ink(ink));
-            // Recents and Favorites: their sign in the corner.
-            if special {
-                if let Some(marks) = self.shelves_grid.marks {
-                    let mark = marks[usize::from(id == FAVORITES_RACK)];
-                    let r = PILL_R;
-                    let (mx, my) = (x + w - r * 2.0 - 8.0, y + 8.0);
-                    let disc = if light { [0.10, 0.10, 0.11] } else { [0.32, 0.32, 0.34] };
-                    panel(out, corners, [mx, my, r * 2.0, r * 2.0], r, [disc[0], disc[1], disc[2], 0.95 * alpha], ink);
+                // The carts, lightly fanned, inside their tile even lifted:
+                // under the corner pills, over the name's pill, never touching.
+                // Dmussi fork: a system's tile shows its console (its name and
+                // year are part of the picture), not its carts.
+                let console = if special { None } else {
+                    self.shelves_grid.consoles.get(id).copied().flatten()
+                        .map(|(white, dark)| if light { dark } else { white })
+                };
+                if let Some(face) = console {
+                    let lift = if chosen { 5.0 } else { 0.0 };
+                    let top_clear = y + 8.0 + 2.0 * PILL_R + 4.0;
+                    let room_h = (y + h - 12.0) - top_clear;
+                    let room_w = w - 2.0 * 14.0;
+                    let scale = if chosen { 1.0 } else if bare { 0.84 } else { 1.0 / 1.04 };
+                    let alpha = if bare && !chosen { alpha * 0.6 } else { alpha };
+                    // In its own colours, whatever the theme.
                     out.push(Draw::Ink(None));
-                    fit(mark, mx + r, my + r, r * 1.3, r * 1.3, alpha, out);
+                    fit(face, x + w / 2.0, top_clear + room_h / 2.0 - lift, room_w * scale, room_h * scale, alpha, out);
                     out.push(Draw::Ink(ink));
                 }
-            }
-            // The name, in a pill when chosen (a console's picture names it).
-            if let Some(&face) = self.shelves_grid.labels.get(id).filter(|_| console.is_none()) {
-                if chosen {
-                    let scale = (label_h / face.2.max(1) as f32).min((w - 28.0) / face.1.max(1) as f32);
-                    let (fw, fh) = (face.1 as f32 * scale, face.2 as f32 * scale);
-                    let pill = [cx - fw / 2.0 - 12.0, name_y - fh / 2.0 - 3.0, fw + 24.0, fh + 6.0];
-                    let pc = [ink_rgb[0], ink_rgb[1], ink_rgb[2], alpha];
-                    panel(out, corners, pill, (fh + 6.0) / 2.0, pc, ink);
-                    out.push(Draw::Ink(Some(dslot_gfx::InkMap { paper: pill_text, ink: pill_text })));
-                    fit(face, cx, name_y, w - 28.0, label_h, alpha, out);
+                let mut carts = if console.is_some() { Vec::new() }
+                    else if id == VIDEO_RACK || id < self.shelves.len() { self.showcase_carts(id) } else { Vec::new() };
+                // GRID: a system's chosen cart alone, large; Recents and
+                // Favorites keep their fan (Siham 2026-11-25).
+                if self.settings.shelves_grid && !special { carts.truncate(1); }
+                let inner = w - 2.0 * 14.0;
+                let lift_px = if chosen { 5.0 } else { 0.0 };
+                let top_clear = y + 8.0 + 2.0 * PILL_R + 4.0;
+                let base = foot - 6.0 - lift_px;
+                // The room a lifted cart has; one at rest is a little smaller.
+                let room_h = foot - 11.0 - top_clear;
+                let rest = if chosen { 1.0 } else { 1.0 / 1.04 };
+                let cx = x + w / 2.0;
+                let widest = carts.iter().map(|c| c.1).fold(0.1f32, f32::max);
+                // The chosen tile opens its fan a little wider.
+                let (turn, spread, back) = if chosen { (0.15f32, 0.30f32, 0.88f32) } else { (0.12, 0.24, 0.9) };
+                let front_h = if carts.len() > 1 {
+                    let half = spread * widest + back * 0.5 * (widest * turn.cos() + turn.sin());
+                    room_h.min(inner / (2.0 * half)) * rest
                 } else {
-                    out.push(Draw::Ink(ink));
-                    fit(face, cx, name_y, w - 28.0, label_h, a * 0.92, out);
+                    room_h.min(inner / widest) * rest
+                };
+                let front_w = front_h * carts.first().map_or(1.0, |c| c.1);
+                if let Some(blob) = self.shelves_grid.blob {
+                    out.push(Draw::Ink(Some(dslot_gfx::InkMap { paper: [0.0; 3], ink: [0.0; 3] })));
+                    let bw = front_w * if carts.len() > 1 { 1.5 } else { 1.05 };
+                    out.push(Draw::Tex { x: cx - bw / 2.0, y: base - 7.0 + if chosen { 5.0 } else { 0.0 }, w: bw, h: 16.0,
+                        tex: blob, alpha: alpha * if light { 0.22 } else { 0.55 } });
+                }
+                let draw_order: &[(usize, f32)] = match carts.len() {
+                    3 => &[(1, -1.0), (2, 1.0), (0, 0.0)],
+                    2 => &[(1, 1.0), (0, 0.0)],
+                    1 => &[(0, 0.0)],
+                    _ => &[],
+                };
+                // The carts in their own colours, whatever the theme.
+                out.push(Draw::Ink(None));
+                for &(slot, side) in draw_order {
+                    let (tex, aspect) = carts[slot];
+                    let ch = if side == 0.0 { front_h } else { front_h * back };
+                    let cw = ch * aspect;
+                    let dx = side * front_h * widest * spread;
+                    let dy = if side == 0.0 { 0.0 } else { 0.5 * cw * turn.sin() };
+                    let (left, y0) = (cx + dx - cw / 2.0, base - ch - dy);
+                    // Opaque, chosen or not: a see-through cart muddies its label.
+                    if side == 0.0 {
+                        out.push(Draw::Tex { x: left, y: y0, w: cw, h: ch, tex, alpha });
+                    } else {
+                        out.push(Draw::Turned { x: left, y: y0, w: cw, h: ch, tex, alpha, turn: side * turn });
+                    }
                 }
                 out.push(Draw::Ink(ink));
-            }
-            // How many games: the number alone, large, in a round pill in
-            // the top-left corner, as the badge opposite; wider past 99.
-            if let Some(Some((_, face))) = self.shelves_grid.counts.get(id) {
-                let r = PILL_R;
-                let th = r * 1.55;
-                let tw = face.1 as f32 * th / face.2.max(1) as f32;
-                let pw = (tw + 10.0).max(r * 2.0);
-                let (px, py) = (x + 8.0, y + 8.0);
-                let disc = if light { [0.10, 0.10, 0.11] } else { [0.32, 0.32, 0.34] };
-                panel(out, corners, [px, py, pw, r * 2.0], r, [disc[0], disc[1], disc[2], 0.95 * alpha], ink);
-                out.push(Draw::Ink(None));
-                fit(*face, px + pw / 2.0, py + r, pw - 6.0, th, alpha, out);
-                out.push(Draw::Ink(ink));
+                // Recents and Favorites: their sign in the corner.
+                if special {
+                    if let Some(marks) = self.shelves_grid.marks {
+                        let mark = marks[usize::from(id == FAVORITES_RACK)];
+                        let r = PILL_R;
+                        let (mx, my) = (x + w - r * 2.0 - 8.0, y + 8.0);
+                        let disc = if light { [0.10, 0.10, 0.11] } else { [0.32, 0.32, 0.34] };
+                        panel(out, corners, [mx, my, r * 2.0, r * 2.0], r, [disc[0], disc[1], disc[2], 0.95 * alpha], ink);
+                        out.push(Draw::Ink(None));
+                        fit(mark, mx + r, my + r, r * 1.3, r * 1.3, alpha, out);
+                        out.push(Draw::Ink(ink));
+                    }
+                }
+                // The name, in a pill when chosen (a console's picture names it).
+                if let Some(&face) = self.shelves_grid.labels.get(id).filter(|_| console.is_none()) {
+                    if chosen {
+                        let scale = (label_h / face.2.max(1) as f32).min((w - 28.0) / face.1.max(1) as f32);
+                        let (fw, fh) = (face.1 as f32 * scale, face.2 as f32 * scale);
+                        let pill = [cx - fw / 2.0 - 12.0, name_y - fh / 2.0 - 3.0, fw + 24.0, fh + 6.0];
+                        let pc = [ink_rgb[0], ink_rgb[1], ink_rgb[2], alpha];
+                        panel(out, corners, pill, (fh + 6.0) / 2.0, pc, ink);
+                        out.push(Draw::Ink(Some(dslot_gfx::InkMap { paper: pill_text, ink: pill_text })));
+                        fit(face, cx, name_y, w - 28.0, label_h, alpha, out);
+                    } else {
+                        out.push(Draw::Ink(ink));
+                        fit(face, cx, name_y, w - 28.0, label_h, a * 0.92, out);
+                    }
+                    out.push(Draw::Ink(ink));
+                }
+                // How many games: the number alone, large, in a round pill in
+                // the top-left corner, as the badge opposite; wider past 99.
+                if let Some(Some((_, face))) = self.shelves_grid.counts.get(id) {
+                    let r = PILL_R;
+                    let th = r * 1.55;
+                    let tw = face.1 as f32 * th / face.2.max(1) as f32;
+                    let pw = (tw + 10.0).max(r * 2.0);
+                    let (px, py) = (x + 8.0, y + 8.0);
+                    let disc = if light { [0.10, 0.10, 0.11] } else { [0.32, 0.32, 0.34] };
+                    panel(out, corners, [px, py, pw, r * 2.0], r, [disc[0], disc[1], disc[2], 0.95 * alpha], ink);
+                    out.push(Draw::Ink(None));
+                    fit(*face, px + pw / 2.0, py + r, pw - 6.0, th, alpha, out);
+                    out.push(Draw::Ink(ink));
+                }
             }
         }
         if layout.scroll == Scroll::Across {
@@ -1172,14 +1219,31 @@ mod tests {
         assert!(row.cells.windows(2).all(|c| c[0][1] == c[1][1] && c[1][0] > c[0][0] + c[0][2]));
         assert!(row.h > 380.0 && (row.w - row.h).abs() < 0.01);
         assert_eq!(row.line, (0..14).collect::<Vec<_>>());
-        // The chosen tile comes to the middle; the ends stop at the edges.
-        assert_eq!(row.scroll_for(0, 720.0), 0.0);
-        let middle = row.scroll_for(7, 720.0);
-        assert!((row.cells[7][0] - middle + row.w / 2.0 - 360.0).abs() < 1.0, "{middle}");
-        assert_eq!(row.scroll_for(13, 720.0), row.extent - (720.0 - 2.0 * MARGIN));
+        // The row goes round: every tile, the first and the last too, comes
+        // to the middle when chosen.
+        assert!(row.lap > row.extent);
+        for i in [0, 7, 13] {
+            let at = row.scroll_for(i, 720.0);
+            assert!((row.cells[i][0] - at + row.w / 2.0 - 360.0).abs() < 1.0, "{i}: {at}");
+        }
+        // Left of the first is the last, right of the last the first, by
+        // the D-pad and the shoulders alike; up and down stay put.
+        assert_eq!((row.step(0, 21), row.step(0, 102), row.step(13, 22), row.step(13, 103)), (13, 13, 0, 0));
+        assert_eq!((row.step(4, 22), row.step(4, 21), row.step(4, 19), row.step(4, 20)), (5, 3, 4, 4));
+        // From the first to the last is one tile back, not thirteen on.
+        let first = row.scroll_for(0, 720.0);
+        let near = row.rest_near(13, 720.0, first);
+        assert!(near < first && first - near < row.w + GAP + SPLIT + 1.0, "{near} {first}");
+        assert_eq!(column_at(&row, near, 720.0), 13);
+        assert_eq!(column_at(&row, first + 3.0 * row.lap, 720.0), 0);
+        // With the first chosen the last shows to its left, each once.
+        let shown = |i: usize| row.laps(row.cells[i][0] - first, row.w, 720.0).collect::<Vec<_>>();
+        assert_eq!(shown(0).len(), 1);
+        assert!(matches!(shown(13)[..], [x] if x < shown(0)[0]), "{:?}", shown(13));
         // A few tiles that all fit sit in the middle and don't scroll.
         let few = showcase(0, 1, 960.0, 1.0, false, true);
-        assert_eq!(few.scroll_for(0, 960.0), 0.0);
+        assert_eq!((few.lap, few.scroll_for(0, 960.0)), (0.0, 0.0));
+        assert_eq!(few.step(0, 22), 0);
         assert!((few.cells[0][0] + few.w / 2.0 - 480.0).abs() < 1.0);
     }
 
