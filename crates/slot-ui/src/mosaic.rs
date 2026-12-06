@@ -12,11 +12,11 @@ use crate::art;
 use crate::wallpaper_scale::{self, Crop};
 
 /// The shelves' keys, in wallpaper::SHELF_KEYS's order.
-pub const MOSAIC_KEYS: [&str; 24] =
+pub const MOSAIC_KEYS: [&str; 25] =
     ["GBA", "GB", "GBC", "NES", "SNES", "MD", "SMS", "GG", "NGP", "WS", "LYNX", "POKEMINI", "PICO8",
-     "NEOGEO", "PCE", "NDS", "N3DS", "PSX", "N64", "PSP", "DC", "Recents", "Favorites", "GBAV"];
+     "NEOGEO", "PCE", "NDS", "N3DS", "PSX", "N64", "PSP", "DC", "GC", "Recents", "Favorites", "GBAV"];
 
-const MASKS: [&[u8]; 24] = [
+const MASKS: [&[u8]; 25] = [
     include_bytes!("../../../assets/wallpapers/GBA.png"),
     include_bytes!("../../../assets/wallpapers/GB.png"),
     include_bytes!("../../../assets/wallpapers/GBC.png"),
@@ -43,6 +43,7 @@ const MASKS: [&[u8]; 24] = [
     include_bytes!("../../../assets/wallpapers/N64.png"),
     include_bytes!("../../../assets/wallpapers/PSP.png"),
     include_bytes!("../../../assets/wallpapers/DC.png"),
+    include_bytes!("../../../assets/wallpapers/GC.png"),
     include_bytes!("../../../assets/wallpapers/Recents.png"),
     include_bytes!("../../../assets/wallpapers/Favorites.png"),
     include_bytes!("../../../assets/wallpapers/GBAV.png"),
@@ -54,7 +55,7 @@ pub enum MosaicTheme { Original, Light, Dark, Oled }
 
 /// Ground, then line, for Original, Light, Dark and OLED, read off Siham's
 /// PNGs (each is exactly ground + mask x (line - ground)).
-const COLOURS: [[[[u8; 3]; 2]; 4]; 24] = [
+const COLOURS: [[[[u8; 3]; 2]; 4]; 25] = [
     // GBA
     [[[196, 198, 228], [145, 147, 182]], [[238, 233, 222], [181, 172, 158]], [[22, 22, 24], [67, 67, 73]], [[0, 0, 0], [50, 50, 56]]],
     // GB
@@ -97,6 +98,8 @@ const COLOURS: [[[[u8; 3]; 2]; 4]; 24] = [
     [[[206, 212, 226], [150, 158, 180]], [[238, 233, 222], [181, 172, 158]], [[22, 22, 24], [66, 66, 73]], [[0, 0, 0], [50, 50, 56]]],
     // DC: discs, caddies and pads on a warm sand (D-Slot).
     [[[232, 220, 208], [186, 166, 146]], [[238, 233, 222], [181, 172, 158]], [[22, 22, 24], [66, 66, 73]], [[0, 0, 0], [50, 50, 56]]],
+    // GC: small discs, cases and pads on lilac (D-Slot).
+    [[[214, 208, 228], [160, 150, 182]], [[238, 233, 222], [181, 172, 158]], [[22, 22, 24], [66, 66, 73]], [[0, 0, 0], [50, 50, 56]]],
     // Recents
     [[[211, 216, 223], [155, 164, 177]], [[238, 233, 222], [183, 174, 160]], [[22, 22, 24], [65, 65, 71]], [[0, 0, 0], [48, 48, 54]]],
     // Favorites

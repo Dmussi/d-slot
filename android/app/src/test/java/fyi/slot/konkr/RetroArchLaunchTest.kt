@@ -65,6 +65,10 @@ class RetroArchLaunchTest {
         assertEquals(listOf("flycast", "redream"), Standalones.forPlatform(Systems.DC).map { it.id })
         assertEquals("com.reicast.emulator.MainActivity",
             Standalones.activityFor(Standalones.byId("flycast")!!, "com.flycast.emulator"))
+        val dolphin = Standalones.byId("dolphin")!!
+        assertEquals("AutoStartFile", dolphin.key)
+        assertEquals("android.intent.category.LEANBACK_LAUNCHER", dolphin.category)
+        assertEquals(listOf("dolphin", "dolphinmmjr"), Standalones.forPlatform(Systems.GC).map { it.id })
     }
 
     @Test fun retroArchCoresAreChosenByName() {

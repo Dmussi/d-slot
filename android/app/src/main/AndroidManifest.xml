@@ -50,6 +50,9 @@
         <package android:name="org.ppsspp.ppsspp" />
         <package android:name="com.flycast.emulator" />
         <package android:name="io.recompiled.redream" />
+        <package android:name="org.dolphinemu.dolphinemu" />
+        <package android:name="org.dolphinemu.mmjr" />
+        <package android:name="org.mm.jr" />
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />

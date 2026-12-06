@@ -31,6 +31,7 @@ pub enum HomeSystem {
     N64,
     Psp,
     Dc,
+    Gc,
 }
 
 #[derive(Copy, Clone, PartialEq, Eq, Hash, Debug)]
@@ -78,6 +79,7 @@ pub enum HomeMould {
     N64,
     Psp,
     Dc,
+    Gc,
 }
 
 /// A mould's art and where things sit on it, in its logical pixels.
@@ -156,7 +158,7 @@ macro_rules! art {
 }
 
 // Printed by nes-megadrive/export_app.py.
-static ARTS: [MouldArt; 32] = [
+static ARTS: [MouldArt; 33] = [
     art!("nes", 352, (126, 0, 145, 239),
         [(40.6, 234.6, 101.0, 46.5), (170.4, 234.6, 101.0, 46.5)],
         (166.3, 103.6, 121.6, 39.5), [126, 126, 128], None),
@@ -304,6 +306,7 @@ static ARTS: [MouldArt; 32] = [
     // label in a deep well; the sockets name Mupen64Plus-Next and ParaLLEl N64.
     // label in a deep well; the sockets name Mupen64Plus-Next and ParaLLEl Psp.
     // label in a deep well; the sockets name Mupen64Plus-Next and ParaLLEl Dc.
+    // label in a deep well; the sockets name Mupen64Plus-Next and ParaLLEl Gc.
     art!("n64", 236, (40, 16, 232, 132),
         [(40.0, 146.0, 104.0, 52.0), (168.0, 146.0, 104.0, 52.0)],
         (100.0, 85.0, 112.0, 31.0), [128, 128, 132], None),
@@ -323,11 +326,19 @@ static ARTS: [MouldArt; 32] = [
         None,
         None,
         None, true),
+    // Drawn by tools/disc-mould (D-Slot): the GameCube's slim keep case, its
+    // cover filling the sleeve; one socket, Dolphin.
+    art!("gc", 316, (26, 10, 274, 296),
+        [(40.0, 196.0, 104.0, 52.0), (168.0, 196.0, 104.0, 52.0)],
+        (100.0, 114.0, 112.0, 31.0), [40, 40, 46],
+        None,
+        None,
+        None, true),
 ];
 
 
 impl HomeMould {
-    pub const ALL: [HomeMould; 32] = [
+    pub const ALL: [HomeMould; 33] = [
         HomeMould::Nes,
         HomeMould::Famicom,
         HomeMould::FamicomNamco,
@@ -360,6 +371,7 @@ impl HomeMould {
         HomeMould::N64,
         HomeMould::Psp,
         HomeMould::Dc,
+        HomeMould::Gc,
     ];
 
     pub fn index(self) -> usize {
@@ -404,6 +416,7 @@ impl HomeMould {
             HomeMould::N64 => HomeSystem::N64,
             HomeMould::Psp => HomeSystem::Psp,
             HomeMould::Dc => HomeSystem::Dc,
+            HomeMould::Gc => HomeSystem::Gc,
         }
     }
 
@@ -413,7 +426,7 @@ impl HomeMould {
             | HomeSystem::MasterSystem | HomeSystem::GameGear
             | HomeSystem::NeoGeoPocket | HomeSystem::WonderSwan
             | HomeSystem::Lynx | HomeSystem::PokemonMini | HomeSystem::Pico8
-            | HomeSystem::NeoGeo | HomeSystem::Pce | HomeSystem::Nds | HomeSystem::N3ds | HomeSystem::Psx | HomeSystem::N64 | HomeSystem::Psp | HomeSystem::Dc)
+            | HomeSystem::NeoGeo | HomeSystem::Pce | HomeSystem::Nds | HomeSystem::N3ds | HomeSystem::Psx | HomeSystem::N64 | HomeSystem::Psp | HomeSystem::Dc | HomeSystem::Gc)
     }
 
     /// The shell a system's carts get when nothing picks another.
@@ -437,6 +450,7 @@ impl HomeMould {
             HomeSystem::N64 => HomeMould::N64,
             HomeSystem::Psp => HomeMould::Psp,
             HomeSystem::Dc => HomeMould::Dc,
+            HomeSystem::Gc => HomeMould::Gc,
         }
     }
 
@@ -475,6 +489,7 @@ impl HomeMould {
             HomeMould::N64 => "n64",
             HomeMould::Psp => "psp",
             HomeMould::Dc => "dc",
+            HomeMould::Gc => "gc",
         }
     }
 

@@ -96,7 +96,7 @@ MOULDS = {
     # Dreamcast: a disc caddy, the cover above a half-moon window on the disc.
     "dc": dict(h=300, shape=caddy_shape, well=(22, 14, 268, 168), window=(156, 300, 104), kind="caddy"),
     # GameCube: a slim keep case for its small disc, the cover filling its sleeve.
-    "gc": dict(h=420, shape=keep_shape, well=(26, 12, 274, 396), spine=16, kind="keep"),
+    "gc": dict(h=316, shape=keep_shape, well=(26, 10, 274, 296), spine=16, kind="keep"),
 }
 
 

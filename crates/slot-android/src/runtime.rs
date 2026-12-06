@@ -7082,7 +7082,7 @@ impl Engine {
         let fits=!video_mode::sizes_offered(platform,panel);
         match (platform,bezel) {
             // Dmussi fork: played in another app, nothing of slot.'s to set.
-            (Platform::Nds|Platform::N3ds | Platform::Psx | Platform::N64 | Platform::Psp | Platform::Dc,..)=>&[],
+            (Platform::Nds|Platform::N3ds | Platform::Psx | Platform::N64 | Platform::Psp | Platform::Dc | Platform::Gc,..)=>&[],
             (Platform::Snes|Platform::Md|Platform::Ws|Platform::Lynx,false) if fits=>&[124],
             (Platform::Snes|Platform::Md|Platform::Ws|Platform::Lynx,true) if fits=>&[124,90],
             // The Pokemon mini has no Shader: its LCD Filter is the core's
@@ -7133,7 +7133,7 @@ impl Engine {
         let fits=!video_mode::sizes_offered(platform,panel);
         match (platform,bezel) {
             // Dmussi fork: played in another app, nothing of slot.'s to set.
-            (Platform::Nds|Platform::N3ds | Platform::Psx | Platform::N64 | Platform::Psp | Platform::Dc,..)=>&[],
+            (Platform::Nds|Platform::N3ds | Platform::Psx | Platform::N64 | Platform::Psp | Platform::Dc | Platform::Gc,..)=>&[],
             (Platform::Snes,false) if fits=>&[48],
             (Platform::Md,false) if fits=>&[49],
             (Platform::Snes,true) if fits=>&[48,45],
@@ -7409,7 +7409,7 @@ impl Engine {
         let bezel=video_mode::bezel_offered(platform,panel);
         match (platform,fits,bezel) {
             // Dmussi fork: played in another app, nothing of slot.'s to set.
-            (Platform::Nds|Platform::N3ds | Platform::Psx | Platform::N64 | Platform::Psp | Platform::Dc,..)=>&[],
+            (Platform::Nds|Platform::N3ds | Platform::Psx | Platform::N64 | Platform::Psp | Platform::Dc | Platform::Gc,..)=>&[],
             (Platform::Gba,true,_)=>&[118,34,29],
             (Platform::Gba,false,false)=>&[118,120,34,29],
             (Platform::Gba,false,true)=>&[118,120,34,29,90],
@@ -7458,7 +7458,7 @@ impl Engine {
         let bezel=video_mode::bezel_offered(platform,panel);
         match (platform,fits,bezel) {
             // Dmussi fork: played in another app, nothing of slot.'s to set.
-            (Platform::Nds|Platform::N3ds | Platform::Psx | Platform::N64 | Platform::Psp | Platform::Dc,..)=>&[],
+            (Platform::Nds|Platform::N3ds | Platform::Psx | Platform::N64 | Platform::Psp | Platform::Dc | Platform::Gc,..)=>&[],
             (Platform::Gba,true,_)=>&[29,0,22],
             (Platform::Gba,false,false)=>&[29,SCREEN_SIZE_KEY,0,22],
             (Platform::Gba,false,true)=>&[29,SCREEN_SIZE_KEY,0,22,25],

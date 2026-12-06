@@ -90,6 +90,11 @@ internal object Standalones {
             "com.reicast.emulator.MainActivity", Rom.DATA),
         Emulator("redream", "Redream", listOf("io.recompiled.redream"), setOf(Systems.DC),
             "io.recompiled.redream.MainActivity", Rom.DATA),
+        Emulator("dolphin", "Dolphin", listOf("org.dolphinemu.dolphinemu"), setOf(Systems.GC),
+            "org.dolphinemu.dolphinemu.ui.main.TvMainActivity", Rom.URI_STRING_EXTRA, "AutoStartFile",
+            action = Intent.ACTION_MAIN, category = "android.intent.category.LEANBACK_LAUNCHER"),
+        Emulator("dolphinmmjr", "Dolphin MMJR", listOf("org.dolphinemu.mmjr", "org.mm.jr"), setOf(Systems.GC),
+            "org.dolphinemu.dolphinemu.ui.main.MainActivity", Rom.URI_STRING_EXTRA, "AutoStartFile"),
     )
 
     fun byId(id: String?): Emulator? = ALL.firstOrNull { it.id == id }

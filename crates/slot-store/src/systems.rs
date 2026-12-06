@@ -32,7 +32,7 @@ pub struct System {
     pub handheld: bool,
 }
 
-pub const SYSTEMS: [System; 21] = [
+pub const SYSTEMS: [System; 22] = [
     System {
         platform: Platform::Gba, name: "Game Boy Advance", dir: "GBA",
         extensions: &["gba"], folders: &["gba"], romm: &["gba"],
@@ -204,6 +204,15 @@ pub const SYSTEMS: [System; 21] = [
         romm: &["dc", "dreamcast"],
         retroachievements: 40, screenscraper: 23,
         cores: [Core::Flycast, Core::Flycast], picture: (640, 480), handheld: false,
+    },
+    // GameCube (D-Slot): discs found by their folder (gc, gamecube), played
+    // in RetroArch (Dolphin, one socket) or Dolphin.
+    System {
+        platform: Platform::Gc, name: "GameCube", dir: "GC",
+        extensions: &["iso", "rvz", "gcz", "ciso", "gcm"], folders: &["gc", "gamecube", "ngc"],
+        romm: &["ngc", "gamecube", "nintendo-gamecube"],
+        retroachievements: 16, screenscraper: 13,
+        cores: [Core::Dolphin, Core::Dolphin], picture: (640, 528), handheld: false,
     },
 ];
 

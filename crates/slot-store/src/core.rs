@@ -62,17 +62,20 @@ pub enum Core {
     /// Dreamcast's RetroArch cores (D-Slot), named so a cart can go to
     /// RetroArch with them; D-Slot carries none of them.
     Flycast,
+    /// GameCube's RetroArch cores (D-Slot), named so a cart can go to
+    /// RetroArch with them; D-Slot carries none of them.
+    Dolphin,
 }
 
 impl Core {
-    pub const ALL: [Core; 32] = [
+    pub const ALL: [Core; 33] = [
         Core::Mgba, Core::Gpsp, Core::Gambatte,
         Core::Fceumm, Core::Nestopia, Core::Snes9x, Core::Bsnes,
         Core::GenesisPlusGx, Core::Picodrive,
         Core::Neopop, Core::Race, Core::Gearsystem, Core::Handy, Core::BeetleLynx,
         Core::BeetleCygne, Core::PokeMini, Core::PokeDaisy, Core::Fake08, Core::Pico8,
         Core::FbNeo, Core::Geolith, Core::BeetlePceFast, Core::BeetlePce,
-        Core::MelonDs, Core::Desmume, Core::Citra, Core::Swanstation, Core::PcsxRearmed, Core::Mupen64PlusNext, Core::ParallelN64, Core::Ppsspp, Core::Flycast,
+        Core::MelonDs, Core::Desmume, Core::Citra, Core::Swanstation, Core::PcsxRearmed, Core::Mupen64PlusNext, Core::ParallelN64, Core::Ppsspp, Core::Flycast, Core::Dolphin,
     ];
 
     /// libretro's own core name: lib{as_str}_libretro.so, and the key
@@ -111,6 +114,7 @@ impl Core {
             Core::ParallelN64 => "parallel_n64",
             Core::Ppsspp => "ppsspp",
             Core::Flycast => "flycast",
+            Core::Dolphin => "dolphin",
         }
     }
 
@@ -166,6 +170,7 @@ impl Core {
             Core::ParallelN64 => "ParaLLEl N64",
             Core::Ppsspp => "PPSSPP",
             Core::Flycast => "Flycast",
+            Core::Dolphin => "Dolphin",
         }
     }
 
@@ -226,6 +231,7 @@ impl Core {
             Core::ParallelN64 => 1,
             Core::Ppsspp => 0,
             Core::Flycast => 0,
+            Core::Dolphin => 0,
             Core::PokeDaisy => 2,
         }
     }
