@@ -1186,7 +1186,7 @@ mod render {
         for uri in uris { engine.relabel.push_back(uri); }
         engine.last_cart_navigation = Instant::now() - std::time::Duration::from_secs(1);
         run(&mut engine, "label", 30);
-        engine.handle(Input::Key(108, true)); engine.handle(Input::Key(108, false));
+        engine.handle(Input::Key(109, true)); engine.handle(Input::Key(109, false));
         run(&mut engine, "menu", 20);
         engine.overlay = ShelfOverlay::Settings { row: 1 };
         run(&mut engine, "settings", 20);

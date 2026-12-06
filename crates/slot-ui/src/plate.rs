@@ -415,8 +415,8 @@ mod onboarding_tests {
     #[test]
     fn first_run_prompts_render_without_losing_words_or_exceeding_screen() {
         for (before,key,after) in [
-            ("PRESS","START",", THEN SELECT LIBRARY TO ADD GAMES"),
-            ("PRESS","START","TO SELECT YOUR ROM FOLDER"),
+            ("PRESS","SELECT",", THEN CHOOSE LIBRARY TO ADD GAMES"),
+            ("PRESS","SELECT","TO CHOOSE YOUR ROM FOLDER"),
         ] {
             let face=onboarding_instruction_face(before,key,after);
             assert!(face.w<=onboarding_max_w(),"hint clips: {after}");
@@ -427,6 +427,6 @@ mod onboarding_tests {
         let note=onboarding_note_face("(ZIP ROMS SUPPORTED)");
         assert!(note.w<=onboarding_max_w());
         assert!(note.rgba.chunks_exact(4).any(|p|p[3]!=0));
-        assert!(hint_width("START","Open Library")<=onboarding_max_w());
+        assert!(hint_width("SELECT","Open Library")<=onboarding_max_w());
     }
 }

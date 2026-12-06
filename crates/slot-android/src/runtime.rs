@@ -303,6 +303,34 @@ fn queue_ra_notice(queue: &mut VecDeque<String>, payload: String) {
 }
 
 static PATHS: Mutex<Option<(PathBuf, PathBuf)>> = Mutex::new(None);
+/// This APK carries built-in cores (libretro libraries beside slot-android).
+/// D-Slot's own APK (SLOT_NO_CORES=1) carries none: every game opens in the
+/// emulator Library > Emulators picks, and the menus that only set up the
+/// built-in cores are left out. Known once Android has configured the paths;
+/// true until then (and in tests), as upstream.
+static BUILT_IN_CORES: AtomicBool = AtomicBool::new(true);
+
+fn built_in_cores() -> bool {
+    BUILT_IN_CORES.load(Ordering::Acquire)
+}
+
+/// Whether a native library folder holds any libretro core.
+fn holds_cores(libraries: &Path) -> bool {
+    std::fs::read_dir(libraries).map(|dir| dir.flatten().any(|entry| {
+        entry.file_name().to_str().is_some_and(|name| name.ends_with("_libretro.so"))
+    })).unwrap_or(true)
+}
+
+#[cfg(test)]
+#[test]
+fn holds_cores_reads_the_library_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("libslot_android.so"), b"").unwrap();
+    assert!(!holds_cores(dir.path()), "D-Slot's APK: slot-android alone");
+    std::fs::write(dir.path().join("libmgba_libretro.so"), b"").unwrap();
+    assert!(holds_cores(dir.path()));
+    assert!(holds_cores(&dir.path().join("missing")), "unreadable: as upstream");
+}
 // F9: loss diagnostics only; never used to pace or drop native PCM.
 // Cumulative atomics, sampled as deltas by the Android audio worker
 // every ~5 seconds.
@@ -2382,12 +2410,12 @@ impl Engine {
         // GL scene rather than above it in an Android TextView.
         let first_run_hint = {
             let face = onboarding_instruction_face(
-                "PRESS", "START", ", THEN SELECT LIBRARY TO ADD GAMES");
+                "PRESS", "SELECT", ", THEN CHOOSE LIBRARY TO ADD GAMES");
             (gpu.create_face(&face), face.w)
         };
         let shelf_no_games_hint = {
             let face = onboarding_instruction_face(
-                "PRESS", "START", "TO SELECT YOUR ROM FOLDER");
+                "PRESS", "SELECT", "TO CHOOSE YOUR ROM FOLDER");
             (gpu.create_face(&face), face.w)
         };
         let onboarding_note = {
@@ -2399,7 +2427,7 @@ impl Engine {
             (gpu.create_face(&face), face.w, face.h)
         });
         let shelf_status_start = {
-            let face = hint_face("START", "Open Library");
+            let face = hint_face("SELECT", "Open Library");
             (gpu.create_face(&face), face.w)
         };
         // Original Slot keycap typography also describes the actual in-game
@@ -5457,7 +5485,7 @@ impl Engine {
                                         },
                                     };
                                 }
-                                97 | 108 => self.overlay = ShelfOverlay::None,
+                                97 | 108 | 109 => self.overlay = ShelfOverlay::None,
                                 _ => {}
                             },
                             ShelfOverlay::Library { row } => match code {
@@ -5691,7 +5719,7 @@ impl Engine {
                                         19 if column => { picker.press(Press::To(0), now); }
                                         20 if column => { picker.press(Press::To(1), now); }
                                         96 => self.seat_core_picker(),
-                                        97 | 109 => { picker.press(Press::Back, now); }
+                                        97 | 108 | 109 => { picker.press(Press::Back, now); }
                                         _ => {}
                                     }
                                 }
@@ -5723,13 +5751,17 @@ impl Engine {
                             self.toggle_favorite();
                             return;
                         }
-                        108 if !self.inserted => {
-                            self.shelves[self.active].release_hold();
-                            self.overlay = ShelfOverlay::Menu { row: 0 };
+                        // D-Slot: SELECT opens the menu. START picks the cart's
+                        // built-in core (SELECT's job in slot.) when this APK has
+                        // cores to pick from; without them it opens the menu too.
+                        108 if !self.inserted && built_in_cores()
+                            && !self.shelves[self.active].carts.is_empty() => {
+                            self.open_core_picker();
                             return;
                         }
-                        109 if !self.inserted && !self.shelves[self.active].carts.is_empty() => {
-                            self.open_core_picker();
+                        108 | 109 if !self.inserted => {
+                            self.shelves[self.active].release_hold();
+                            self.overlay = ShelfOverlay::Menu { row: 0 };
                             return;
                         }
                         102 | 103 if !self.inserted => {
@@ -11393,7 +11425,7 @@ impl Engine {
                     tex, alpha: 1.0,
                 });
                 {
-                    // Exactly the upstream Slot START keycap; menus hide both
+                    // Exactly the upstream Slot SELECT keycap; menus hide both
                     // messages and keycaps rather than leaving Android overlays.
                     let (tex,w)=if self.shelf_status==2 {
                         self.shelf_no_games_hint
