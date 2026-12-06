@@ -16,8 +16,8 @@ class SecondScreenTest {
     }
 
     @Test fun swipesWrapAroundThePages() {
-        assertEquals(SecondScreen.Page.BOX, SecondScreen.Page.LABEL.next(1))
-        assertEquals(SecondScreen.Page.GUIDE, SecondScreen.Page.LABEL.next(-1))
+        assertEquals(SecondScreen.Page.SCREENSHOT, SecondScreen.Page.BOX.next(1))
+        assertEquals(SecondScreen.Page.GUIDE, SecondScreen.Page.BOX.next(-1))
     }
 
     @Test fun libretroNamesFollowTheFile() {

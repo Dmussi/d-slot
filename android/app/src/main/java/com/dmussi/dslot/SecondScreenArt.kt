@@ -21,9 +21,9 @@ import java.util.Locale
  */
 internal object SecondScreenArt {
     enum class Kind(val libretro: String?, val screenScraper: List<String>) {
-        BOX("Named_Boxarts", listOf("box-2D")),
+        /** The box in 3D when ScreenScraper has it, else its front. */
+        BOX("Named_Boxarts", listOf("box-3D", "box-2D")),
         SCREENSHOT("Named_Snaps", listOf("ss")),
-        TITLE("Named_Titles", listOf("sstitle")),
         LOGO(null, listOf("wheel-hd", "wheel")),
     }
 
@@ -99,7 +99,12 @@ internal object SecondScreenArt {
             .digest("$platform/${game.lowercase(Locale.ROOT)}".toByteArray())
             .take(12).joinToString("") { "%02x".format(it) }
     private fun pictureFile(context: Context, kind: Kind, platform: String, game: String) =
-        File(dir(context), "${kind.name.lowercase(Locale.ROOT)}-${key(platform, game)}.png")
+        File(dir(context), "${stem(kind)}-${key(platform, game)}.png")
+
+    /** A kind's file name; the box's changed when it became the 3D box, so
+     *  the flat covers kept before are fetched again as 3D ones. */
+    private fun stem(kind: Kind): String =
+        if (kind == Kind.BOX) "box3d" else kind.name.lowercase(Locale.ROOT)
     private fun infoFile(context: Context, platform: String, game: String) =
         File(dir(context), "info-${key(platform, game)}.json")
     private fun missFile(file: File) = File(file.path + ".miss")
@@ -140,7 +145,21 @@ internal object SecondScreenArt {
     private fun screenScraper(context: Context, platform: String, uri: String) {
         val game = gameName(uri)
         val info = infoFile(context, platform, game)
-        if (info.isFile || freshMiss(info)) return
+        if (freshMiss(info)) return
+        if (info.isFile) {
+            // Already asked: a page's picture not kept yet (the 3D box,
+            // since it replaced the flat one) comes from the same answer.
+            try {
+                val medias = JSONObject(info.readText()).optJSONArray("medias") ?: return
+                for (kind in Kind.values()) {
+                    val target = pictureFile(context, kind, platform, game)
+                    if (target.isFile || freshMiss(target)) continue
+                    val media = pickMedia(medias, kind) ?: continue
+                    get(media, MAX_IMAGE)?.let { write(target, it) }
+                }
+            } catch (_: Exception) { }
+            return
+        }
         val dev = HomeCartLabels.developer() ?: return
         val login = ScreenScraperAccount.login(context) ?: return
         val system = Systems.screenScraperId(platform) ?: return

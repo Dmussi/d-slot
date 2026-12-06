@@ -183,10 +183,8 @@ internal class SecondScreen(
 
     /** The pages a swipe on the second screen turns, in order. */
     enum class Page(val title: String, val art: SecondScreenArt.Kind?) {
-        LABEL("LABEL", null),
         BOX("BOX ART", SecondScreenArt.Kind.BOX),
         SCREENSHOT("SCREENSHOT", SecondScreenArt.Kind.SCREENSHOT),
-        TITLE("TITLE SCREEN", SecondScreenArt.Kind.TITLE),
         LOGO("LOGO", SecondScreenArt.Kind.LOGO),
         INFO("GAME INFO", null),
         /** Tap to open the game's guide (GuideActivity); with this page up, a
@@ -215,7 +213,7 @@ internal class SecondScreen(
         private lateinit var dots: TextView
         private lateinit var hint: TextView
         private var cart: Selection? = null
-        private var page = Page.LABEL
+        private var page = Page.BOX
         /** Bumped by every change, so a late answer for another cart or page is dropped. */
         @Volatile private var token = 0
         private val loader = java.util.concurrent.Executors.newSingleThreadExecutor { task ->
@@ -471,14 +469,10 @@ internal class SecondScreen(
             try {
                 loader.execute {
                     // Let the carousel settle before asking the network.
-                    if (shown != Page.LABEL) {
-                        try { Thread.sleep(350L) } catch (_: InterruptedException) { return@execute }
-                    }
+                    try { Thread.sleep(350L) } catch (_: InterruptedException) { return@execute }
                     if (mine != token) return@execute
                     val result: Any? = try {
                         when {
-                            shown == Page.LABEL ->
-                                CartLabelPaths.file(app.filesDir, current.uri).takeIf { it.isFile }
                             shown == Page.INFO ->
                                 SecondScreenArt.info(app, current.platform, current.uri)
                             else -> shown.art?.let { SecondScreenArt.picture(app, it, current.platform, current.uri) }
@@ -494,8 +488,7 @@ internal class SecondScreen(
                         } else {
                             picture.setImageBitmap(bitmap)
                             if (bitmap == null) {
-                                hint.text = if (shown == Page.LABEL) "No label yet"
-                                    else "No ${shown.title.lowercase(java.util.Locale.ROOT)} found"
+                                hint.text = "No ${shown.title.lowercase(java.util.Locale.ROOT)} found"
                                 hint.visibility = View.VISIBLE
                             }
                         }
@@ -601,7 +594,7 @@ internal class SecondScreen(
 
         private fun savedPage(context: Context): Page =
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_PAGE, null)
-                ?.let { name -> Page.values().firstOrNull { it.name == name } } ?: Page.LABEL
+                ?.let { name -> Page.values().firstOrNull { it.name == name } } ?: Page.BOX
 
         private fun savePage(context: Context, page: Page) {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_PAGE, page.name).apply()

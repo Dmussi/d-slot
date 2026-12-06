@@ -58,9 +58,8 @@ internal object EsdeMedia {
 
     /** ES-DE's media folders for each kind of picture. */
     private val FOLDERS = mapOf(
-        SecondScreenArt.Kind.BOX to listOf("covers", "3dboxes"),
+        SecondScreenArt.Kind.BOX to listOf("3dboxes", "covers"),
         SecondScreenArt.Kind.SCREENSHOT to listOf("screenshots"),
-        SecondScreenArt.Kind.TITLE to listOf("titlescreens"),
         SecondScreenArt.Kind.LOGO to listOf("marquees"),
     )
 
