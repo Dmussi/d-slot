@@ -19,7 +19,7 @@ Your games are cartridges on a shelf, with their real labels, as in slot. D-Slot
 - **Consoles on the shelves page**: each system's console or controller picture.
 - **Over-the-air updates** from this repository's releases.
 
-Everything else is slot.'s: the cartridge shelf and its animations, Cart Studio, themes and wallpapers, RomM, RetroAchievements, the slot. folder and Syncthing-friendly saves.
+Everything else is slot.'s: the cartridge shelf and its animations, Cart Studio, themes and wallpapers, RomM, the slot. folder and Syncthing-friendly saves. slot.'s built-in emulation (its cores, game menu, screen options, save states, RetroAchievements, multiplayer and cheats) is not part of D-Slot: your emulators do all of that.
 
 ## Setting up
 
@@ -44,9 +44,13 @@ Every push to `retroarch-launch` builds a signed ARM64 APK and publishes it as a
 
 D-Slot is free software under the GPL-3.0, like slot. for Android. Console names and logos belong to their makers.
 
+## Notice
+
+D-Slot is derived from [slot. for Android](https://github.com/Baggio94/slot-for-android) and, like it, is licensed under the [GPL-3.0](LICENSE). On 6 December 2026 D-Slot's copy of slot.'s built-in emulation (its emulator cores and everything that ran games inside the app) was removed, and its internal code names were changed from slot. to D-Slot. All original copyright notices, the licence and the credits are kept.
+
 ---
 
-The original slot. for Android README follows, for everything D-Slot inherits.
+The original slot. for Android README follows, for everything D-Slot inherits. Its parts about playing games inside slot. (cores, the game menu, shaders, save states, RetroAchievements, multiplayer, cheats, Splore) describe slot., not D-Slot.
 
 <p align="center"><img src=".github/resources/slot-for-android-hero.png" alt="slot. for Android on an Anbernic RG Rotate, a KONKR Pocket Advance, a Retroid Pocket Classic and a KONKR Pocket Block" width="100%"></p>
 
