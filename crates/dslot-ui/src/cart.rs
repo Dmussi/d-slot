@@ -593,11 +593,26 @@ pub fn cart_face_with(cart: &Cart, art: Option<Vec<u8>>) -> CartFace {
     face
 }
 
+/// Where a title is written by hand: the label well, but on a disc the
+/// band between its rim and its hub.
+fn written_well(s: &Spec) -> (u32, u32, u32, u32) {
+    match s.body {
+        Body::Home(HomeMould::Psx | HomeMould::Dc) => (s.w * 20 / 100, s.h * 9 / 100, s.w * 60 / 100, s.h * 24 / 100),
+        Body::Home(HomeMould::Gc) => (s.w * 24 / 100, s.h * 7 / 100, s.w * 52 / 100, s.h * 20 / 100),
+        _ => s.label,
+    }
+}
+
 /// No label art: the title by hand on the bare plastic (slot. original
 /// 1.16), in black or white marker by the plastic's colour.
 fn handwritten(s: &Spec, cart: &Cart) -> Option<CartFace> {
     let font = crate::hand::hand_font()?;
     let mut face = shell_face_of(s, &shell_for(cart), true);
+    // A bare disc takes its title on the band above the hub, not across
+    // the hole.
+    let whole = s;
+    let band = Spec { w: s.w, h: s.h, label: written_well(s), mask: s.mask, mould: s.mould, body: s.body };
+    let s = &band;
     let (lx, ly, lw, lh) = s.label;
     let (tx, ty, tw, th) = (px(lx), px(ly), px(lw), px(lh));
     let fw = px(s.w);
@@ -606,7 +621,7 @@ fn handwritten(s: &Spec, cart: &Cart) -> Option<CartFace> {
     let written = font.write(&label_text(cart), &cart.stem, tw, th, recess);
     paste_ink(s, &mut face, written.colour, &written.ink);
     if let Body::Home(_) = s.body {
-        shade_label_well(s, &mut face);
+        shade_label_well(whole, &mut face);
     }
     clip_to_silhouette(s, &mut face);
     Some(face)
@@ -709,6 +724,23 @@ fn label_frame(m: HomeMould, x: f32, y: f32, w: f32, h: f32) -> f32 {
             let r = if codemasters { 4.0 } else if y > h / 2.0 { 8.0 } else { 14.0 };
             let cx = x.clamp(e + r, w - e - r);
             let cy = y.clamp(e + r, h - e - r);
+            let d = ((x - cx).powi(2) + (y - cy).powi(2)).sqrt();
+            (d - r + 0.5).clamp(0.0, 1.0)
+        }
+        // A disc (tools/disc-mould): its picture runs from the hub's ring
+        // to just inside the rim; the hub, the edge and the corners of the
+        // label's box are the disc's own plastic (or nothing at all).
+        HomeMould::Psx | HomeMould::Dc | HomeMould::Gc => {
+            let hub = if m == HomeMould::Gc { 0.42 } else { 0.30 };
+            let r = w / 2.0;
+            let d = ((x - r).powi(2) + (y - h / 2.0).powi(2)).sqrt();
+            (hub * r - d + 0.5).max(d - 0.985 * r + 0.5).clamp(0.0, 1.0)
+        }
+        // The Nintendo 64's well has round corners (tools/disc-mould).
+        HomeMould::N64 => {
+            let r = 7.0;
+            let cx = x.clamp(r, w - r);
+            let cy = y.clamp(r, h - r);
             let d = ((x - cx).powi(2) + (y - cy).powi(2)).sqrt();
             (d - r + 0.5).clamp(0.0, 1.0)
         }

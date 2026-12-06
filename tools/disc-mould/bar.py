@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """The slot bars of tools/disc-mould's systems (D-Slot), drawn by the PICO-8
-bar's code (tools/pico8-mould/bar.py) with the opening's corners each case
-or cartridge has at the end that goes in: square for the jewel and keep
-cases and the caddy, round for the Nintendo 64 cartridge and the UMD.
+bar's code (tools/pico8-mould/bar.py) with the opening's corners square
+for the discs' slots and round for the Nintendo 64 cartridge and the UMD.
 Neutral plastics, no maker's marks.
 
     python3 tools/disc-mould/bar.py

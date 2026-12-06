@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """D-Slot's moulds for the systems played in other apps that came after the
-DS and 3DS: the Nintendo 64's cartridge and the disc systems' cases, drawn
-from code like tools/ds-mould. Each mould gets what a row of
+DS and 3DS: the Nintendo 64's cartridge (rendered from a model of its shell
+by render_n64.py, into tools/disc-mould/renders), the PlayStation's,
+Dreamcast's and GameCube's discs and the PSP's UMD, drawn from code like
+tools/ds-mould. Each mould gets what a row of
 crates/dslot-ui/src/home_art.rs needs: the neutral front shell the game's
 colour is blended onto (with its label well), the back shell's outline, the
 board with and without its battery (a disc on its tray for the disc
-systems: nobody solders a chip to a CD) and the chip. No maker's marks,
+systems: nobody solders a chip to a CD) and the chip. A disc's label is its
+whole face, from the hub's ring out to the rim; its hole is see-through. No maker's marks,
 logos or trademarks anywhere.
 
     python3 tools/disc-mould/make.py [psx n64 psp dc gc]
@@ -36,16 +39,6 @@ def rounded(d, box, r, fill):
     d.rounded_rectangle(box, radius=r, fill=fill)
 
 
-def jewel_shape(d, s, h):
-    """A CD jewel case seen from the front: square corners barely eased."""
-    rounded(d, [0, 0, W * s - 1, h * s - 1], 3 * s, 255)
-
-
-def keep_shape(d, s, h):
-    """A slim DVD-style keep case: softly rounded corners."""
-    rounded(d, [0, 0, W * s - 1, h * s - 1], 12 * s, 255)
-
-
 def umd_shape(d, s, h):
     """The UMD's shell: a broad rounded top, small corners at the bottom
     (the end that goes into the slot)."""
@@ -57,51 +50,60 @@ def umd_shape(d, s, h):
     d.rounded_rectangle([0, 0, w - 1, 2 * r_top], radius=r_top, fill=255)
 
 
-def caddy_shape(d, s, h):
-    """A disc caddy: a squarish shell with eased corners."""
-    rounded(d, [0, 0, W * s - 1, h * s - 1], 10 * s, 255)
-
-
-def n64_shape(d, s, h):
-    """A cartridge with a broad top and grips, narrowing a little for the
-    part that goes into the slot (no maker's marks)."""
+def disc_shape(d, s, h, hole=0.125):
+    """A disc as wide as the mould, with its centre hole."""
     w = W * s
-    step = 150 * s           # where the sides step in
-    inset = 14 * s
-    d.rounded_rectangle([0, 0, w - 1, step + 20 * s], radius=18 * s, fill=255)
-    d.rounded_rectangle([inset, step - 10 * s, w - 1 - inset, h * s - 1], radius=10 * s, fill=255)
-    # the shoulders: a smooth slope from the top's width to the narrow part
-    for side in (0, 1):
-        pts = []
-        for i in range(17):
-            t = i / 16
-            x = inset * (1 - math.cos(t * math.pi / 2))
-            y = step + 20 * s * t
-            pts.append((w - 1 - x, y) if side else (x, y))
-        edge = (w - 1 - inset, step + 20 * s) if side else (inset, step + 20 * s)
-        corner = (w - 1, step + 20 * s) if side else (0, step + 20 * s)
-        d.polygon([(w - 1 if side else 0, step)] + pts + [edge, corner], fill=0)
-        d.polygon([(w - 1 - inset if side else inset, step)] + pts[::-1], fill=255)
+    d.ellipse([0, 0, w - 1, h * s - 1], fill=255)
+    r = hole * w / 2
+    d.ellipse([w / 2 - r, h * s / 2 - r, w / 2 + r, h * s / 2 + r], fill=0)
 
 
 # ----------------------------------------------------------- moulds ---
 
+RENDERS = Path(__file__).resolve().parent / "renders"
+
 MOULDS = {
-    # PlayStation: a jewel case, the cover under its clear front, the hinge's spine on the left.
-    "psx": dict(h=276, shape=jewel_shape, well=(30, 8, 274, 260), spine=22, kind="jewel"),
-    # Nintendo 64: a grey cartridge, its label in a deep well, grips on the sides.
-    "n64": dict(h=236, shape=n64_shape, well=(40, 16, 232, 132), kind="cart"),
+    # PlayStation: a 12 cm disc, its picture printed from the hub's ring to the rim.
+    "psx": dict(h=312, kind="disc", hole=0.125, hub=0.30),
+    # Nintendo 64: the grey cartridge, from the model's renders; its label well
+    # is the renders' own (set in make()).
+    "n64": dict(h=206, kind="render", well=(0, 0, 0, 0)),
     # PSP: a UMD shell, its label on the broad top, the disc behind a round window.
     "psp": dict(h=300, shape=umd_shape, well=(46, 20, 220, 104), window=(156, 206, 76), kind="umd"),
-    # Dreamcast: a disc caddy, the cover above a half-moon window on the disc.
-    "dc": dict(h=300, shape=caddy_shape, well=(22, 14, 268, 168), window=(156, 300, 104), kind="caddy"),
-    # GameCube: a slim keep case for its small disc, the cover filling its sleeve.
-    "gc": dict(h=316, shape=keep_shape, well=(26, 10, 274, 296), spine=16, kind="keep"),
+    # Dreamcast: a 12 cm disc like the PlayStation's.
+    "dc": dict(h=312, kind="disc", hole=0.125, hub=0.30),
+    # GameCube: its 8 cm disc, so the hub is a bigger part of it.
+    "gc": dict(h=312, kind="disc", hole=0.19, hub=0.42),
 }
+RIM = 0.985  # a disc's label ends just inside its edge
 
 
-def mask(name, k=K):
+def render(name, kind, k=K):
+    """A model render (renders/<name>_<kind>.png) at scale k."""
     m = MOULDS[name]
+    return Image.open(RENDERS / f"{name}_{kind}.png").convert("RGBA").resize((W * k, m["h"] * k), Image.LANCZOS)
+
+
+def ring(name, r0, r1, k=K):
+    """A disc's band between two radii (fractions of its own), as a mask."""
+    m = MOULDS[name]
+    s = k * SS
+    w = W * s
+    img = Image.new("L", (w, m["h"] * s), 0)
+    d = ImageDraw.Draw(img)
+    c = w / 2
+    d.ellipse([c - r1 * c, c - r1 * c, c + r1 * c, c + r1 * c], fill=255)
+    d.ellipse([c - r0 * c, c - r0 * c, c + r0 * c, c + r0 * c], fill=0)
+    return img.resize((W * k, m["h"] * k), Image.LANCZOS)
+
+
+def mask(name, k=K, solid=False):
+    """The mould's outline; solid fills a disc's hole (the back shell)."""
+    m = MOULDS[name]
+    if m["kind"] == "render":
+        return render(name, "shade", k).getchannel("A")
+    if m["kind"] == "disc":
+        return ring(name, 0.0 if solid else m["hole"], 1.0, k)
     s = k * SS
     img = Image.new("L", (W * s, m["h"] * s), 0)
     m["shape"](ImageDraw.Draw(img), s, m["h"])
@@ -117,17 +119,70 @@ def grain(size, amount, seed):
 
 def well_mask(name, k=K, grow=0):
     m = MOULDS[name]
+    if m["kind"] == "render":
+        return render(name, "label", k).convert("L").point(lambda v: 255 if v > 127 else 0)
+    if m["kind"] == "disc":
+        return ring(name, m["hub"], RIM, k)
     x, y, w, h = m["well"]
     img = Image.new("L", (W * k, m["h"] * k), 0)
-    r = 10 if m["kind"] == "cart" else (16 if m["kind"] == "umd" else 2)
+    r = 16
     ImageDraw.Draw(img).rounded_rectangle(
         [(x - grow) * k, (y - grow) * k, (x + w + grow) * k - 1, (y + h + grow) * k - 1], radius=r * k, fill=255)
     return img
 
 
+def render_relief(name):
+    """A rendered shell's relief around its middle grey, stronger than
+    rendered so it reads at shelf size; the label well flat."""
+    lum = render(name, "shade").convert("L")
+    hist = lum.histogram(mask(name))
+    total, acc, mid = sum(hist), 0, 128
+    for v, n in enumerate(hist):
+        acc += n
+        if acc >= total / 2:
+            mid = v
+            break
+    body = lum.point(lambda v: max(0, min(255, round(NEUTRAL + (v - mid) * 3.0))))
+    body = ImageChops.add(body, grain(body.size, 4, 11), 1.0, -128)
+    body.paste(NEUTRAL, (0, 0), well_mask(name))
+    return body
+
+
+def disc_relief(name):
+    """A disc's face: the clear hub with its stacking ring, a mirror band,
+    then the printed side, flat (the label goes there), and the edge."""
+    m = MOULDS[name]
+    w, h = W * K, m["h"] * K
+    hole, hub = m["hole"], m["hub"]
+    body = Image.new("L", (w, h), NEUTRAL)
+    # two soft highlights across the bare disc, as light fans off a CD
+    sheen = Image.new("L", (w, h), 0)
+    sd = ImageDraw.Draw(sheen)
+    for a in (-55, 125):
+        sd.pieslice([-w, -h, 2 * w, 2 * h], a - 16, a + 16, fill=255)
+    sheen = sheen.filter(ImageFilter.GaussianBlur(14 * K))
+    body = ImageChops.add(body, sheen.point(lambda v: v * 22 // 255))
+    body = ImageChops.add(body, grain((w, h), 3, 11), 1.0, -128)
+    body.paste(NEUTRAL, (0, 0), well_mask(name))
+    # the hub: clear plastic, lighter, between the hole and the print
+    mid = hole + (hub - hole) * 0.55
+    body.paste(NEUTRAL + 34, (0, 0), ring(name, hole, mid))
+    body.paste(NEUTRAL + 62, (0, 0), ring(name, mid, hub))          # the mirror band
+    body.paste(NEUTRAL - 26, (0, 0), ring(name, mid - 0.012, mid))  # its inner edge
+    body.paste(NEUTRAL + 70, (0, 0), ring(name, hole + (mid - hole) * 0.5, hole + (mid - hole) * 0.5 + 0.012))  # stacking ring
+    body.paste(NEUTRAL - 44, (0, 0), ring(name, hole, hole + 0.012))     # the hole's edge
+    body.paste(NEUTRAL - 30, (0, 0), ring(name, hub - 0.006, hub))       # where the print starts
+    body.paste(NEUTRAL + 40, (0, 0), ring(name, RIM, 1.0))               # the disc's edge
+    return body
+
+
 def relief(name):
     """The shell's light and shade around NEUTRAL, as an L image at K."""
     m = MOULDS[name]
+    if m["kind"] == "render":
+        return render_relief(name)
+    if m["kind"] == "disc":
+        return disc_relief(name)
     w, h = W * K, m["h"] * K
     body = Image.new("L", (w, h), NEUTRAL)
     d = ImageDraw.Draw(body)
@@ -139,27 +194,7 @@ def relief(name):
     body = ImageChops.subtract(body, ImageChops.multiply(edge, lit).point(lambda v: v * 50 // 255))
     d = ImageDraw.Draw(body)
     kind = m["kind"]
-    if kind in ("jewel", "keep"):
-        sp = m["spine"]
-        # the spine: a strip with fine ridges, the hinge's knuckles at each end
-        d.rectangle([0, 0, sp * K, h], fill=NEUTRAL - 14)
-        for x in range(4, sp - 2, 3):
-            d.line([(x * K, 18 * K), (x * K, h - 18 * K)], fill=NEUTRAL - 34, width=K)
-            d.line([(x * K + K, 18 * K), (x * K + K, h - 18 * K)], fill=NEUTRAL + 10, width=1)
-        if kind == "jewel":
-            for y0 in (2, m["h"] - 16):
-                d.rounded_rectangle([2 * K, y0 * K, (sp + 4) * K, (y0 + 14) * K], radius=3 * K, fill=NEUTRAL + 18)
-        d.line([(sp * K, 0), (sp * K, h)], fill=NEUTRAL - 50, width=K)
-    if kind == "cart":
-        # grips: grooves on both sides of the label, and a seam lower down
-        for x0 in (8, W - 32):
-            for i in range(9):
-                y = (26 + i * 12) * K
-                d.line([(x0 * K, y), ((x0 + 24) * K, y)], fill=NEUTRAL - 40, width=2 * K)
-                d.line([(x0 * K, y + 2 * K), ((x0 + 24) * K, y + 2 * K)], fill=NEUTRAL + 26, width=K)
-        d.line([(24 * K, 196 * K), ((W - 24) * K, 196 * K)], fill=NEUTRAL - 36, width=K)
-        d.line([(24 * K, 197 * K), ((W - 24) * K, 197 * K)], fill=NEUTRAL + 20, width=K)
-    if kind in ("umd", "caddy"):
+    if kind == "umd":
         cx, cy, r = m["window"]
         # the window: a dark recess with the disc's rings showing through
         win = Image.new("L", (w, h), 0)
@@ -172,7 +207,7 @@ def relief(name):
         for i, rr in enumerate(range(r - 4, 10, -6)):
             dd.ellipse([(cx - rr) * K, (cy - rr) * K, (cx + rr) * K, (cy + rr) * K],
                        outline=96 + (i % 3) * 18, width=K)
-        hub = 18 if kind == "umd" else 22
+        hub = 18
         dd.ellipse([(cx - hub) * K, (cy - hub) * K, (cx + hub) * K, (cy + hub) * K], fill=40)
         # a soft sheen across the disc
         sheen = Image.linear_gradient("L").rotate(45, expand=False).resize((w, h)).point(lambda v: abs(v - 128) // 3)
@@ -221,7 +256,7 @@ def board(name, battery):
     footprints, (tx, ty, tw, th) = layout(name)
     silk = (238, 240, 232)
     f = ImageFont.truetype(str(FONT), 9 * K)
-    if m["kind"] == "cart":
+    if m["kind"] == "render":
         green, dark, trace = (58, 154, 60), (34, 104, 38), (78, 176, 80)
         gold = (226, 174, 40)
         x0, y0, x1, y1 = 22 * K, 24 * K, (W - 22) * K, (h - 6) * K
@@ -293,9 +328,9 @@ def shell_svg(name):
     """The back shell: plastic in the mould's outline, a floor inset 8, the
     wall's shade and two posts."""
     h = MOULDS[name]["h"]
-    m = mask(name, 1).point(lambda v: 255 if v > 127 else 0)
+    m = mask(name, 1, solid=True).point(lambda v: 255 if v > 127 else 0)
     floor = m.filter(ImageFilter.MinFilter(17))
-    py = 40
+    py = 40 if MOULDS[name]["kind"] != "disc" else h // 2
     svg = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {h}" width="{W}" height="{h}">
   <defs><linearGradient id="wallShade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity=".6"/><stop offset=".06" stop-color="#000" stop-opacity="0"/></linearGradient></defs>
   <path d="{trace(m)}" fill="#ff00ff"/>
@@ -315,12 +350,17 @@ def chip_svg(name):
 
 
 def make(name):
+    m = MOULDS[name]
+    if m["kind"] == "render":
+        l, t, r, b = render(name, "label", 1).convert("L").point(lambda v: 255 if v > 127 else 0).getbbox()
+        m["well"] = (l, t, r - l, b - t)
+    if m["kind"] == "disc":
+        m["well"] = (0, 0, W, m["h"])
     neutral(name)
     board(name, False)
     board(name, True)
     shell_svg(name)
     chip_svg(name)
-    m = MOULDS[name]
     footprints, title = layout(name)
     print(f'{name}: h {m["h"]}, label well {m["well"]}, footprints {footprints}, title {title}')
 

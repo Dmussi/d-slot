@@ -297,19 +297,19 @@ static ARTS: [MouldArt; 33] = [
         None,
         None,
         None, true),
-    // Drawn by tools/disc-mould (D-Slot): the PlayStation's jewel case,
-    // its cover under the clear front; the sockets name SwanStation and PCSX ReARMed.
-    art!("psx", 276, (30, 8, 274, 260),
-        [(40.0, 171.0, 104.0, 52.0), (168.0, 171.0, 104.0, 52.0)],
-        (100.0, 99.0, 112.0, 31.0), [64, 64, 70], None),
-    // Drawn by tools/disc-mould (D-Slot): the Nintendo 64's cartridge, its
-    // label in a deep well; the sockets name Mupen64Plus-Next and ParaLLEl N64.
-    // label in a deep well; the sockets name Mupen64Plus-Next and ParaLLEl Psp.
-    // label in a deep well; the sockets name Mupen64Plus-Next and ParaLLEl Dc.
-    // label in a deep well; the sockets name Mupen64Plus-Next and ParaLLEl Gc.
-    art!("n64", 236, (40, 16, 232, 132),
-        [(40.0, 146.0, 104.0, 52.0), (168.0, 146.0, 104.0, 52.0)],
-        (100.0, 85.0, 112.0, 31.0), [128, 128, 132], None),
+    // Drawn by tools/disc-mould (D-Slot): the PlayStation's disc, its
+    // picture from the hub's ring out to the rim (cart.rs label_frame).
+    art!("psx", 312, (0, 0, 312, 312),
+        [(40.0, 193.0, 104.0, 52.0), (168.0, 193.0, 104.0, 52.0)],
+        (100.0, 112.0, 112.0, 31.0), [206, 206, 212],
+        None,
+        None,
+        None, true),
+    // Rendered by tools/disc-mould from a model of the Nintendo 64's
+    // cartridge shell: its outline, relief and label well.
+    art!("n64", 206, (81, 19, 150, 172),
+        [(40.0, 128.0, 104.0, 52.0), (168.0, 128.0, 104.0, 52.0)],
+        (100.0, 74.0, 112.0, 31.0), [128, 128, 132], None),
     // Drawn by tools/disc-mould (D-Slot): the UMD, its label on the broad
     // top and the disc behind a round window; one socket, PPSSPP.
     art!("psp", 300, (46, 20, 220, 104),
@@ -318,19 +318,18 @@ static ARTS: [MouldArt; 33] = [
         None,
         None,
         None, true),
-    // Drawn by tools/disc-mould (D-Slot): the Dreamcast's disc caddy, the
-    // cover above a half-moon window on the disc; one socket, Flycast.
-    art!("dc", 300, (22, 14, 268, 168),
-        [(40.0, 186.0, 104.0, 52.0), (168.0, 186.0, 104.0, 52.0)],
-        (100.0, 108.0, 112.0, 31.0), [226, 226, 228],
+    // Drawn by tools/disc-mould (D-Slot): the Dreamcast's disc.
+    art!("dc", 312, (0, 0, 312, 312),
+        [(40.0, 193.0, 104.0, 52.0), (168.0, 193.0, 104.0, 52.0)],
+        (100.0, 112.0, 112.0, 31.0), [206, 206, 212],
         None,
         None,
         None, true),
-    // Drawn by tools/disc-mould (D-Slot): the GameCube's slim keep case, its
-    // cover filling the sleeve; one socket, Dolphin.
-    art!("gc", 316, (26, 10, 274, 296),
-        [(40.0, 196.0, 104.0, 52.0), (168.0, 196.0, 104.0, 52.0)],
-        (100.0, 114.0, 112.0, 31.0), [40, 40, 46],
+    // Drawn by tools/disc-mould (D-Slot): the GameCube's small disc, its
+    // hub a bigger part of it.
+    art!("gc", 312, (0, 0, 312, 312),
+        [(40.0, 193.0, 104.0, 52.0), (168.0, 193.0, 104.0, 52.0)],
+        (100.0, 112.0, 112.0, 31.0), [206, 206, 212],
         None,
         None,
         None, true),
