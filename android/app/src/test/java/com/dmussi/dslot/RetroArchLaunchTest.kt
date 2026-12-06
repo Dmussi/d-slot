@@ -107,4 +107,12 @@ class RetroArchLaunchTest {
         val listed = RetroArchLaunch.SYSTEM_NAMES.map { it.first }.toSet()
         assertEquals(emptySet<String>(), Systems.PLATFORMS.toSet() - listed)
     }
+
+    @Test fun anAppOfThePlayersIsItsPackageBehindAPrefix() {
+        assertEquals("app:com.example.emu", RetroArchLaunch.customId("com.example.emu"))
+        assertEquals("com.example.emu", RetroArchLaunch.customPackage("app:com.example.emu"))
+        assertNull(RetroArchLaunch.customPackage("retroarch:mgba"))
+        assertNull(RetroArchLaunch.customPackage("melonds"))
+        assertNull(RetroArchLaunch.customPackage(null))
+    }
 }

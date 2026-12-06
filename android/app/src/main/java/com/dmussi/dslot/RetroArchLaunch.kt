@@ -132,6 +132,79 @@ internal object RetroArchLaunch {
         else -> Standalones.byId(id)?.name ?: id
     }
 
+    /** As [nameOf], with an app of the player's by its own name. */
+    fun nameOf(context: Context, platform: String, id: String): String =
+        customPackage(id)?.let { appLabel(context, it) } ?: nameOf(platform, id)
+
+    // ------------------------------------------ an app of the player's ---
+    //
+    // Any installed app can be a system's or a game's emulator: "app:" and
+    // its package. D-Slot knows nothing of how it wants a game, so it gets
+    // one the way a file manager hands a file over (open this document).
+
+    private const val CUSTOM = "app:"
+    fun customId(packageName: String): String = CUSTOM + packageName
+    fun customPackage(id: String?): String? = id?.takeIf { it.startsWith(CUSTOM) }?.removePrefix(CUSTOM)
+
+    private fun installedApp(context: Context, packageName: String): Boolean = try {
+        context.packageManager.getPackageInfo(packageName, 0); true
+    } catch (_: PackageManager.NameNotFoundException) { false }
+
+    fun appLabel(context: Context, packageName: String): String = try {
+        val pm = context.packageManager
+        pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0)).toString().ifBlank { packageName }
+    } catch (_: Exception) { packageName }
+
+    /** The apps the player chose for a system so far, offered for all of
+     *  its games from then on. */
+    private fun customKey(platform: String) = "custom_apps_$platform"
+    private fun customApps(context: Context, platform: String): List<String> =
+        prefs(context).getStringSet(customKey(platform), emptySet()).orEmpty().sorted()
+    private fun rememberCustom(context: Context, platform: String, packageName: String) {
+        val all = prefs(context).getStringSet(customKey(platform), emptySet()).orEmpty() + packageName
+        prefs(context).edit().putStringSet(customKey(platform), all).apply()
+    }
+
+    private fun customIntent(context: Context, packageName: String, rom: Uri): Intent? {
+        for (type in listOf("application/octet-stream", "*/*")) {
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(rom, type)
+                setPackage(packageName)
+                if (rom.scheme == "content") {
+                    clipData = android.content.ClipData.newRawUri("rom", rom)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            }
+            if (context.packageManager.resolveActivity(intent, 0) != null) return intent
+        }
+        return null
+    }
+
+    /** CHOOSE AN APP: every app with an icon on this handheld. `title` is
+     *  the window it was opened from. */
+    private fun pickApp(activity: Activity, title: String, what: String,
+                        onClose: () -> Unit, onPicked: (String) -> Unit) {
+        val pm = activity.packageManager
+        val apps = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+            .mapNotNull { it.activityInfo?.packageName }.distinct()
+            .filter { it != activity.packageName }
+            .map { it to appLabel(activity, it) }
+            .sortedBy { it.second.lowercase(Locale.ROOT) }
+        val dialog = DSlotModalDialog(activity, title, "The app that opens $what. It is sent the game as a " +
+            "file to open: most emulators take that, some only open games from their own list.",
+            onDismiss = onClose)
+        for ((packageName, label) in apps) {
+            dialog.addRow(label) {
+                onPicked(packageName)
+                dialog.dismiss()
+            }
+        }
+        dialog.addButton("BACK") { dialog.dismiss() }
+        dialog.show()
+        dialog.focusFirst()
+    }
+
     /** The window's entries for RetroArch: one per core where a system has
      *  several, else RetroArch with the system's core. */
     fun retroArchOptions(platform: String): List<Pair<String, String>> {
@@ -184,6 +257,9 @@ internal object RetroArchLaunch {
         for (emulator in Standalones.forPlatform(platform)) {
             if (Standalones.installedPackage(context, emulator) != null) add(emulator.id to emulator.name)
         }
+        for (packageName in customApps(context, platform)) {
+            if (installedApp(context, packageName)) add(customId(packageName) to appLabel(context, packageName))
+        }
     }
 
     /** LAUNCH WITH: one game's own emulator, by its portable key
@@ -206,6 +282,7 @@ internal object RetroArchLaunch {
     private fun playable(context: Context, id: String): Boolean = when {
         id == LEGACY_BUILT_IN -> false
         isRetroArch(id) -> true
+        customPackage(id) != null -> installedApp(context, customPackage(id)!!)
         else -> Standalones.byId(id)?.let { Standalones.installedPackage(context, it) != null } == true
     }
 
@@ -227,7 +304,8 @@ internal object RetroArchLaunch {
 
     /** The game (or its system) opens in RetroArch, not a standalone app. */
     fun usesRetroArch(context: Context, platform: String, key: String? = null): Boolean =
-        Standalones.byId(choiceFor(context, platform, key)) == null && chosenPackage(context) != null
+        choiceFor(context, platform, key).let { Standalones.byId(it) == null && customPackage(it) == null } &&
+            chosenPackage(context) != null
 
     /** RetroArch builds installed on this handheld, in [PACKAGES] order. */
     fun installed(context: Context): List<String> = PACKAGES.filter { name ->
@@ -389,6 +467,15 @@ internal object RetroArchLaunch {
     fun launch(activity: Activity, uri: Uri, fileName: String, platform: String, core: String,
                key: String? = null): String? {
         val chosen = choiceFor(activity, platform, key)
+        val custom = customPackage(chosen)
+        if (custom != null) {
+            val name = appLabel(activity, custom)
+            if (!installedApp(activity, custom))
+                return "$name isn't installed. Choose another emulator in Library > Emulators."
+            val intent = customIntent(activity, custom, uri)
+                ?: return "$name doesn't open games sent to it. Choose another emulator for this game."
+            return send(activity, intent, "Sending $fileName to $custom", name)
+        }
         val standalone = Standalones.byId(chosen)
         if (standalone != null) {
             val pkg = Standalones.installedPackage(activity, standalone)
@@ -425,7 +512,8 @@ internal object RetroArchLaunch {
         } else {
             "RetroArch and other emulators play with their own settings, saves and states. The shelf stays D-Slot's."
         }
-        val dialog = DSlotModalDialog(activity, "EMULATORS", message, onDismiss = onClose)
+        var replaced = false
+        val dialog = DSlotModalDialog(activity, "EMULATORS", message, onDismiss = { if (!replaced) onClose() })
         if (present.size > 1) {
             val current = present.indexOf(chosenPackage(activity)).coerceAtLeast(0)
             dialog.addChoice("RETROARCH", present, current) { setPackage(activity, present[it]) }
@@ -437,7 +525,32 @@ internal object RetroArchLaunch {
                 setChoice(activity, platform, options[it].first)
             }
         }
+        // Any other app, for a system: the system, then the app.
+        dialog.addButton("USE ANOTHER APP") {
+            replaced = true
+            dialog.dismiss()
+            pickSystem(activity) { openWindow(activity, onClose) }
+        }
         dialog.addButton("DONE") { dialog.dismiss() }
+        dialog.show()
+        dialog.focusFirst()
+    }
+
+    private fun pickSystem(activity: Activity, back: () -> Unit) {
+        var replaced = false
+        val dialog = DSlotModalDialog(activity, "EMULATORS", "The system to play with an app of your choosing.",
+            onDismiss = { if (!replaced) back() })
+        for ((platform, name) in SYSTEM_NAMES.filter { Systems.row(it.first) != null }) {
+            dialog.addRow(name) {
+                replaced = true
+                dialog.dismiss()
+                pickApp(activity, "EMULATORS", "$name games", back) { packageName ->
+                    rememberCustom(activity, platform, packageName)
+                    setChoice(activity, platform, customId(packageName))
+                }
+            }
+        }
+        dialog.addButton("BACK") { dialog.dismiss() }
         dialog.show()
         dialog.focusFirst()
     }
@@ -460,7 +573,7 @@ internal object RetroArchLaunch {
             onDismiss = { if (!replaced) onClose() })
         fun mark(chosen: Boolean) = if (chosen) "  (chosen)" else ""
         val rows = ArrayList<android.widget.TextView>()
-        rows.add(dialog.addRow("System default: ${nameOf(platform, choice(activity, platform))}" + mark(current == null)) {
+        rows.add(dialog.addRow("System default: ${nameOf(activity, platform, choice(activity, platform))}" + mark(current == null)) {
             setGameChoice(activity, key, null)
             dialog.dismiss()
         })
@@ -469,6 +582,14 @@ internal object RetroArchLaunch {
                 setGameChoice(activity, key, id)
                 dialog.dismiss()
             })
+        }
+        dialog.addRow("Another app…") {
+            replaced = true
+            dialog.dismiss()
+            pickApp(activity, "LAUNCH WITH", title, onClose) { packageName ->
+                rememberCustom(activity, platform, packageName)
+                setGameChoice(activity, key, customId(packageName))
+            }
         }
         // Emulators not installed yet, when Get Apps can fetch them: the
         // ones its lists name, or every one while no list has been loaded.
