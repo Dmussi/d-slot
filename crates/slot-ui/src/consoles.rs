@@ -4,9 +4,10 @@
 
 use slot_store::Platform;
 
-/// The PNG of a system's console, by its shelf.
-pub fn console_png(platform: Platform) -> &'static [u8] {
-    match platform {
+/// The PNG of a system's console, by its shelf: none for a system the
+/// theme has no picture of here, whose shelf shows its carts instead.
+pub fn console_png(platform: Platform) -> Option<&'static [u8]> {
+    Some(match platform {
         Platform::Gba => include_bytes!("../../../assets/consoles/GBA.png"),
         Platform::Gb => include_bytes!("../../../assets/consoles/GB.png"),
         Platform::Gbc => include_bytes!("../../../assets/consoles/GBC.png"),
@@ -24,13 +25,15 @@ pub fn console_png(platform: Platform) -> &'static [u8] {
         Platform::Pce => include_bytes!("../../../assets/consoles/PCE.png"),
         Platform::Nds => include_bytes!("../../../assets/consoles/NDS.png"),
         Platform::N3ds => include_bytes!("../../../assets/consoles/N3DS.png"),
-    }
+        // D-Slot's later systems: no picture of theirs in assets/consoles.
+        Platform::Psx => return None,
+    })
 }
 
 /// The same picture with its name and year in dark ink, for light grounds
 /// (made from the white-lettered one; see CREDITS.md).
-pub fn console_ink_png(platform: Platform) -> &'static [u8] {
-    match platform {
+pub fn console_ink_png(platform: Platform) -> Option<&'static [u8]> {
+    Some(match platform {
         Platform::Gba => include_bytes!("../../../assets/consoles/GBA_ink.png"),
         Platform::Gb => include_bytes!("../../../assets/consoles/GB_ink.png"),
         Platform::Gbc => include_bytes!("../../../assets/consoles/GBC_ink.png"),
@@ -48,12 +51,13 @@ pub fn console_ink_png(platform: Platform) -> &'static [u8] {
         Platform::Pce => include_bytes!("../../../assets/consoles/PCE_ink.png"),
         Platform::Nds => include_bytes!("../../../assets/consoles/NDS_ink.png"),
         Platform::N3ds => include_bytes!("../../../assets/consoles/N3DS_ink.png"),
-    }
+        Platform::Psx => return None,
+    })
 }
 
 /// A system's console, decoded: (rgba, width, height).
 pub fn console_face(platform: Platform, light_ground: bool) -> Option<crate::UndoFace> {
-    let png = if light_ground { console_ink_png(platform) } else { console_png(platform) };
+    let png = if light_ground { console_ink_png(platform) } else { console_png(platform) }?;
     let (rgba, w, h) = crate::art::decode_png_bytes(png)?;
     Some(crate::UndoFace { rgba, w, h })
 }
@@ -65,6 +69,11 @@ mod tests {
     #[test]
     fn every_system_has_its_console() {
         for platform in Platform::ALL {
+            // The systems with a picture: all of slot.'s and the DS's and 3DS's.
+            if platform.external_only() && !matches!(platform, Platform::Nds | Platform::N3ds) {
+                assert!(console_png(platform).is_none() && console_ink_png(platform).is_none(), "{platform:?}");
+                continue;
+            }
             for light in [false, true] {
                 let face = console_face(platform, light).expect("decodes");
                 assert!(face.w > 100 && face.h > 100, "{platform:?}");

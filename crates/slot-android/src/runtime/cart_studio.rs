@@ -272,6 +272,7 @@ fn outlines(platform: Platform) -> Vec<(&'static str, Outline)> {
         Platform::Pce => &[("HuCard", Outline::Pce)][..],
         Platform::Nds => &[("DS card", Outline::Nds)][..],
         Platform::N3ds => &[("3DS card", Outline::N3ds)][..],
+        Platform::Psx => &[("Jewel case", Outline::Psx)][..],
         Platform::Gba => &[][..],
     });
     out
@@ -376,6 +377,7 @@ pub(super) fn search_platforms(platform: Platform) -> &'static [&'static str] {
         Platform::Pce => &["PCE"],
         Platform::Nds => &["NDS"],
         Platform::N3ds => &["N3DS"],
+        Platform::Psx => &["PSX"],
     }
 }
 

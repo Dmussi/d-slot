@@ -37,7 +37,9 @@ class RetroArchLaunchTest {
         assertEquals(Systems.NEOGEO, RetroArchLaunch.platformForExt("zip"))
         assertEquals(Systems.GBA, RetroArchLaunch.platformForExt("GBA"))
         assertEquals(Systems.PICO8, RetroArchLaunch.platformForExt("p8"))
-        assertNull(RetroArchLaunch.platformForExt("iso"))
+        // A disc image's extension is shared: the scan goes by its folder.
+        assertEquals(Systems.PSX, RetroArchLaunch.platformForExt("iso"))
+        assertNull(RetroArchLaunch.platformForExt("elf"))
         assertEquals(Systems.NDS, RetroArchLaunch.platformForExt("nds"))
         assertEquals(Systems.N3DS, RetroArchLaunch.platformForExt("3ds"))
     }
@@ -50,6 +52,11 @@ class RetroArchLaunchTest {
         assertEquals("org.citra.citra_emu.activities.EmulationActivity",
             Standalones.activityFor(Standalones.byId("azahar")!!, "org.azahar_emu.azahar"))
         assertEquals(listOf("azahar", "borked3ds", "citrammj"), Standalones.forPlatform(Systems.N3DS).map { it.id })
+        val duck = Standalones.byId("duckstation")!!
+        assertEquals("com.github.stenzek.duckstation.EmulationActivity",
+            Standalones.activityFor(duck, "com.github.stenzek.duckstation"))
+        assertEquals("bootPath", duck.key)
+        assertEquals(mapOf("resumeState" to false), duck.bools)
     }
 
     @Test fun retroArchCoresAreChosenByName() {

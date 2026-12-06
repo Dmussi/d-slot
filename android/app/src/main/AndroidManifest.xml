@@ -40,6 +40,8 @@
         <package android:name="it.dbtecno.pizzaboygba" />
         <package android:name="it.dbtecno.pizzaboypro" />
         <package android:name="it.dbtecno.pizzaboy" />
+        <!-- D-Slot's later systems' standalone emulators. -->
+        <package android:name="com.github.stenzek.duckstation" />
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />

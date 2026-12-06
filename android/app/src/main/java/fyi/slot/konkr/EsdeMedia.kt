@@ -49,6 +49,7 @@ internal object EsdeMedia {
         Systems.PCE to listOf("pcengine", "tg16", "supergrafx"),
         Systems.NDS to listOf("nds"),
         Systems.N3DS to listOf("n3ds", "3ds"),
+        Systems.PSX to listOf("psx"),
     )
 
     /** ES-DE's media folders for each kind of picture. */

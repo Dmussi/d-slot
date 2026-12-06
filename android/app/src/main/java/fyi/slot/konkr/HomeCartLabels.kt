@@ -67,7 +67,7 @@ internal object HomeCartLabels {
      *  System's western, Japanese and card moulds are selected separately. */
     private val NEW_LABEL_PLATFORMS = setOf(
         Systems.SMS, Systems.GG, Systems.NGP, Systems.WS, Systems.LYNX, Systems.POKEMINI,
-        Systems.PCE, Systems.NEOGEO, Systems.NDS, Systems.N3DS)
+        Systems.PCE, Systems.NEOGEO, Systems.NDS, Systems.N3DS, Systems.PSX)
 
     /** The home systems whose real labels slot. fetches. */
     internal val LABEL_PLATFORMS = setOf(Systems.NES, Systems.SNES, Systems.MD) + NEW_LABEL_PLATFORMS
@@ -198,6 +198,8 @@ internal object HomeCartLabels {
             // Dmussi fork: the DS and 3DS game cards.
             Systems.NDS -> "nds"
             Systems.N3DS -> "n3ds"
+            // D-Slot: the disc systems' cases and the N64's cartridge.
+            Systems.PSX -> "psx"
             else -> ""
         }
     }
@@ -268,6 +270,9 @@ internal object HomeCartLabels {
      *  well), so its label is the one its front render shows, which fills
      *  the well exactly; Sonic & Knuckles' renders are mostly Sega's own
      *  cart, so only its scans fit (Siham 2026-11-10). */
+    /** The disc systems' cases (D-Slot), whose label is the front cover. */
+    internal val COVER_SHELLS = setOf("psx")
+
     internal fun pick(medias: List<Media>, rom: Rom): Media? {
         val regions = labelRegions(rom)
         fun best(type: String) = regions.firstNotNullOfOrNull { region ->
@@ -278,6 +283,8 @@ internal object HomeCartLabels {
             // (Micro Machines in our set), not this mould's tall sticker.
             "md_vr", "gg_codemasters" -> best("support-2D")
             "md_sk" -> best("support-texture")
+            // A case shows the game's cover under its clear front (D-Slot).
+            in COVER_SHELLS -> best("box-2D")
             else -> best("support-texture") ?: best("support-2D")?.takeIf { shell in WINDOWS }
         }
     }

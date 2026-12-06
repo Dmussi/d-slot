@@ -32,7 +32,7 @@ pub struct System {
     pub handheld: bool,
 }
 
-pub const SYSTEMS: [System; 17] = [
+pub const SYSTEMS: [System; 18] = [
     System {
         platform: Platform::Gba, name: "Game Boy Advance", dir: "GBA",
         extensions: &["gba"], folders: &["gba"], romm: &["gba"],
@@ -168,6 +168,15 @@ pub const SYSTEMS: [System; 17] = [
         romm: &["3ds", "nintendo-3ds"],
         retroachievements: 62, screenscraper: 17,
         cores: [Core::Citra, Core::Citra], picture: (400, 480), handheld: false,
+    },
+    // PlayStation (D-Slot): discs found by their folder (psx...), played
+    // in RetroArch (SwanStation, PCSX ReARMed) or DuckStation.
+    System {
+        platform: Platform::Psx, name: "PlayStation", dir: "PSX",
+        extensions: &["cue", "chd", "pbp", "m3u", "iso"], folders: &["psx", "ps1", "playstation"],
+        romm: &["ps", "psx", "playstation"],
+        retroachievements: 12, screenscraper: 57,
+        cores: [Core::Swanstation, Core::PcsxRearmed], picture: (320, 240), handheld: false,
     },
 ];
 

@@ -41,6 +41,12 @@ internal object Standalones {
         val action: String = Intent.ACTION_VIEW,
         /** The app draws a game on both screens of a dual-screen handheld. */
         val dualScreen: Boolean = false,
+        /** An intent category the app's launch rule names (Dolphin's). */
+        val category: String? = null,
+        /** Boolean extras the launch rule sends (DuckStation's resumeState). */
+        val bools: Map<String, Boolean> = emptyMap(),
+        /** The rule also clears the app's task to its top (DuckStation). */
+        val clearTop: Boolean = false,
     )
 
     val ALL: List<Emulator> = listOf(
@@ -68,6 +74,11 @@ internal object Standalones {
         Emulator("pizzaboygb", "Pizza Boy GB", listOf("it.dbtecno.pizzaboypro", "it.dbtecno.pizzaboy"),
             setOf(Systems.GB, Systems.GBC), "MainActivity", Rom.URI_STRING_EXTRA, "rom_uri",
             action = Intent.ACTION_MAIN),
+        // D-Slot's later systems, as ES-DE's Android rules start them
+        // (es_find_rules.xml and each system's launch command).
+        Emulator("duckstation", "DuckStation", listOf("com.github.stenzek.duckstation"), setOf(Systems.PSX),
+            "com.github.stenzek.duckstation.EmulationActivity", Rom.URI_STRING_EXTRA, "bootPath",
+            action = Intent.ACTION_MAIN, bools = mapOf("resumeState" to false), clearTop = true),
     )
 
     fun byId(id: String?): Emulator? = ALL.firstOrNull { it.id == id }
@@ -97,11 +108,14 @@ internal object Standalones {
                 Rom.URI_STRING_EXTRA -> putExtra(emulator.key, rom.toString())
                 Rom.PATH_EXTRA -> putExtra(emulator.key, path)
             }
+            emulator.category?.let { addCategory(it) }
+            for ((key, value) in emulator.bools) putExtra(key, value)
             if (rom.scheme == "content") {
                 clipData = ClipData.newRawUri("rom", rom)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            if (emulator.clearTop) addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
     }
 }

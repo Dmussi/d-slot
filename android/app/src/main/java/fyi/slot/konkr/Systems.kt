@@ -29,9 +29,17 @@ internal object Systems {
      *  played in a standalone emulator or RetroArch. */
     const val NDS = "NDS"
     const val N3DS = "N3DS"
+    /** D-Slot's later systems, played in RetroArch or a standalone app too. */
+    const val PSX = "PSX"
     /** Systems slot. never plays itself: no ROM of theirs is read whole
      *  (their games run to gigabytes) or copied ahead. */
-    val EXTERNAL_ONLY: Set<String> = setOf(NDS, N3DS)
+    val EXTERNAL_ONLY: Set<String> = setOf(NDS, N3DS, PSX)
+    /** Systems whose games draw on both screens of a dual-screen handheld. */
+    val DUAL_SCREEN: Set<String> = setOf(NDS, N3DS)
+    /** Disc systems (D-Slot): their extensions (.iso, .chd, .cue...) are
+     *  shared, so the folder a game is in says which system it is (psx,
+     *  ES-DE's name, and the others of the row), never its contents. */
+    val FOLDER_SYSTEMS: Set<String> = setOf(PSX)
 
     /** A Neo Geo game is a whole .zip set (FinalBurn Neo reads it by its
      *  name): "zip" is its cartridge extension, the scan's rom_ext. */
@@ -97,6 +105,8 @@ internal object Systems {
         // Dmussi fork: the DS and 3DS, whose sockets name RetroArch's cores (slot. carries none).
         SystemRow(NDS, listOf("nds"), listOf("nds"), listOf("nds", "nintendo-ds"), 18, 15, listOf("melonds", "desmume"), home = true),
         SystemRow(N3DS, listOf("3ds", "cci", "cxi", "z3ds"), listOf("n3ds", "3ds"), listOf("3ds", "nintendo-3ds"), 62, 17, listOf("citra", "citra"), home = true),
+        // D-Slot: PlayStation discs, from their folder (FOLDER_SYSTEMS); a .cue's .bin is no game of its own.
+        SystemRow(PSX, listOf("cue", "chd", "pbp", "m3u", "iso"), listOf("psx", "ps1", "playstation"), listOf("ps", "psx", "playstation"), 12, 57, listOf("swanstation", "pcsx_rearmed"), home = true),
     )
 
     /** Every shelf key, in the native side's order. */
@@ -112,6 +122,55 @@ internal object Systems {
     }
 
     fun row(platform: String?): SystemRow? = TABLE.firstOrNull { it.platform == platform }
+
+    /** The disc system a folder holds, by its name (FOLDER_SYSTEMS). */
+    fun platformForFolder(name: String): String? {
+        val folder = name.lowercase(Locale.ROOT)
+        return TABLE.firstOrNull { it.platform in FOLDER_SYSTEMS && folder in it.folders }?.platform
+    }
+
+    /** A disc system's extension: only its folder says whose game it is. */
+    fun folderDecided(ext: String): Boolean {
+        val e = ext.lowercase(Locale.ROOT)
+        return TABLE.any { it.platform in FOLDER_SYSTEMS && e in it.extensions }
+    }
+
+    /**
+     * Whether a file may be a cart where it was found: a disc system's image
+     * (.iso, .chd, .cue...) only inside that system's folder, which names its
+     * system; there, a .bin is a track of a .cue and no game.
+     */
+    fun discFile(extension: String, disc: String?): Boolean {
+        val ext = extension.lowercase(Locale.ROOT)
+        if (disc != null && ext == "bin") return false
+        if (!Systems.folderDecided(ext)) return true
+        return disc != null && ext in (Systems.row(disc)?.extensions ?: emptyList())
+    }
+
+    private val DISC_TAG = Regex("^\\s*[(\\[]\\s*(disc|disk|cd)\\s*\\d", RegexOption.IGNORE_CASE)
+
+    /** The files of one folder without the discs a playlist there stands
+     *  for: "Game (USA) (Disc 2).chd" beside "Game (USA).m3u". */
+    fun withoutPlaylistDiscs(names: List<String>): Set<String> {
+        val playlists = names.filter { it.endsWith(".m3u", ignoreCase = true) }
+            .map { Systems.titleOf(it).lowercase(Locale.ROOT) }
+        if (playlists.isEmpty()) return names.toSet()
+        return names.filter { name ->
+            if (name.endsWith(".m3u", ignoreCase = true)) return@filter true
+            val title = Systems.titleOf(name).lowercase(Locale.ROOT)
+            playlists.none { stem ->
+                title.length > stem.length && title.startsWith(stem) &&
+                    DISC_TAG.containsMatchIn(title.substring(stem.length))
+            }
+        }.toSet()
+    }
+
+    /** The disc system whose board names this core (the native side picks
+     *  it from the cart's own shelf), for a launch that has only the file. */
+    fun platformForCore(core: String): String? {
+        val key = core.lowercase(Locale.ROOT)
+        return TABLE.firstOrNull { it.platform in FOLDER_SYSTEMS && key in it.cores }?.platform
+    }
 
     /** Every cartridge extension, without the .zip container: a Neo Geo
      *  set's "zip" (NEOGEO_SET) is told apart by RomSource.neoGeoSet. */
@@ -173,6 +232,9 @@ internal object Systems {
         "melonds" to "melonDS",
         "desmume" to "DeSmuME",
         "citra" to "Citra",
+        // D-Slot: RetroArch's cores for the later systems.
+        "swanstation" to "SwanStation",
+        "pcsx_rearmed" to "PCSX-ReARMed",
     )
 
     val CORE_FOLDERS: Set<String> = FOLDERS.values.toSet()

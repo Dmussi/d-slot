@@ -134,6 +134,7 @@ impl Engine {
             Platform::Pico8 => "pico8",
             Platform::NeoGeo => "neogeo", Platform::Pce => "pce",
             Platform::Nds => "nds", Platform::N3ds => "n3ds",
+            Platform::Psx => "psx",
         }
     }
 

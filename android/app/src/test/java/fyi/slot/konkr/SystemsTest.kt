@@ -2,6 +2,7 @@ package fyi.slot.konkr
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -123,7 +124,7 @@ class SystemsTest {
 
     @Test fun everySystemHasOneCompleteRow() {
         assertEquals(listOf("GBA", "GB", "GBC", "NES", "SNES", "MD", "SMS", "GG", "NGP", "WS", "LYNX", "POKEMINI", "PICO8",
-            "NEOGEO", "PCE", "NDS", "N3DS"), Systems.PLATFORMS)
+            "NEOGEO", "PCE", "NDS", "N3DS", "PSX"), Systems.PLATFORMS)
         for (row in Systems.TABLE) {
             val p = row.platform
             assertTrue(p, row.extensions.isNotEmpty() && row.folders.isNotEmpty() && row.romm.isNotEmpty())
@@ -157,6 +158,29 @@ class SystemsTest {
         assertEquals("NEOGEO", Romm.platformOf("neogeoaes"))
     }
 
+    @Test fun discsAreToldApartByTheirFolder() {
+        assertEquals(Systems.PSX, Systems.platformForFolder("PSX"))
+        assertEquals(Systems.PSX, Systems.platformForFolder("playstation"))
+        assertNull(Systems.platformForFolder("gba"))
+        assertTrue(Systems.folderDecided("ISO") && Systems.folderDecided("chd") && Systems.folderDecided("m3u"))
+        assertFalse(Systems.folderDecided("gba") || Systems.folderDecided("bin") || Systems.folderDecided("zip"))
+        assertEquals(Systems.PSX, Systems.platformForCore("swanstation"))
+        assertEquals(Systems.PSX, Systems.platformForCore("pcsx_rearmed"))
+        assertNull(Systems.platformForCore("mgba"))
+        // A disc image counts only in its system's folder; there a .bin is a track.
+        assertTrue(Systems.discFile("chd", Systems.PSX))
+        assertFalse(Systems.discFile("chd", null))
+        assertFalse(Systems.discFile("bin", Systems.PSX))
+        assertTrue(Systems.discFile("bin", null))
+        assertTrue(Systems.discFile("gba", null))
+        // A playlist stands for its discs, never for a sequel.
+        assertEquals(setOf("FF7 (USA).m3u", "FF7 2 (USA).chd", "Other.cue"),
+            Systems.withoutPlaylistDiscs(listOf("FF7 (USA).m3u", "FF7 (USA) (Disc 1).chd", "FF7 (USA) (Disc 2).CHD",
+                "FF7 2 (USA).chd", "Other.cue")))
+        assertEquals(setOf("A (Disc 1).cue", "A (Disc 2).cue"),
+            Systems.withoutPlaylistDiscs(listOf("A (Disc 1).cue", "A (Disc 2).cue")))
+    }
+
     @Test fun ourOwnFoldersAreNeverSkippedByTheScan() {
         // RomLibrary skips ES-DE folders of systems slot. does not run
         // (gamegear, ngp, wonderswan...): a system joining the table must
@@ -170,20 +194,20 @@ class SystemsTest {
     @Test fun theTableKeepsTheSixSystemsAsTheyWere() {
         assertEquals(setOf("gba", "gb", "gbc", "nes", "fc", "unf", "unif", "sfc", "smc", "md", "gen", "smd", "bin",
             "sms", "gg", "ngp", "ngc", "ngpc", "ws", "wsc", "lnx", "lyx", "min", "p8", "png", "neo", "pce", "sgx",
-            "nds", "3ds", "cci", "cxi", "z3ds"),
+            "nds", "3ds", "cci", "cxi", "z3ds", "cue", "chd", "pbp", "m3u", "iso"),
             Systems.ROM_EXTENSIONS)
         assertEquals(setOf("NES", "SNES", "MD", "SMS", "GG", "NGP", "WS", "LYNX", "POKEMINI", "PICO8", "NEOGEO", "PCE",
-            "NDS", "N3DS"), Systems.HOME_PLATFORMS)
+            "NDS", "N3DS", "PSX"), Systems.HOME_PLATFORMS)
         assertEquals("GBA", Systems.platformFor("GBA"))
         assertEquals("GBC", Systems.platformFor("gbc"))
         assertEquals("MD", Systems.platformFor("bin"))
         assertEquals(mapOf("GB" to 4, "GBA" to 5, "GBC" to 6, "NES" to 7, "SNES" to 3, "MD" to 1,
             "SMS" to 11, "GG" to 15, "NGP" to 14, "WS" to 53, "LYNX" to 13, "POKEMINI" to 24, "PICO8" to null,
-            "NEOGEO" to 27, "PCE" to 8, "NDS" to 18, "N3DS" to 62),
+            "NEOGEO" to 27, "PCE" to 8, "NDS" to 18, "N3DS" to 62, "PSX" to 12),
             Systems.PLATFORMS.associateWith { Systems.retroAchievementsId(it) })
         assertEquals(mapOf("GB" to null, "GBA" to null, "GBC" to null, "NES" to 3, "SNES" to 4, "MD" to 1,
             "SMS" to 2, "GG" to 21, "NGP" to 25, "WS" to 45, "LYNX" to 28, "POKEMINI" to 211, "PICO8" to 234,
-            "NEOGEO" to 142, "PCE" to 31, "NDS" to 15, "N3DS" to 17),
+            "NEOGEO" to 142, "PCE" to 31, "NDS" to 15, "N3DS" to 17, "PSX" to 57),
             Systems.PLATFORMS.associateWith { HomeCartLabels.systemId(it) })
         assertEquals("MD", Romm.platformOf("Sega-Mega-Drive"))
         assertEquals("GG", Romm.platformOf("gamegear"))
@@ -191,7 +215,8 @@ class SystemsTest {
         assertEquals(listOf("genesis_plus_gx", "gearsystem"), Systems.row("GG")!!.cores)
         assertEquals("Gearsystem", Systems.coreFolder("gearsystem", "sms"))
         assertEquals("Genesis Plus GX", Systems.coreFolder("", "gg"))
-        assertEquals(null, Romm.platformOf("psx"))
+        assertEquals("PSX", Romm.platformOf("psx"))
+        assertEquals(null, Romm.platformOf("ps2"))
         assertEquals("NGP", Romm.platformOf("neo-geo-pocket-color"))
         assertEquals("WS", Romm.platformOf("wonderswan-color"))
         assertEquals("NGP", Systems.platformFor("ngc"))

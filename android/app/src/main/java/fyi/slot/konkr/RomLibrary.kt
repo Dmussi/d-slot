@@ -75,7 +75,9 @@ internal object RomLibrary {
      *  Geo sets FinalBurn Neo knows are carts (NeoGeoSets). */
     private data class Directory(val id: String, val depth: Int, val folder: String,
                                  val neoGeo: Boolean = false, val arcade: Boolean = false,
-                                 val superGrafx: Boolean = false)
+                                 val superGrafx: Boolean = false,
+                                 /** The disc system of this folder or one above it (psx...). */
+                                 val disc: String? = null)
     /** A cart file listed in the first pass, read in the second. */
     private data class Candidate(val id: String, val name: String, val extension: String,
                                  val size: Long, val modified: Long, val dir: Directory)
@@ -112,7 +114,7 @@ internal object RomLibrary {
         // The ROM folder may be the Neo Geo's own ("primary:ROMs/neogeo").
         val rootName = rootId.substringAfterLast(':').substringAfterLast('/')
         pending.add(Directory(rootId, 0, "", neoGeoFolder(rootName) || arcadeFolder(rootName),
-            arcadeFolder(rootName), superGrafxFolder(rootName)))
+            arcadeFolder(rootName), superGrafxFolder(rootName), Systems.platformForFolder(rootName)))
         android.util.Log.i("SlotKonkr", "ROM scan scope: selected tree without other systems' folders")
         val games = JSONArray()
         var directories = 0
@@ -136,6 +138,7 @@ internal object RomLibrary {
             val dir = pending.removeFirst()
             if (!seen.add(dir.id)) continue
             directories++
+            val listedFrom = found.size
             val children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, dir.id)
             // Null means provider unavailable, not an empty ROM folder.
             val listing = resolver.query(children, columns, null, null, null)
@@ -157,13 +160,17 @@ internal object RomLibrary {
                         if (dir.depth < MAX_DEPTH && (arcadeFolder(name) || !ignoredDirectory(name))) {
                             pending.add(Directory(id, dir.depth + 1, name,
                                 dir.neoGeo || neoGeoFolder(name) || arcade, arcade,
-                                dir.superGrafx || superGrafxFolder(name)))
+                                dir.superGrafx || superGrafxFolder(name),
+                                Systems.platformForFolder(name) ?: dir.disc))
                         }
                         continue
                     }
 
                     val extension = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
                     if (!isSupportedRomExtension(extension) || !Systems.acceptsName(name)) continue
+                    // A disc image is a game only in its system's folder (psx...);
+                    // there a .bin is a .cue's track, never a cart of its own.
+                    if (!Systems.discFile(extension, dir.disc)) continue
                     // neogeo.zip / aes.zip next to the games: the Neo Geo's BIOS.
                     if (Systems.isNeoGeoBios(name)) {
                         neoGeoBios += DocumentsContract.buildDocumentUriUsingTree(treeUri, id) to name
@@ -180,6 +187,17 @@ internal object RomLibrary {
                     val modified = if (modifiedIndex >= 0 && !cursor.isNull(modifiedIndex))
                         cursor.getLong(modifiedIndex) else -1L
                     found.add(Candidate(id, name, extension, size, modified, dir))
+                }
+            }
+            // A multi-disc game's playlist stands for its discs (Game (USA).m3u
+            // for Game (USA) (Disc 1).chd...): one cart, as ES-DE shows it.
+            if (found.size > listedFrom && dir.disc != null) {
+                val listed = found.subList(listedFrom, found.size)
+                val kept = Systems.withoutPlaylistDiscs(listed.map { it.name })
+                if (kept.size < listed.size) {
+                    val keep = listed.filter { it.name in kept }
+                    listed.clear()
+                    found.addAll(keep)
                 }
             }
             progress?.invoke(found.size, 0)
@@ -210,7 +228,8 @@ internal object RomLibrary {
                         val (id, name, extension, size, modified, dir) = found[i]
                         val uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, id)
                         readEntry(context, uri, name, extension, size, modified,
-                            dir.folder, previous[uri.toString()], dir.neoGeo, dir.arcade, dir.superGrafx)
+                            dir.folder, previous[uri.toString()], dir.neoGeo, dir.arcade, dir.superGrafx,
+                            dir.disc)
                     }
                 }
                 for (job in jobs) {
@@ -293,7 +312,10 @@ internal object RomLibrary {
                           size: Long, modified: Long, folder: String,
                           old: JSONObject?, neoGeo: Boolean = false,
                           arcade: Boolean = false,
-                          superGrafx: Boolean = superGrafxFolder(folder)): ReadEntry? {
+                          superGrafx: Boolean = superGrafxFolder(folder),
+                          disc: String? = Systems.platformForFolder(folder)): ReadEntry? {
+        // A disc image outside its system's folder is nobody's game.
+        if (!Systems.discFile(extension, disc)) return null
         val resolver = context.contentResolver
         // neogeo.zip and aes.zip are the Neo Geo's BIOS (BiosLibrary), not games.
         if (Systems.isNeoGeoBios(name)) return null
@@ -373,8 +395,10 @@ internal object RomLibrary {
                 old.optString("home_region"), old.optBoolean("home_battery"),
                 old.optString("home_maker"))
         } else {
+            // A disc's system is its folder's: its image is never opened.
             val header = zipHeader?.bytes
-                ?: cartridgeHeader(context, fileUri, Systems.headerBytes(embeddedExtension))
+                ?: if (disc != null && Systems.folderDecided(embeddedExtension)) ByteArray(0)
+                else cartridgeHeader(context, fileUri, Systems.headerBytes(embeddedExtension))
             // A .bin is a Mega Drive cart only with a SEGA header.
             if (!Systems.acceptsHeader(embeddedExtension, header)) return null
             if (home) homeHeader = Systems.homeHeader(embeddedExtension, header, name)
@@ -411,6 +435,7 @@ internal object RomLibrary {
             val gbColor = !gba && !home && (embeddedExtension == "gbc" || colorOnly ||
                 container == "gbc" || container == "game boy color")
             platform = when {
+                home && disc != null && Systems.folderDecided(embeddedExtension) -> disc
                 home -> Systems.platformFor(embeddedExtension)!!
                 gba -> "GBA"
                 gbColor -> "GBC"
@@ -587,7 +612,7 @@ internal object RomLibrary {
         "naomi2", "naomigd", "neogeocd", "neogeocdjp", "ngage",
         "odyssey2", "openbor", "oric", "palm", "pc", "pc88", "pc98", "pcarcade",
         "pcenginecd", "pcfx", "plus4", "ports", "ps2", "ps3",
-        "ps4", "psp", "psvita", "psx", "pv1000", "quake", "samcoupe", "saturn", "saturnjp",
+        "ps4", "psp", "psvita", "pv1000", "quake", "samcoupe", "saturn", "saturnjp",
         "scummvm", "scv", "sega32x", "sega32xjp", "sega32xna", "segacd", "sg-1000",
         "solarus", "spectravideo", "steam", "stv", "supervision", "supracan",
         "switch", "symbian", "tanodragon", "tg-cd", "ti99", "tic80", "to8", "trs-80",

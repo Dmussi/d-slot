@@ -47,6 +47,7 @@ internal object RetroArchLaunch {
         Systems.PICO8 to "PICO-8",
         Systems.NDS to "Nintendo DS",
         Systems.N3DS to "Nintendo 3DS",
+        Systems.PSX to "PlayStation",
     )
 
     /** Each system's emulator: slot.'s own cores, RetroArch, or a standalone app's id.
@@ -89,6 +90,8 @@ internal object RetroArchLaunch {
         Systems.NDS to listOf("melonds" to "melonDS", "melondsds" to "melonDS DS", "desmume" to "DeSmuME",
             "desmume2015" to "DeSmuME 2015"),
         Systems.N3DS to listOf("citra" to "Citra"),
+        Systems.PSX to listOf("swanstation" to "SwanStation", "pcsx_rearmed" to "PCSX ReARMed",
+            "mednafen_psx_hw" to "Beetle PSX HW", "mednafen_psx" to "Beetle PSX"),
     )
 
     /** RetroArch's cores for a system, (libretro name, shown name). */
@@ -217,7 +220,7 @@ internal object RetroArchLaunch {
     /** The system's emulator draws a game on both screens (DS, 3DS, or a
      *  standalone app made for two), leaving none for a guide. */
     fun drawsBothScreens(context: Context, platform: String, key: String? = null): Boolean =
-        platform in Systems.EXTERNAL_ONLY || Standalones.byId(choiceFor(context, platform, key))?.dualScreen == true
+        platform in Systems.DUAL_SCREEN || Standalones.byId(choiceFor(context, platform, key))?.dualScreen == true
 
     fun leavesSlot(context: Context, platform: String?, key: String? = null): Boolean =
         platform != null && choiceFor(context, platform, key) != BUILT_IN

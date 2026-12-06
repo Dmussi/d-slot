@@ -2921,7 +2921,11 @@ class MainActivity : Activity() {
                 // Library > Emulators (Dmussi fork): a system the player hands
                 // to RetroArch leaves slot. here, before any save or state
                 // import, and runs with RetroArch's own settings and folders.
-                val platform = RetroArchLaunch.platformForExt(ext)
+                // A disc image's system is its shelf's, which the native side
+                // knows (its folder named it): its board's core says which.
+                val platform = if (!splore && Systems.folderDecided(ext))
+                    Systems.platformForCore(nativeCoreForUri(rawUri)) ?: RetroArchLaunch.platformForExt(ext)
+                else RetroArchLaunch.platformForExt(ext)
                 // The game's own emulator (LAUNCH WITH), by its portable key.
                 val launchKey = if (splore) null else GameKeys.key(rawUri)
                 if (!splore && RetroArchLaunch.leavesSlot(this@MainActivity, platform, launchKey)) {

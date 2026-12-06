@@ -46,10 +46,11 @@ pub enum Outline {
     /// The Nintendo DS and 3DS game cards (Dmussi fork).
     Nds,
     N3ds,
+    Psx,
 }
 
 impl Outline {
-    pub const NAMES: [(Outline, &'static str); 31] = [
+    pub const NAMES: [(Outline, &'static str); 32] = [
         (Outline::Auto, "auto"),
         (Outline::Notched, "notched"),
         (Outline::Rounded, "rounded"),
@@ -81,6 +82,7 @@ impl Outline {
         (Outline::Pce, "pce"),
         (Outline::Nds, "nds"),
         (Outline::N3ds, "n3ds"),
+        (Outline::Psx, "psx"),
     ];
 
     pub fn name(self) -> &'static str {
@@ -119,6 +121,7 @@ impl Outline {
             Outline::Pce => Some(Platform::Pce),
             Outline::Nds => Some(Platform::Nds),
             Outline::N3ds => Some(Platform::N3ds),
+            Outline::Psx => Some(Platform::Psx),
         }
     }
 }
