@@ -2843,9 +2843,21 @@ class MainActivity : Activity() {
                     // on the shelf before the emulator covers the screen.
                     val seatLeft = EXTERNAL_INSERT_MS - (SystemClock.elapsedRealtime() - queuedAt)
                     if (seatLeft > 0) try { Thread.sleep(seatLeft) } catch (_: InterruptedException) { }
+                    // The Guide page up on a dual-screen handheld: the game's
+                    // guide opens on the second screen beside it, BEFORE the
+                    // emulator, so the emulator's screen is the one Android
+                    // gives the controller (the last one started). A guide
+                    // already up for this game stays, at its place.
+                    val game = SecondScreenArt.gameName(rawUri)
+                    val guideBeside = SecondScreen.guideWanted(this@MainActivity) &&
+                        SecondScreen.available(this@MainActivity) &&
+                        !RetroArchLaunch.drawsBothScreens(this@MainActivity, platform!!) &&
+                        !GuideActivity.isOpenFor(game)
+                    val system = RetroArchLaunch.SYSTEM_NAMES.firstOrNull { it.first == platform }?.second.orEmpty()
                     val sent = java.util.concurrent.CountDownLatch(1)
                     var problem: String? = null
                     runOnUiThread {
+                        if (guideBeside) GuideActivity.open(this@MainActivity, game, system, besideGame = true)
                         problem = RetroArchLaunch.launch(this@MainActivity, source, name, platform!!, core)
                         // The cart stays in while the game plays elsewhere,
                         // and ejects on the shelf when D-Slot comes back.
@@ -2858,21 +2870,7 @@ class MainActivity : Activity() {
                     }
                     sent.await(10L, TimeUnit.SECONDS)
                     val why = problem
-                    if (why == null) {
-                        // The Guide page up on a dual-screen handheld: the
-                        // game's guide opens on the second screen beside it.
-                        // A guide already up for this game stays, at its place.
-                        val game = SecondScreenArt.gameName(rawUri)
-                        if (SecondScreen.guideWanted(this@MainActivity) && SecondScreen.available(this@MainActivity) &&
-                            !RetroArchLaunch.drawsBothScreens(this@MainActivity, platform!!) &&
-                            !GuideActivity.isOpenFor(game)) {
-                            val system = RetroArchLaunch.SYSTEM_NAMES.firstOrNull { it.first == platform }?.second.orEmpty()
-                            runOnUiThread {
-                                GuideActivity.open(this@MainActivity, game, system, besideGame = true)
-                            }
-                        }
-                    }
-                    else nativeGameError(rawUri, "say:$why")
+                    if (why != null) nativeGameError(rawUri, "say:$why")
                     return@execute
                 }
                 // Saves, states and the cache by the game's portable name

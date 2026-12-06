@@ -61,6 +61,8 @@ class GuideActivity : Activity() {
     private var restoreScroll = -1
     /** On another display than the main one: touch only. */
     private var onSecondScreen = false
+    /** Opened with a game sent to an emulator (closed when D-Slot is back). */
+    private var besideGame = false
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -70,6 +72,7 @@ class GuideActivity : Activity() {
         system = intent.getStringExtra(EXTRA_SYSTEM).orEmpty()
         key = intent.getStringExtra(EXTRA_KEY).orEmpty().ifBlank { keyOf(game) }
         onSecondScreen = (display?.displayId ?: Display.DEFAULT_DISPLAY) != Display.DEFAULT_DISPLAY
+        besideGame = intent.getBooleanExtra(EXTRA_BESIDE_GAME, false)
         if (onSecondScreen) takeKeys(false)
         val font = SlotUi.font(this)
         val pad = SlotUi.dp(this, 6)
@@ -181,6 +184,9 @@ class GuideActivity : Activity() {
         }
         setContentView(root)
         showKept()
+        // Opened over the shelf: the shelf's screen gets the controller back
+        // (see giveBackFocus). Beside a game, the emulator started after us.
+        if (onSecondScreen && !besideGame) root.postDelayed({ giveBackFocus() }, 300L)
         open()
     }
 
@@ -212,6 +218,25 @@ class GuideActivity : Activity() {
     private fun takeKeys(take: Boolean) {
         if (take) window.clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
         else window.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+    }
+
+    /**
+     * Starting here made the second screen Android's focused display, and
+     * this window takes no keys there, so the controller's keys waited for
+     * a window that never came: after 5 s Android said D-Slot isn't
+     * responding. D-Slot's own task is brought back to the front on the main
+     * screen, which makes that screen the focused one again; the guide stays
+     * up on the second.
+     */
+    private fun giveBackFocus() {
+        if (isFinishing || isDestroyed) return
+        try {
+            val tasks = getSystemService(android.app.ActivityManager::class.java)?.appTasks.orEmpty()
+            tasks.firstOrNull { it.taskInfo?.baseActivity?.className == MainActivity::class.java.name }
+                ?.moveToFront()
+        } catch (error: Exception) {
+            SlotLog.w("GuideActivity", "Cannot give the controller back to the shelf", error)
+        }
     }
 
     /** The kept guide, else the offline copy, else the game's GameFAQs page. */
@@ -274,8 +299,14 @@ class GuideActivity : Activity() {
     private fun toggleFind() {
         val show = findRow.visibility != View.VISIBLE
         findRow.visibility = if (show) View.VISIBLE else View.GONE
-        // Typing needs the window's focus, given back when Find closes.
-        if (onSecondScreen) takeKeys(show)
+        // Typing needs the window's focus. Over the shelf it is given back
+        // when Find closes; beside a game the window keeps it (the player
+        // taps the game's screen to play), never a focused screen without
+        // a window taking keys.
+        if (onSecondScreen && (show || !besideGame)) {
+            takeKeys(show)
+            if (!show) giveBackFocus()
+        }
         val ime = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
         if (show) {
             find.requestFocus()
