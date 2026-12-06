@@ -310,7 +310,7 @@ enum ShelfOverlay {
     Romm,
 }
 
-const MENU_TEXT: [&str; 194] = [
+const MENU_TEXT: [&str; 195] = [
     "MENU",                             // 0
     "Library",                          // 1
     "Cart Studio",                      // 2
@@ -510,6 +510,7 @@ const MENU_TEXT: [&str; 194] = [
     "Artwork",                            // 191, Settings: ES-DE media, ScreenScraper, second screen
     "Search",                             // 192, the main menu's first row (D-Slot)
     "Setup Wizard",                       // 193, Settings: the first-run setup again (D-Slot)
+    "Shelf View",                         // 194, Interface: Carousel or Grid (D-Slot)
 ];
 
 /// The main menu, top to bottom: Search (D-Slot), Library, Cart Studio,
@@ -543,7 +544,7 @@ fn test_carts() -> Vec<dslot_store::Cart> {
 /// SETTING_VALUE_NAMES' "OFF".
 const OFF_VALUE: usize = 5;
 /// Every Settings value face, by index: setting_face gives these indices.
-const SETTING_VALUE_NAMES: [&str; 238] = ["2×", "3×", "4×", "6×", "ON", "OFF",
+const SETTING_VALUE_NAMES: [&str; 239] = ["2×", "3×", "4×", "6×", "ON", "OFF",
                               "LCD3x", "Grid", "Dot", "Simpletex",
                               "STANDARD", "RESPONSIVE", "1 FRAME", "2 FRAMES",
                               "DISPLAY SYNC", "TURBO A/B", "A/B",
@@ -630,6 +631,9 @@ const SETTING_VALUE_NAMES: [&str; 238] = ["2×", "3×", "4×", "6×", "ON", "OFF
                                // PICO8_BEZEL_VALUES: PICO-8's Palette overlay
                                // (Pocket and Color are the Game Boy's names).
                                "PALETTE",
+                               // SHELF_VIEW_VALUE: Interface > Shelf View's
+                               // Carousel (its Grid is Shelves' GRID).
+                               "CAROUSEL",
                                // RG Rotate (ROTATE_VALUES on): keep these 21 last.
                                "INSERTED CART", "FULL CART", "LAST FRAME",
                                "DRIFTING SHELF", "LAST PLAYED", "RANDOM CART", "BLACK",
@@ -646,6 +650,9 @@ const SHELVES_LAYOUT_VALUES: usize = AUDIO_OPTION_VALUES + 5;
 
 /// The first RG Rotate value in SETTING_VALUE_NAMES.
 const ROTATE_VALUES: usize = SETTING_VALUE_NAMES.len() - 21;
+/// Interface > Shelf View's Carousel in SETTING_VALUE_NAMES, just before
+/// the RG Rotate's values.
+const SHELF_VIEW_VALUE: usize = ROTATE_VALUES - 1;
 /// Library's values (2.5): where the slot. folder is, and RomM's sync
 /// before RomM is connected.
 const LIBRARY_VALUE_NAMES: [&str; 3] = ["INTERNAL STORAGE", "SD CARD", "NEEDS ROMM"];
@@ -838,6 +845,10 @@ fn setting_face(key: usize, settings: &Settings) -> Option<usize> {
         20 => if settings.show_titles {4}else{5},
         SHELVES_LAYOUT_KEY if settings.shelves_off => OFF_VALUE,
         SHELVES_LAYOUT_KEY => SHELVES_LAYOUT_VALUES + usize::from(settings.shelves_grid),
+        SHELF_VIEW_KEY => match settings.shelf_view {
+            crate::settings::ShelfView::Carousel => SHELF_VIEW_VALUE,
+            crate::settings::ShelfView::Grid => SHELVES_LAYOUT_VALUES + 1,
+        },
         28 => if settings.time_format==crate::settings::TimeFormat::TwelveHour
             {35}else{36},
         80 => ROTATE_VALUES + usize::from(settings.rotate_game_cover.min(2)),
@@ -949,16 +960,20 @@ fn settings_row(label: usize) -> usize {
     settings_rows().iter().position(|&r| r == label).unwrap_or(0)
 }
 
-/// Settings > Interface: Theme, Wallpaper (its page), Recents, Game Titles,
-/// Shelves (Scroll, Grid or Off), Status Bar (its page).
+/// Settings > Interface: Theme, Wallpaper (its page), Shelf View (Carousel
+/// or Grid), Recents, Game Titles, Shelves (Scroll, Grid or Off), Status
+/// Bar (its page).
 /// 3.0 Test Shelf (156) left it in 3.0.0-lynxmini1: no test cart is left.
-const INTERFACE_PAGE_ROWS: [usize; 6] = [85, 83, 86, 87, 177, 58];
-const INTERFACE_PAGE_KEYS: [usize; 6] = [18, usize::MAX, 19, 20, SHELVES_LAYOUT_KEY, usize::MAX];
+const INTERFACE_PAGE_ROWS: [usize; 7] = [85, 83, SHELF_VIEW_ROW, 86, 87, 177, 58];
+const INTERFACE_PAGE_KEYS: [usize; 7] = [18, usize::MAX, SHELF_VIEW_KEY, 19, 20, SHELVES_LAYOUT_KEY, usize::MAX];
+/// Interface > Shelf View: its row's label and its value's key.
+const SHELF_VIEW_ROW: usize = 194;
+const SHELF_VIEW_KEY: usize = 190;
 /// Interface > Shelves' value.
 /// (161 is PokeDaisy's Intro, 162 the Neo Geo BIOS, settings::NEOGEO_BIOS_KEY.)
 const SHELVES_LAYOUT_KEY: usize = 160;
 const INTERFACE_WALLPAPER_ROW: usize = 1;
-const INTERFACE_STATUS_ROW: usize = 5;
+const INTERFACE_STATUS_ROW: usize = 6;
 /// Settings > Interface > Wallpaper (Engine::wallpaper_rows): Shelf
 /// (General or a shelf), its Wallpaper, Blur, then Halo with Default or
 /// Tint (idle but for an image), Import, Delete.
@@ -1091,6 +1106,8 @@ struct Engine {
     triggers: carousel_delete::Triggers,
     touch: Option<touch::Touch>,
     shelves_grid: shelves_grid::GridState,
+    /// The shelf drawn as a grid (Interface > Shelf View).
+    shelf_grid: shelf_grid::ShelfGrid,
     /// The cart flying between the shelf and Cart Studio (cart_studio.rs).
     studio_flight: Option<cart_studio::StudioFlight>,
     /// A long press on a side cart: Cart Studio once it reaches the middle.
@@ -1678,6 +1695,7 @@ impl Engine {
             triggers: Default::default(),
             touch: None,
             shelves_grid: Default::default(),
+            shelf_grid: Default::default(),
             menu_origin: None,
             studio_flight: None,
             studio_when_settled: false,
@@ -2680,6 +2698,21 @@ impl Engine {
                     }
                     return;
                 }
+                // R3 on the shelf: Shelf View, Carousel or Grid (D-Slot).
+                if code == 107 {
+                    if pressed && !self.inserted && self.progress <= 0.0 && !self.lid_covered
+                        && self.triggers.hold.is_none() && self.triggers.ejecting.is_none() {
+                        self.cycle_shelf_view();
+                        set_message(match self.settings.shelf_view {
+                            crate::settings::ShelfView::Grid => "Shelf View: Grid",
+                            crate::settings::ShelfView::Carousel => "Shelf View: Carousel",
+                        }.into());
+                    }
+                    return;
+                }
+                // The grid's own keys: the D-pad in two dimensions, L2 / R2
+                // a letter (runtime/shelf_grid.rs).
+                if self.shelf_grid_on() && self.shelf_grid_key(code, pressed) { return; }
                 // L2 / R2 on the carousel: a tap shows the GBA Video shelf,
                 // both held delete the game (Siham 2026-11-10).
                 if matches!(code, 104 | 105) {
@@ -2857,6 +2890,32 @@ impl Engine {
         self.menu_origin = None;
     }
 
+    /// What the second screen shows (SELECTED_CART): the chosen cart on
+    /// the shelf, as a carousel or a grid; the highlighted shelf on the
+    /// shelves page; nothing elsewhere.
+    pub(super) fn selected_export(&self) -> Option<String> {
+        let on_shelf = !self.inserted && !self.awaiting_game
+            && matches!(self.overlay, ShelfOverlay::None);
+        if on_shelf {
+            self.shelves[self.active].carts
+                .get(self.shelves[self.active].index)
+                .map(|cart| selected_cart_line(cart.platform.name(), cart.navigation_title(),
+                    &cart.rom.to_string_lossy(), cart.platform.dir_name()))
+        } else if let (ShelfOverlay::Shelves { rack }, false, false) = (self.overlay, self.inserted, self.awaiting_game) {
+            // The shelves page: the highlighted shelf, for the second
+            // screen's system page.
+            let games = self.shelves.get(rack).map_or(0, |shelf| shelf.carts.len());
+            Some(match rack {
+                RECENTS_RACK => selected_system_line("Recents", "", games, "recents"),
+                FAVORITES_RACK => selected_system_line("Favorites", "", games, "favorites"),
+                _ => match Platform::ALL.get(rack) {
+                    Some(p) => selected_system_line(p.name(), p.dir_name(), games, "system"),
+                    None => selected_system_line("", "", games, "system"),
+                },
+            })
+        } else { None }
+    }
+
     pub(super) fn open_launch_with(&mut self) {
         let Some(selected) = self.shelves[self.active].carts.get(self.shelves[self.active].index) else { return };
         if !self.external_pending && !dslot_ui::is_test_cart(selected) {
@@ -2926,6 +2985,8 @@ impl Engine {
         let limit=if cart_transition { 1 } else { 2 };
         let upload_started=Instant::now();
         let mut uploads=0u32;
+        // Shelf View's Grid: the carts it shows and the rows next to them.
+        let grid_window = self.shelf_grid_window();
         for _ in 0..limit {
             if upload_started.elapsed()>=CART_GPU_UPLOAD_BUDGET {break}
             let Some(((shelf_id,index),face,layers))=self.cart_render.ready() else {break};
@@ -2957,11 +3018,12 @@ impl Engine {
                 // Nothing on screen on the active shelf is ever taken.
                 let active = self.active;
                 let on_screen = self.shelves[active].on_screen();
+                let in_grid = |index: &usize| grid_window.as_ref().is_some_and(|w| w.contains(index));
                 let victim = self.texture_cache.iter().position(|(sid, index, _)| {
                     self.shelves.get(*sid).is_none_or(|shelf|
                         shelf.carts.is_empty()
                             || (cyclic_distance(shelf.index, *index, shelf.carts.len()) > 1
-                                && !(*sid == active && on_screen.contains(index))))
+                                && !(*sid == active && (on_screen.contains(index) || in_grid(index)))))
                 }).unwrap_or(0);
                 let (old_shelf, old_index, tex) = self.texture_cache
                     .remove(victim).expect("nonempty texture pool");
@@ -2978,7 +3040,9 @@ impl Engine {
         }
         let shelf_id = self.active;
         let selected = self.shelves[shelf_id].index;
-        let blank = if matches!(self.overlay, ShelfOverlay::None) && !self.inserted {
+        let blank = if let Some(window) = grid_window.clone() {
+            window.filter(|index| self.shelves[shelf_id].face(*index).is_none()).count() as u32
+        } else if matches!(self.overlay, ShelfOverlay::None) && !self.inserted {
             self.shelves[shelf_id].on_screen().into_iter()
                 .filter(|index| self.shelves[shelf_id].face(*index).is_none()).count() as u32
         } else { 0 };
@@ -2991,6 +3055,13 @@ impl Engine {
         // Order: selected, active +/-1, next/previous system, the rest.
         let mut priority: Vec<(usize,usize)> = selected_prefetch_entry(&self.shelves,shelf_id)
             .into_iter().collect();
+        // The grid's carts, the rows shown first, before anything else.
+        if let Some(window) = grid_window {
+            let shown = self.shelf_grid_shown_rows();
+            for index in shown.clone().chain(window.filter(|i| !shown.contains(i))) {
+                if !priority.contains(&(shelf_id,index)) { priority.push((shelf_id,index)); }
+            }
+        }
         for delta in [-1isize,1] {
             let pos=(selected as isize+delta).rem_euclid(
                 self.shelves[shelf_id].carts.len().max(1) as isize) as usize;
@@ -3644,6 +3715,7 @@ impl Engine {
                 self.settings.shelves_off = off;
                 self.persist_settings();
             }
+            SHELF_VIEW_ROW => self.cycle_shelf_view(),
             87 => {
                 self.settings.show_titles=!self.settings.show_titles;
                 self.selected_title_name.clear();
@@ -3946,7 +4018,7 @@ impl Engine {
     }
 
     fn refresh_selected_title(&mut self) {
-        if !self.settings.show_titles {return;}
+        if !self.titles_shown() {return;}
         // Original v1.7 shelf Game Titles use label_text() (cleaned
         // filename), NOT the GBA internal ROM header. Reuse the same value
         // and Slot's native fit/ellipsis, without arbitrary 39-char clipping.
@@ -3973,6 +4045,11 @@ impl Engine {
             tex
         };
         self.selected_title_face=Printed::new(tex,image.w);
+    }
+
+    /// Game Titles on, or the grid, which always names its chosen cart.
+    fn titles_shown(&self) -> bool {
+        self.settings.show_titles || self.settings.shelf_view == crate::settings::ShelfView::Grid
     }
 
     fn cycle_appearance(&mut self, right: bool) {
@@ -4194,7 +4271,7 @@ impl Engine {
     /// the settled shelf still dozes. With whether it is moving.
     fn title_scroll(&self) -> (f32, bool) {
         let travel = dslot_ui::slot_title_travel(self.selected_title_face);
-        if !self.settings.show_titles || travel <= 0.5 { return (0.0, false); }
+        if !self.titles_shown() || travel <= 0.5 { return (0.0, false); }
         let now = Instant::now();
         let key = (self.active, self.shelves[self.active].index, travel.to_bits());
         let since = match self.title_marquee.get() {
@@ -4724,6 +4801,7 @@ impl Engine {
         self.settle_studio_flight();
         self.touch_tick();
         self.shelves_glide();
+        self.tick_shelf_grid(dt);
         let menus_at = Instant::now();
         {
             use crate::frame_watch::{span, SPAN_MENU_CONTROLS, SPAN_MENU_LIBRARY, SPAN_MENU_LOOK, SPAN_MENU_ROMM, SPAN_MENU_STUDIO};
@@ -4808,26 +4886,7 @@ impl Engine {
         self.prepare_visible();
         self.prepare_shelves_grid();
         crate::frame_watch::part(crate::frame_watch::PART_UPLOAD, upload_at.elapsed());
-        let on_shelf = !self.inserted && !self.awaiting_game
-            && matches!(self.overlay, ShelfOverlay::None);
-        let selected = if on_shelf {
-            self.shelves[self.active].carts
-                .get(self.shelves[self.active].index)
-                .map(|cart| selected_cart_line(cart.platform.name(), cart.navigation_title(),
-                    &cart.rom.to_string_lossy(), cart.platform.dir_name()))
-        } else if let (ShelfOverlay::Shelves { rack }, false, false) = (self.overlay, self.inserted, self.awaiting_game) {
-            // The shelves page: the highlighted shelf, for the second
-            // screen's system page.
-            let games = self.shelves.get(rack).map_or(0, |shelf| shelf.carts.len());
-            Some(match rack {
-                RECENTS_RACK => selected_system_line("Recents", "", games, "recents"),
-                FAVORITES_RACK => selected_system_line("Favorites", "", games, "favorites"),
-                _ => match Platform::ALL.get(rack) {
-                    Some(p) => selected_system_line(p.name(), p.dir_name(), games, "system"),
-                    None => selected_system_line("", "", games, "system"),
-                },
-            })
-        } else { None };
+        let selected = self.selected_export();
         let mut shown = SELECTED_CART.lock().unwrap_or_else(|e|e.into_inner());
         if *shown != selected { *shown = selected; }
         drop(shown);
@@ -4853,6 +4912,9 @@ impl Engine {
         // from Cart Studio (Siham 2026-11-17). Read before the shelf's borrow.
         let press_lift = self.press_lift();
         let flight_hides = self.studio_flight_hides_cart();
+        // Shelf View's Grid, when it shows: read before the shelf's borrow.
+        let grid_look = self.shelf_grid_on().then(|| self.shelf_grid_look(press_lift > 0.0 || flight_hides,
+            self.refusal.map_or(0.0, |r| r.offset(ms))));
         // A title too long for a narrow screen scrolls (#119).
         let (title_shift, _) = self.title_scroll();
         let lifted = self.shelves[self.active].selected_rect().map(|(x, y, w, h)| self.lifted([x, y, w, h]));
@@ -4918,13 +4980,22 @@ impl Engine {
             // In colour, then grey over it as the card goes (a crossfade
             // while it changes; one row only otherwise).
             let grey = missing_mix;
-            if grey < 1.0 {
+            if let Some(look) = grid_look.as_ref() {
+                // Shelf View's Grid, in colour, then grey over it as the
+                // card goes, as the carousel.
+                if grey < 1.0 { shelf_grid::draw_shelf_grid(shelf, look, 1.0, &mut commands); }
+                if grey > 0.0 {
+                    commands.push(Draw::Ink(Some(missing_ink)));
+                    shelf_grid::draw_shelf_grid(shelf, look, grey, &mut commands);
+                    commands.push(Draw::Ink(None));
+                }
+            } else if grey < 1.0 {
                 shelf.draw_row(hidden, shake, 0.0, 1.0, &mut commands);
                 if let Some([x, y, w, h]) = lifted.filter(|_| press_lift > 0.0 && !flight_hides) {
                     shelf.draw_selected_at(x, y, w, h, 1.0, &mut commands);
                 }
             }
-            if grey > 0.0 {
+            if grey > 0.0 && grid_look.is_none() {
                 commands.push(Draw::Ink(Some(missing_ink)));
                 shelf.draw_row(hidden, shake, 0.0, grey, &mut commands);
                 if let Some([x, y, w, h]) = lifted.filter(|_| press_lift > 0.0 && !flight_hides) {
@@ -4978,7 +5049,9 @@ impl Engine {
                 }
             }
             // HOLD TO DELETE takes the title's place while L2 + R2 are held.
-            if self.settings.show_titles && self.triggers.hold.is_none() && self.triggers.ejecting.is_none() {
+            // The grid always names its chosen cart.
+            if (self.settings.show_titles || grid_look.is_some())
+                && self.triggers.hold.is_none() && self.triggers.ejecting.is_none() {
                 let alpha=name.map_or(1.0,|(_,elapsed,_)|slot_title_alpha(elapsed));
                 dslot_ui::draw_slot_title_scrolled(self.selected_title_face,alpha,title_shift,&mut commands);
             }
@@ -5510,6 +5583,8 @@ mod ui_feedback_tests;
 mod settings_pages_tests;
 #[cfg(all(test, target_os = "linux"))]
 mod select_menu_tests;
+#[cfg(all(test, target_os = "linux"))]
+mod shelf_grid_tests;
 
 mod jni_exports;
 mod controls_ui;
@@ -5520,6 +5595,7 @@ mod romm;
 mod carousel_delete;
 mod touch;
 mod shelves_grid;
+mod shelf_grid;
 use carousel_delete::VIDEO_RACK;
 #[cfg(all(test, target_os = "linux"))]
 

@@ -137,6 +137,13 @@ const THEME_WALLPAPER_KEY: &str = "wallpaper_theme";
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Appearance { #[default] Dark, Light, Original, Oled }
+
+/// Settings > Interface > Shelf View: the shelf as slot.'s carousel (the
+/// default) or as a grid of carts (runtime/shelf_grid.rs). A value this
+/// version doesn't know reads as Carousel (Settings::lenient).
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ShelfView { #[default] Carousel, Grid }
 impl Appearance {
     /// Dark, OLED, Light, then Original: the dark interface with every console
     /// bar in its console's own colours (Siham 2026-11-03).
@@ -828,6 +835,9 @@ pub struct Settings {
     /// longer opens the shelves page.
     #[serde(default)]
     pub shelves_off: bool,
+    /// Interface > Shelf View: Carousel or Grid.
+    #[serde(default)]
+    pub shelf_view: ShelfView,
     /// Interface > 3.0 Test Shelf (3.0.0-cartes1): the 3.0 systems' carts
     /// on a shelf of their own, to put in and take out without a game.
     #[serde(default)]
@@ -1055,7 +1065,7 @@ impl Default for Settings {
             wallpaper_look: WallpaperLook::default(),
             wallpaper_shelf_looks: Default::default(),
             wallpaper_tint: WallpaperTint::Off, appearance: Appearance::Dark,
-            show_recents: false, show_titles: false, shelves_grid: false, shelves_off: false, test_shelf: false, touchscreen: true, home_bezel_three_two: false,
+            show_recents: false, show_titles: false, shelves_grid: false, shelves_off: false, shelf_view: ShelfView::Carousel, test_shelf: false, touchscreen: true, home_bezel_three_two: false,
             pokemini_lcd_filter: 0,
             no_sprite_limit_sms: false, no_sprite_limit_gg: false, ngp_language: 0,
             ws_palette: 0, pokemini_palette: 0, pokemini_lcd_mode: 0,
@@ -3084,6 +3094,33 @@ mod tests {
         let old: Settings = serde_json::from_str(r#"{"shader_md":"zfastcrt"}"#).unwrap();
         assert_eq!((old.lcd_effect_gbc, old.dither_blend_md), (LcdEffect::Off, false));
         assert_eq!(Settings::look_key(dslot_store::Platform::Nes), None);
+    }
+    #[test]
+    fn shelf_view_is_kept_in_the_settings_file_and_carousel_otherwise() {
+        let dir = tempfile::tempdir().unwrap();
+        // A file from before Shelf View: the carousel, every other value kept.
+        let old: Settings = serde_json::from_str(r#"{"show_titles":true}"#).unwrap();
+        assert_eq!(old.shelf_view, ShelfView::Carousel);
+        assert_eq!(Settings::default().shelf_view, ShelfView::Carousel);
+        // Grid, written and read back.
+        let mut s = Settings::load(dir.path());
+        assert_eq!(s.shelf_view, ShelfView::Carousel);
+        s.shelf_view = ShelfView::Grid;
+        s.show_titles = true;
+        s.save(dir.path()).unwrap();
+        let json = std::fs::read_to_string(dir.path().join(NAME)).unwrap();
+        assert!(json.contains(r#""shelf_view": "grid""#), "{json}");
+        let back = Settings::load(dir.path());
+        assert_eq!((back.shelf_view, back.show_titles), (ShelfView::Grid, true));
+        // A view this version doesn't know (a newer one's, or a typo): the
+        // carousel, the rest of the file as it was.
+        for unknown in [r#""list""#, "3", "null"] {
+            let edited = json.replace(r#""shelf_view": "grid""#, &format!(r#""shelf_view": {unknown}"#));
+            assert_ne!(edited, json);
+            std::fs::write(dir.path().join(NAME), &edited).unwrap();
+            let read = Settings::load(dir.path());
+            assert_eq!((read.shelf_view, read.show_titles), (ShelfView::Carousel, true), "{unknown}");
+        }
     }
     #[test]
     fn handheld_lcd_effects_are_independent_and_off_for_old_settings() {

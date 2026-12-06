@@ -765,6 +765,51 @@ impl Shelf {
         });
     }
 
+    /// Where cart `i` stands in the box (x, y, w, h): whole, centred across,
+    /// on the box's bottom edge, `k` of the size that fills the box (the
+    /// shelf's grid view). None past the last cart.
+    pub fn cart_in_box(&self, i: usize, x: f32, y: f32, w: f32, h: f32, k: f32)
+        -> Option<(f32, f32, f32, f32)> {
+        let cart = self.carts.get(i)?;
+        let (cw, ch) = shelf_box_for(cart);
+        let fit = (w / cw.max(1.0)).min(h / ch.max(1.0)) * k;
+        let (dw, dh) = (cw * fit, ch * fit);
+        Some((x + (w - dw) / 2.0, y + h - dh, dw, dh))
+    }
+
+    /// Cart `i` drawn as cart_in_box places it, with its face (its
+    /// silhouette while the face is drawn) and its favourite star.
+    pub fn draw_cart_in_box(&self, i: usize, (x, y, w, h): (f32, f32, f32, f32), k: f32,
+                            alpha: f32, out: &mut Vec<Draw>) {
+        let Some((x, y, w, h)) = self.cart_in_box(i, x, y, w, h, k) else { return };
+        let cart = &self.carts[i];
+        let body = self.shells.get(i).copied().unwrap_or_else(|| body_of(cart));
+        let backing = match body {
+            Body::Gba => self.shadow,
+            Body::Gb(GbShell::Notched) => self.gb_shadow,
+            Body::Gb(GbShell::Rounded) => self.gbc_shadow,
+            Body::Home(m) => self.home_shadows[m.index()],
+        };
+        out.push(match self.face(i).or(backing) {
+            Some(tex) => Draw::Tex { x, y, w, h, tex, alpha },
+            None => Draw::Rect { x, y, w, h, colour: [0.14, 0.14, 0.16, alpha] },
+        });
+        if let (Some(true), Some((tex, sw, sh))) = (self.starred.get(i), self.star) {
+            let scale = w / shelf_box_for(cart).0.max(1.0);
+            // The star keeps to the cart's size, never under half its own.
+            let s = (scale / fit()).clamp(0.5, 1.0);
+            let (sw, sh, inset) = (sw * s, sh * s, STAR_INSET * s);
+            let (lx, ly, lw, _) = label_rect(cart);
+            let g = shelf_grow(body);
+            let (lx, ly, lw) = (lx as f32 * g, ly as f32 * g, lw as f32 * g);
+            out.push(Draw::Tex {
+                x: (x + (lx + lw) * scale - sw - inset).round(),
+                y: (y + ly * scale + inset).round(),
+                w: sw, h: sh, tex, alpha,
+            });
+        }
+    }
+
     pub fn draw_row(
         &self,
         hidden: Option<&str>,

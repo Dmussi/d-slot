@@ -544,7 +544,7 @@ impl Engine {
 }
 
 /// A rounded panel: three bands and four quarter discs, none overlapping.
-fn panel(out: &mut Vec<Draw>, corners: [dslot_gfx::TexId; 4], [x, y, w, h]: [f32; 4], r: f32, c: [f32; 4],
+pub(super) fn panel(out: &mut Vec<Draw>, corners: [dslot_gfx::TexId; 4], [x, y, w, h]: [f32; 4], r: f32, c: [f32; 4],
          ink: Option<dslot_gfx::InkMap>) {
     let r = r.min(w / 2.0).min(h / 2.0);
     rect(out, [x + r, y, w - 2.0 * r, h], c);
@@ -742,6 +742,15 @@ impl Engine {
             let (w, h) = dslot_ui::shelf_box_for(&shelf.carts[i]);
             Some((tex, w / h))
         }).collect()
+    }
+
+    /// The page's quarter discs, made the first time any page asks
+    /// (Shelf View's Grid rounds its chosen cell with them too).
+    pub(super) fn round_corners(&mut self) -> [dslot_gfx::TexId; 4] {
+        if let Some(corners) = self.shelves_grid.corners { return corners; }
+        let corners = quarter_discs(&mut self.gpu);
+        self.shelves_grid.corners = Some(corners);
+        corners
     }
 
     pub(super) fn prepare_showcase(&mut self) {

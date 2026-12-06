@@ -773,7 +773,7 @@ impl Engine {
         // The cart leaves the shelf from where it is drawn (lifted by a long
         // press) for its place on the page.
         let pressed = self.press_lift() > 0.0;
-        let flight = shelf.selected_rect().zip(shelf.face(shelf.index)).map(|((x, y, w, h), tex)| {
+        let flight = self.selected_cart_rect().zip(shelf.face(shelf.index)).map(|((x, y, w, h), tex)| {
             // The size the page's preview will have: the cart lands where
             // it stays (Siham 2026-11-22).
             let size = dslot_ui::cart_box_for(&cart);
@@ -806,7 +806,7 @@ impl Engine {
         // Only to the cart it came from.
         let same = shelf.carts.get(shelf.index).zip(self.studio.as_ref())
             .is_some_and(|(cart, studio)| cart.rom.to_string_lossy() == studio.uri.as_str());
-        let to = shelf.selected_rect().filter(|_| same);
+        let to = self.selected_cart_rect().filter(|_| same);
         let shelf_face = shelf.face(shelf.index);
         let from = self.studio.as_ref().and_then(|studio| studio.preview)
             .map(|(tex, w, h)| (studio_cart_rect((w, h)), tex))
