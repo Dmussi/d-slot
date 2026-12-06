@@ -835,6 +835,10 @@ pub struct Settings {
     /// longer opens the shelves page.
     #[serde(default)]
     pub shelves_off: bool,
+    /// Interface > Shelves CAROUSEL (D-Slot): the shelves page is one row
+    /// of big tiles that scrolls sideways.
+    #[serde(default)]
+    pub shelves_row: bool,
     /// Interface > Shelf View: Carousel or Grid.
     #[serde(default)]
     pub shelf_view: ShelfView,
@@ -1065,7 +1069,7 @@ impl Default for Settings {
             wallpaper_look: WallpaperLook::default(),
             wallpaper_shelf_looks: Default::default(),
             wallpaper_tint: WallpaperTint::Off, appearance: Appearance::Dark,
-            show_recents: false, show_titles: false, shelves_grid: false, shelves_off: false, shelf_view: ShelfView::Carousel, test_shelf: false, touchscreen: true, home_bezel_three_two: false,
+            show_recents: false, show_titles: false, shelves_grid: false, shelves_off: false, shelves_row: false, shelf_view: ShelfView::Carousel, test_shelf: false, touchscreen: true, home_bezel_three_two: false,
             pokemini_lcd_filter: 0,
             no_sprite_limit_sms: false, no_sprite_limit_gg: false, ngp_language: 0,
             ws_palette: 0, pokemini_palette: 0, pokemini_lcd_mode: 0,

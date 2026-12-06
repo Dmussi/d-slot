@@ -844,6 +844,7 @@ fn setting_face(key: usize, settings: &Settings) -> Option<usize> {
         19 => if settings.show_recents {4}else{5},
         20 => if settings.show_titles {4}else{5},
         SHELVES_LAYOUT_KEY if settings.shelves_off => OFF_VALUE,
+        SHELVES_LAYOUT_KEY if settings.shelves_row => SHELF_VIEW_VALUE,
         SHELVES_LAYOUT_KEY => SHELVES_LAYOUT_VALUES + usize::from(settings.shelves_grid),
         SHELF_VIEW_KEY => match settings.shelf_view {
             crate::settings::ShelfView::Carousel => SHELF_VIEW_VALUE,
@@ -3705,14 +3706,18 @@ impl Engine {
                 self.persist_settings();
             }
             177 => {
-                // SCROLL -> GRID -> OFF -> SCROLL.
-                let (grid, off) = match (self.settings.shelves_off, self.settings.shelves_grid) {
-                    (true, _) => (false, false),
-                    (false, false) => (true, false),
-                    (false, true) => (true, true),
+                // SCROLL -> GRID -> CAROUSEL -> OFF -> SCROLL.
+                let s = &mut self.settings;
+                let (grid, row, off) = match (s.shelves_off, s.shelves_row, s.shelves_grid) {
+                    (true, ..) => (false, false, false),
+                    (false, true, _) => (false, false, true),
+                    (false, false, false) => (true, false, false),
+                    (false, false, true) => (false, true, false),
                 };
-                self.settings.shelves_grid = grid && !off;
-                self.settings.shelves_off = off;
+                s.shelves_grid = grid;
+                s.shelves_row = row;
+                s.shelves_off = off;
+                self.shelves_grid.reset();
                 self.persist_settings();
             }
             SHELF_VIEW_ROW => self.cycle_shelf_view(),
@@ -5647,6 +5652,9 @@ mod settings_value_tests {
         s.shelves_grid = true;
         assert_eq!(name(&s), "GRID");
         s.shelves_grid = false;
+        s.shelves_row = true;
+        assert_eq!(name(&s), "CAROUSEL");
+        s.shelves_row = false;
         s.shelves_off = true;
         assert_eq!(name(&s), "OFF");
         let old: Settings = serde_json::from_str(r#"{"shelves_grid":true}"#).unwrap();

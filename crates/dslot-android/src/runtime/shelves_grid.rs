@@ -164,7 +164,7 @@ impl Engine {
     /// The page's tiles for `order`, as Interface > Shelves lays them.
     fn shelves_layout(&self, order: &[usize]) -> Showcase {
         let lead = order.iter().take_while(|&&r| r == RECENTS_RACK || r == FAVORITES_RACK).count();
-        showcase(lead, order.len(), out_w() as f32, TILE_ASPECT, self.settings.shelves_grid)
+        showcase(lead, order.len(), out_w() as f32, TILE_ASPECT, self.settings.shelves_grid, self.settings.shelves_row)
     }
 
     /// How far the page has scrolled for tile `selected` now, gliding there.
@@ -629,7 +629,7 @@ fn lines(lead: usize, n: usize, len: usize) -> Vec<Vec<usize>> {
     out
 }
 
-pub(super) fn showcase(lead: usize, n: usize, width: f32, aspect: f32, down: bool) -> Showcase {
+pub(super) fn showcase(lead: usize, n: usize, width: f32, aspect: f32, down: bool, one_row: bool) -> Showcase {
     if n == 0 {
         return Showcase { w: 0.0, h: 0.0, scroll: Scroll::Still, cells: Vec::new(), line: Vec::new(),
             starts: Vec::new(), extent: 0.0 };
@@ -655,6 +655,24 @@ pub(super) fn showcase(lead: usize, n: usize, width: f32, aspect: f32, down: boo
         }
         sh
     };
+    // Carousel: one row of tiles nearly as tall as the page, each a
+    // column of its own, sideways; in the middle when they all fit.
+    if one_row {
+        let h = ah * 0.9;
+        let w = h * aspect;
+        let mut sh = Showcase { w, h, scroll: Scroll::Across, cells: vec![[0.0; 4]; n], line: vec![0; n],
+            starts: Vec::new(), extent: 0.0 };
+        let total = n as f32 * w + (n as f32 - 1.0) * GAP + split;
+        let mut x = margin + ((aw - total) / 2.0).max(0.0);
+        for i in 0..n {
+            if i > 0 { x += w + GAP + if i == lead.min(n) { split } else { 0.0 }; }
+            sh.starts.push(x);
+            sh.cells[i] = [x, top + (ah - h) / 2.0, w, h];
+            sh.line[i] = i;
+        }
+        sh.extent = (x + w - margin).max(aw);
+        return sh;
+    }
     let least = 150.0;
     let mut best: Option<Showcase> = None;
     // Fewest rows first: more rows only for clearly bigger tiles.
@@ -1096,20 +1114,20 @@ mod tests {
 
     #[test]
     fn showcase_tiles_grow_when_few_and_scroll_when_many() {
-        let few = showcase(0, 3, 720.0, 1.0, false);
+        let few = showcase(0, 3, 720.0, 1.0, false, false);
         assert_eq!(few.scroll, Scroll::Still);
         assert!(few.cells.iter().all(|c| c[1] == few.cells[0][1]), "three systems share one row");
-        let two = showcase(0, 2, 720.0, 1.0, false);
+        let two = showcase(0, 2, 720.0, 1.0, false, false);
         assert!(two.w > few.w);
         // Recents and Favorites keep their own row, a little apart.
-        let mixed = showcase(2, 5, 960.0, 1.0, false);
+        let mixed = showcase(2, 5, 960.0, 1.0, false, false);
         assert_eq!(mixed.line[..], [0, 0, 1, 1, 1]);
         assert!(mixed.cells[2][1] - mixed.cells[0][1] >= mixed.h + GAP + SPLIT - 0.01);
-        let across = showcase(2, 14, 720.0, 1.0, false);
+        let across = showcase(2, 14, 720.0, 1.0, false, false);
         assert_eq!(across.scroll, Scroll::Across);
         assert_eq!(across.line[..3], [0, 0, 1]);
         assert_eq!(across.scroll_for(0, 720.0), 0.0);
-        let down = showcase(2, 14, 720.0, 1.0, true);
+        let down = showcase(2, 14, 720.0, 1.0, true, false);
         assert_eq!(down.scroll, Scroll::Down);
         assert_eq!(down.scroll_for(0, 720.0), 0.0);
         assert!(down.scroll_for(13, 720.0) > 0.0);
@@ -1130,7 +1148,7 @@ mod tests {
     }
     #[test]
     fn the_page_under_the_finger_chooses_its_column() {
-        let across = showcase(2, 14, 720.0, 1.0, false);
+        let across = showcase(2, 14, 720.0, 1.0, false, false);
         assert_eq!(column_at(&across, 0.0, 720.0), 0);
         // Resting on a column chooses it; past the end, the last one.
         let tile = tile_in_column(&across, 0, 3).unwrap();
@@ -1142,9 +1160,28 @@ mod tests {
     }
 
     #[test]
+    fn the_carousel_is_one_row_of_big_tiles() {
+        let row = showcase(2, 14, 720.0, 1.0, false, true);
+        assert_eq!(row.scroll, Scroll::Across);
+        // Every tile on the same row, each further right, and big.
+        assert!(row.cells.windows(2).all(|c| c[0][1] == c[1][1] && c[1][0] > c[0][0] + c[0][2]));
+        assert!(row.h > 380.0 && (row.w - row.h).abs() < 0.01);
+        assert_eq!(row.line, (0..14).collect::<Vec<_>>());
+        // The chosen tile comes to the middle; the ends stop at the edges.
+        assert_eq!(row.scroll_for(0, 720.0), 0.0);
+        let middle = row.scroll_for(7, 720.0);
+        assert!((row.cells[7][0] - middle + row.w / 2.0 - 360.0).abs() < 1.0, "{middle}");
+        assert_eq!(row.scroll_for(13, 720.0), row.extent - (720.0 - 2.0 * MARGIN));
+        // A few tiles that all fit sit in the middle and don't scroll.
+        let few = showcase(0, 1, 960.0, 1.0, false, true);
+        assert_eq!(few.scroll_for(0, 960.0), 0.0);
+        assert!((few.cells[0][0] + few.w / 2.0 - 480.0).abs() < 1.0);
+    }
+
+    #[test]
     fn the_dpad_goes_to_the_nearest_tile_that_way() {
         // Recents and Favorites on a row of their own over three systems.
-        let still = showcase(2, 5, 960.0, 1.0, false).cells;
+        let still = showcase(2, 5, 960.0, 1.0, false, false).cells;
         assert_eq!(move_tile(&still, 0, 22), 1);
         assert_eq!(move_tile(&still, 1, 22), 1, "nothing further right");
         assert_eq!(move_tile(&still, 0, 20), 2);
@@ -1155,14 +1192,14 @@ mod tests {
         assert_eq!(move_tile(&still, 2, 102), 1);
         assert_eq!(move_tile(&still, 4, 103), 4);
         // Sideways: column by column, the specials' column first.
-        let across = showcase(2, 14, 720.0, 1.0, false);
+        let across = showcase(2, 14, 720.0, 1.0, false, false);
         assert_eq!(across.scroll, Scroll::Across);
         assert_eq!(move_tile(&across.cells, 0, 20), 1);
         assert_eq!(move_tile(&across.cells, 0, 22), 2);
         assert_eq!(move_tile(&across.cells, 2, 21), 0);
         assert_eq!(move_tile(&across.cells, 2, 20), 3);
         // Down: rows of three under the specials' row.
-        let down = showcase(2, 14, 720.0, 1.0, true);
+        let down = showcase(2, 14, 720.0, 1.0, true, false);
         assert_eq!(move_tile(&down.cells, 0, 20), 2);
         assert_eq!(move_tile(&down.cells, 2, 22), 3);
         assert_eq!(move_tile(&down.cells, 13, 20), 13);
