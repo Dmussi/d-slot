@@ -94,7 +94,6 @@ pub(super) fn speed_of(samples: &VecDeque<(i64, f32)>, now: i64) -> f32 {
     if dt <= 0.0 { 0.0 } else { (last_x - first.1) / dt }
 }
 
-
 /// A cart's (x, y, w, h) lifted by `lift` (0 to 1) of a long press.
 fn lifted_by([x, y, w, h]: [f32; 4], lift: f32) -> [f32; 4] {
     let grow = 1.0 + LIFT_GROW * lift;
@@ -248,7 +247,6 @@ impl Engine {
         }
     }
 
-
     /// Exactly A: pressed and let go at once (no fresh start).
     fn insert_by_touch(&mut self) {
         self.handle(Input::Key(96, true));
@@ -280,7 +278,6 @@ mod tests {
     fn samples(points: &[(i64, f32)]) -> VecDeque<(i64, f32)> {
         points.iter().copied().collect()
     }
-
 
     #[test]
     fn a_quick_flick_has_its_speed() {

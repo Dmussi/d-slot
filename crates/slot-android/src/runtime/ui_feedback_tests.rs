@@ -15,8 +15,6 @@ fn held_menu_navigation_stops_at_edges_until_a_new_press() {
     assert_eq!(move_menu_row(0, 20, 0, true), 0);
 }
 
-
-
 #[test]
 fn shoulder_buttons_page_through_menus_without_wrapping() {
     // R1 a screen down, L1 a screen up, stopping at the ends.
@@ -66,23 +64,6 @@ fn official_game_title_fades_after_name_and_then_remains_visible() {
     assert_eq!(slot_title_alpha(100_000), 1.0);
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 #[test]
 fn background_library_swap_waits_for_idle_carousel() {
     assert!(may_apply_library_update(false, false));
@@ -104,8 +85,6 @@ fn fresh_avd_without_roms_has_no_selected_artwork_to_prefetch() {
     assert_eq!(selected_prefetch_entry(&shelves, 2), None);
     assert_eq!(selected_prefetch_entry(&shelves, 3), None);
 }
-
-
 
 #[test]
 fn original_settings_menu_rows_are_on_screen_and_outside_footer() {
@@ -151,9 +130,6 @@ fn cartridge_sound_thresholds_follow_motion_without_starting_early() {
     eject = advance_cart(eject, false, 1.0 / 60.0);
     assert!(eject <= EJECT_SOUND_PROGRESS);
 }
-
-
-
 
 #[test]
 fn platform_name_timing_matches_upstream_slot() {
@@ -202,7 +178,6 @@ fn empty_shelves_are_skipped_in_both_directions() {
     assert_eq!(next_nonempty_shelf(&shelves, 0, -1), 2);
     assert_eq!(next_nonempty_shelf(&shelves, 2, 1), 0);
 }
-
 
 #[test]
 fn the_3_0_test_shelf_is_empty_once_every_system_has_real_carts() {

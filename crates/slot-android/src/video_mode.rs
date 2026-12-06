@@ -5,7 +5,6 @@ use slot_ui::watomsk::{self, Shape};
 
 use crate::settings::Bezel;
 
-
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum VideoMode {
     #[default]
@@ -14,7 +13,6 @@ pub enum VideoMode {
     Aspect,
     Stretch,
 }
-
 
 /// The official Slot bezel's window is cut for integer scale only, the
 /// Watomsk overlays' for the full-height picture (integer fits inside it);
@@ -26,12 +24,6 @@ pub fn bezel_fits(bezel: Bezel, mode: VideoMode) -> bool {
         _ => mode != VideoMode::Stretch,
     }
 }
-
-
-
-
-
-
 
 /// Whether the panel already has this system's shape (within 1%): the
 /// picture then fills it and neither Screen Size nor a bezel is offered,
@@ -49,24 +41,6 @@ pub fn screen_fits(platform: Platform, panel: (u32, u32)) -> bool {
     (panel / shape - 1.0).abs() < 0.01
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 /// Integer's cut, in the frame's own pixels per edge (Siham 2026-11-25):
 /// up to 8 on home consoles, the overscan a TV hid (the RG Rotate shows
 /// 240 of the SNES's 256 columns at 3x, as before 3.0.1); up to 4 on
@@ -79,11 +53,6 @@ pub fn crop_limit(platform: Platform) -> f32 {
         _ => 4.0,
     }
 }
-
-
-
-
-
 
 /// Where the picture lands on the real panel, in panel pixels: Integer is
 /// the largest whole multiple that fits, Original Ratio the largest size at
@@ -101,8 +70,6 @@ pub fn picture_rect(platform: Platform, mode: VideoMode, panel: (u32, u32)) -> [
     };
     [((pw - dw) / 2.0).floor(), ((ph - dh) / 2.0).floor(), dw, dh]
 }
-
-
 
 /// How a Watomsk overlay sits on this panel.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -304,10 +271,4 @@ pub fn home_room(bezel: Bezel, platform: Platform, panel: (u32, u32)) -> f32 {
         None => 0.0,
     }
 }
-
-
-
-
-
-
 

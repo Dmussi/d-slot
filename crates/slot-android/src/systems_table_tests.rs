@@ -129,8 +129,6 @@ fn every_system_has_a_complete_row() {
     }
 }
 
-
-
 #[test]
 fn the_six_systems_keep_what_they_had_before_the_table() {
     // 2.5.0's hand-written values, before slot_store::SYSTEMS.

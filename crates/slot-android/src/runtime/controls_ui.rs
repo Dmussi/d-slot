@@ -121,16 +121,6 @@ impl Engine {
         controls::Moment::default()
     }
 
-
-
-
-
-
-
-
-
-
-
     /// Whether the handheld has L3 and R3: Android says so (but the KONKR's
     /// Xbox-like pad claims them without sticks), or slot. saw one pressed.
     pub(super) fn refresh_sticks(&mut self) {
@@ -138,7 +128,6 @@ impl Engine {
             && self.pad_devices.iter().any(|d| d.fp == BUILTIN && d.sticks);
         self.controls.hotkeys.sticks = reported || self.controls.builtin_sticks;
     }
-
 
     /// A key from one of Android's input devices.
     pub(super) fn pad_key(&mut self, device: i32, code: i32, pressed: bool, stick: bool) {
@@ -265,9 +254,6 @@ impl Engine {
             }
         }
     }
-
-
-
 
     /// Android's controller list changed: a controller came or went.
     pub(super) fn controllers_changed(&mut self, devices: Vec<Device>) {
@@ -684,7 +670,6 @@ impl Engine {
         }
     }
 }
-
 
 /// Whether the handheld has a touchscreen (Android's input devices, read
 /// at start; true until known, so the option never hides by mistake).

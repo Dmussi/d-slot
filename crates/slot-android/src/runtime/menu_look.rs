@@ -698,7 +698,6 @@ mod render {
         assert_eq!(engine.settings.appearance, crate::settings::Appearance::Dark);
     }
 
-
     /// Search (D-Slot): the menu's first row lists the library for its
     /// window, and a game chosen there moves the shelf to it.
     #[test]
@@ -990,7 +989,6 @@ mod render {
         SYSTEM_STATUS_REV.fetch_add(1, Ordering::Release);
         shoot(&mut engine, &dir, "20_home_charging.png");
     }
-
 
     /// Times slot.'s own work without a handheld (beta41): the cold
     /// renderer's steps, then every frame of a shelf switch, a scroll and

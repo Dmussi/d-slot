@@ -3504,8 +3504,6 @@ mod tests {
     }
 }
 
-
-
 /// Audio preferences belong to the portable slot. folder, not the device.
 #[cfg(test)]
 mod audio_parity_tests {

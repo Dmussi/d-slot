@@ -55,7 +55,6 @@ internal object Systems {
         filename.substringBeforeLast('.').lowercase(Locale.ROOT) in NEOGEO_BIOS_SETS &&
             filename.substringAfterLast('.', "").lowercase(Locale.ROOT) == "zip"
 
-
     /** The systems whose Pokemon games PokeDaisy plays (Core::pokedaisy_system). */
     private val POKEDAISY_SYSTEMS = setOf(GB, GBC, GBA)
 

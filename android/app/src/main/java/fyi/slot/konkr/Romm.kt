@@ -769,8 +769,6 @@ internal object Romm {
         return serverAsset(reply.json() ?: throw IOException("RomM $what upload unreadable"))
     }
 
-
-
     /** As `authorized`, for a file rather than JSON. */
     private fun authorizedRaw(context: Context, path: String, limit: Int = MAX_SAVE): Reply {
         val account = account(context) ?: throw SignedOut()

@@ -201,7 +201,6 @@ pub(crate) fn insert_started() {
     *cart() = Some(new_cart(false, None));
 }
 
-
 /// The cart's click was handed to Android.
 pub(crate) fn sound() {
     if let Some(c) = cart().as_mut() { c.sound_ms.get_or_insert(c.started.elapsed().as_millis()); }
@@ -216,11 +215,6 @@ pub(crate) fn asked(ms: u128) {
 pub(crate) fn handed() {
     if let Some(c) = cart().as_mut() { if !c.eject { c.handed_ms.get_or_insert(c.started.elapsed().as_millis()); } }
 }
-
-
-
-
-
 
 /// The cart is all the way out: the ejection's line. An insertion cancelled
 /// with B has none.

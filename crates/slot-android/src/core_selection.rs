@@ -31,7 +31,6 @@ fn fnv(text: &str) -> String {
     format!("{h:016x}")
 }
 
-
 /// Copies `old` to `new` when only the old one exists. The old file is
 /// then kept as `<name>.carried`, so a later reset of the game's file is
 /// not undone by carrying it over again.
@@ -118,10 +117,6 @@ pub fn pokedaisy_plays(uri: &str, platform: Platform) -> bool {
         .and_then(|entries| entries.iter().find(|entry| entry.uri == uri))
         .is_some_and(|entry| slot_store::pokedaisy::plays(platform, &entry.code, &entry.gb_title))
 }
-
-
-
-
 
 #[cfg(test)]
 mod tests {

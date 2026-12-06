@@ -153,7 +153,6 @@ internal object RetroArchLaunch {
         return -1
     }
 
-
     /**
      * The emulator a system's carts open in. Before the picker a system was
      * RetroArch or not (a boolean); a system defaults to its first installed
@@ -218,7 +217,6 @@ internal object RetroArchLaunch {
      *  standalone app made for two), leaving none for a guide. */
     fun drawsBothScreens(context: Context, platform: String, key: String? = null): Boolean =
         platform in Systems.DUAL_SCREEN || Standalones.byId(choiceFor(context, platform, key))?.dualScreen == true
-
 
     /** RetroArch builds installed on this handheld, in [PACKAGES] order. */
     fun installed(context: Context): List<String> = PACKAGES.filter { name ->

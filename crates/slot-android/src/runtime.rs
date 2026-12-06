@@ -143,9 +143,6 @@ static UI_ACTION: Mutex<VecDeque<i32>> = Mutex::new(VecDeque::new());
 /// surface. 0 keeps the KONKR's 960x640.
 static PANEL_SIZE: AtomicU64 = AtomicU64::new(0);
 
-
-
-
 /// A KONKR Pocket Advance: its 960x640 panel, or its Android model GT78-VN
 /// (maker ARBOR; getprop on Siham's KPA, 2026-11-05).
 fn is_konkr() -> bool {
@@ -210,11 +207,7 @@ const DISK_FILL_CAP: usize = 2500;
 const CART_IDLE_GRACE: Duration = Duration::from_millis(400);
 const CART_GPU_UPLOAD_BUDGET: Duration = Duration::from_millis(2);
 
-
-
 static PATHS: Mutex<Option<(PathBuf, PathBuf)>> = Mutex::new(None);
-
-
 
 // Updated by the GL owner after an entirely settled, fully preloaded shelf frame.
 // Kotlin may switch the idle carousel to requestRender without affecting games.
@@ -252,8 +245,6 @@ static SYSTEM_STATUS: Mutex<SystemStatus> = Mutex::new(SystemStatus {
 // clone a String, acquire SYSTEM_STATUS, or reformat the clock every frame.
 static SYSTEM_STATUS_REV: AtomicU64 = AtomicU64::new(1);
 
-
-
 fn set_message(message: String) {
     *MESSAGE.lock().unwrap_or_else(|e| e.into_inner()) = Some(message);
 }
@@ -270,7 +261,6 @@ fn game_error_text(message: &str) -> &'static str {
     }
 }
 
-
 /// Android's SystemClock.uptimeMillis(), to set native moments against the
 /// Kotlin side's in the journal.
 pub(crate) fn uptime_ms() -> i64 {
@@ -285,13 +275,10 @@ fn set_error_message(message: &str, detail: &dyn std::fmt::Display) {
     set_message(message.into());
 }
 
-
 // All engine / OpenGL work occurs on GLSurfaceView's dedicated GL thread.
 thread_local! {
     static ENGINE: RefCell<Option<Engine>> = const { RefCell::new(None) };
 }
-
-
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 enum ShelfOverlay {
@@ -656,8 +643,6 @@ const AUDIO_OPTION_VALUES: usize = EXTRA_VALUES + 14;
 /// Interface > Shelves' Scroll and Grid in SETTING_VALUE_NAMES.
 const SHELVES_LAYOUT_VALUES: usize = AUDIO_OPTION_VALUES + 5;
 
-
-
 /// The first RG Rotate value in SETTING_VALUE_NAMES.
 const ROTATE_VALUES: usize = SETTING_VALUE_NAMES.len() - 21;
 /// Library's values (2.5): where the slot. folder is, and RomM's sync
@@ -798,8 +783,6 @@ fn interface_rows() -> (&'static [usize], &'static [usize]) {
     else { (&INTERFACE_ROWS, &INTERFACE_KEYS) }
 }
 
-
-
 /// The value face (an index in SETTING_VALUE_NAMES) a Settings key shows,
 /// None for an action-only row. Every key a menu lists must have one: the
 /// test every_settings_row_shows_its_value checks all menus on all screens.
@@ -910,10 +893,6 @@ fn library_carts(library: Option<&[RomEntry]>, root: Option<&std::path::Path>)
     (systems, video)
 }
 
-
-
-
-
 /// Interface > Wallpaper > Shelf's value: GENERAL or a shelf name.
 const SHELF_PICK_KEY: usize = 101;
 /// "GENERAL" among the setting values: a shelf showing General's wallpaper.
@@ -927,9 +906,6 @@ const HALO_WALLPAPER_VALUE: usize = 124;
 /// Interface > Wallpaper > Wallpaper's value: the edited shelf's own
 /// wallpaper (GENERAL when it shows General's), or General's.
 const WALLPAPER_PICK_KEY: usize = 103;
-
-
-
 
 /// Settings: Interface, Artwork, Controls, then Handheld on a console with
 /// a page of its own (the RG Rotate). Status Bar is under Interface (Siham
@@ -1022,11 +998,9 @@ fn saves_row_toggles(at: usize) -> bool {
     matches!(saves_rows().get(at).copied(), Some(SAVES_ROMM))
 }
 
-
 /// Settings > Status Bar (Siham 2026-11-09).
 const INTERFACE_ROWS: [usize; 5] = [127, 128, 129, 130, 116];
 const INTERFACE_KEYS: [usize; 5] = [32, 33, 13, 15, 28];
-
 
 #[derive(Clone,Copy)]
 struct ClearMaterial {
@@ -1278,8 +1252,6 @@ fn pick_wallpaper_android(root: &Path) -> Option<PathBuf> {
     }
     crate::wallpaper::pick(root, 0)
 }
-
-
 
 /// When Wallpapers/user.png was last written, if it exists.
 fn user_wallpaper_stamp(root: &Path) -> Option<std::time::SystemTime> {
@@ -2205,38 +2177,6 @@ impl Engine {
         self.slot_copy_face = (self.slot_copy_face.0, face.w, face.h);
     }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     fn handle(&mut self, input: Input) {
         match input {
             Input::ReloadVisuals => {
@@ -2871,8 +2811,6 @@ impl Engine {
         }
     }
 
-
-
     fn clear_layers(&self) -> ([Option<slot_gfx::TexId>;2],Option<slot_gfx::TexId>) {
         let selected=self.shelves.get(self.active).map(|s|(self.active,s.index));
         match (self.clear_material,selected) {
@@ -3146,8 +3084,6 @@ impl Engine {
         }
     }
 
-
-
     /// A row label at `scale` (fit_scales), centred on the row.
     fn text_scaled(&self, index: usize, x: f32, y: f32, scale: f32,
                    alpha: f32, out: &mut Vec<Draw>) {
@@ -3183,41 +3119,11 @@ impl Engine {
         }
     }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     fn selected_rom_uri(&self) -> Option<String> {
         self.shelves.get(self.active)?.carts
             .get(self.shelves[self.active].index)
             .map(|cart| cart.rom.to_string_lossy().into_owned())
     }
-
 
     fn persist_settings(&self) {
         crate::settings::CoreExtras::store(&self.settings);
@@ -3787,7 +3693,6 @@ impl Engine {
         }
     }
 
-
     /// The closed Rotate's shelf on a cart at random (its own shelf).
     fn lid_random_cart(&mut self) {
         let Some(shelf) = self.shelves.get_mut(self.active) else { return };
@@ -3925,7 +3830,6 @@ impl Engine {
         self.push_lid_battery(cx, next + 6.0, alpha, commands);
     }
 
-
     /// The closed Rotate in a game (Settings > Interface > RG Rotate > In
     /// Game): the screen switches off like a CRT, then the cover comes in.
     /// How far the lid's animation is, eased: it starts and ends softly,
@@ -3934,7 +3838,6 @@ impl Engine {
         let t = self.lid_t.clamp(0.0, 1.0);
         t * t * (3.0 - 2.0 * t)
     }
-
 
     /// The closed Rotate with no game, over the shelf already drawn: the
     /// shelf steps back from the top line (Drifting Shelf), or the cover
@@ -3986,7 +3889,6 @@ impl Engine {
             }
         }
     }
-
 
     fn refresh_selected_title(&mut self) {
         if !self.settings.show_titles {return;}
@@ -4047,7 +3949,6 @@ impl Engine {
         if key == 28 { self.last_system_status_rev = 0; }
         self.persist_settings();
     }
-
 
     /// The value face a Settings key shows, None for an action-only row.
     fn setting_value(&self, key: usize) -> Option<usize> {
@@ -4373,14 +4274,10 @@ impl Engine {
         }
     }
 
-
-
-
     /// Where a menu's first row goes.
     fn menu_rows_top(&self, count: usize) -> f32 {
  settings_row_top(count)
     }
-
 
     /// The legend's line: in the slot on the in-game Screen page, at the
     /// bottom otherwise.
@@ -4485,8 +4382,6 @@ impl Engine {
             });
         }
     }
-
-
 
     /// Draw an optional version label on a common vertical centerline and
     /// return the true right edge for the following AVAILABLE glyph.
@@ -4696,11 +4591,6 @@ impl Engine {
                 self.draw_controls(out),
         }
     }
-
-
-
-
-
 
     // 400ms hold then the original accelerated 110/85/65/50ms repeat
     // in Slot-owned menus. Android key repeats are filtered at MainActivity.
@@ -5214,11 +5104,6 @@ impl Engine {
     }
 }
 
-
-
-
-
-
 /// Room kept free each side of a legend.
 const LEGEND_MARGIN: f32 = 8.0;
 
@@ -5233,18 +5118,6 @@ fn legend_width(hints: &[(slot_gfx::TexId, u32)]) -> f32 {
 fn legend_too_wide(hints: &[(slot_gfx::TexId, u32)]) -> bool {
     legend_width(hints) > out_w() as f32 - 2.0 * LEGEND_MARGIN
 }
-
-
-
-
-
-
-
-
-
-
-
-
 
 /// A library refresh may never terminate an inserted or pending game.
 fn may_apply_library_update(inserted: bool, awaiting: bool) -> bool {
@@ -5299,7 +5172,6 @@ fn restore_shelf_focus(shelves: &mut [Shelf], active: usize, uris: &[Option<Path
         next_nonempty_shelf(shelves, active.min(shelves.len().saturating_sub(1)), 1)
     }
 }
-
 
 fn platform_name_running(elapsed_ms: u64) -> bool {
     elapsed_ms < 200 + 1200 + 800
@@ -5392,7 +5264,6 @@ fn move_menu_row(row: usize, key: i32, count: usize, repeating: bool) -> usize {
     }
 }
 
-
 fn settings_row_top(rows: usize) -> f32 {
     ((OUT_H as f32 - QUICK_PITCH * rows as f32) / 2.0).round()
 }
@@ -5425,7 +5296,6 @@ fn next_nonempty_shelf(shelves: &[Shelf], current: usize, delta: i32) -> usize {
 /// for every system.
 /// The GBA's bar in `home_slot`'s order.
 const GBA_SLOT: usize = 6;
-
 
 /// A picture the cold renderer needs from its first frame, made off the GL
 /// thread (beta41): the slot bars in both themes, every console's bars in
@@ -5567,12 +5437,10 @@ fn pick_closer(
     closers.get(cart.and_then(slot_ui::bitmaps::home_slot_family)?).copied().flatten()
 }
 
-
 #[cfg(test)]
 mod ui_feedback_tests;
 #[cfg(test)]
 mod settings_pages_tests;
-
 
 mod jni_exports;
 mod controls_ui;
@@ -5700,12 +5568,9 @@ mod library_update_tests {
     }
 }
 
-
-
 #[cfg(test)]
 mod audio_and_refresh_parity_tests {
     use super::*;
-
 
     #[test]
     fn audio_values_preserve_rotate_value_offsets() {

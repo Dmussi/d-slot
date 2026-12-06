@@ -65,8 +65,6 @@ pub extern "system" fn Java_fyi_slot_konkr_MainActivity_nativeSurfaceCreated(
     })
 }
 
-
-
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_fyi_slot_konkr_MainActivity_nativePresentationResume(
     _env: *mut c_void, _activity: *mut c_void,
@@ -77,7 +75,6 @@ pub extern "system" fn Java_fyi_slot_konkr_MainActivity_nativePresentationResume
         }
     });
 }
-
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_fyi_slot_konkr_MainActivity_nativeSurfaceChanged(
@@ -110,7 +107,6 @@ pub extern "system" fn Java_fyi_slot_konkr_MainActivity_nativeWallpaperTarget(
     target.and_then(|s| env.new_string(s).ok())
         .map_or(std::ptr::null_mut(), |s| s.into_raw())
 }
-
 
 /// Cart Studio's pictures for the cart it edits: the real label PNG and the
 /// logo PNG, either null when Android found none.
@@ -303,19 +299,6 @@ pub extern "system" fn Java_fyi_slot_konkr_MainActivity_nativeSetScanProgress(
         .push_back(Input::ScanProgress(done.max(0) as u32, total.max(0) as u32));
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_fyi_slot_konkr_MainActivity_nativeExternalReturn(
     _env: *mut c_void, _activity: *mut c_void,
@@ -342,7 +325,6 @@ pub extern "system" fn Java_fyi_slot_konkr_MainActivity_nativeExternalClose(
 ) {
     push(Input::ExternalClose);
 }
-
 
 /// The shelf's selected cart for SecondScreen: "platform\ttitle\turi\tdir", or
 /// null in a game, a menu, or before the shelf draws.
@@ -385,15 +367,12 @@ pub extern "system" fn Java_fyi_slot_konkr_MainActivity_nativeCarouselQuiet(
     u8::from(CAROUSEL_QUIET.load(Ordering::Acquire))
 }
 
-
 /// Bitmask: bit0 carousel idle, bit1 Wi-Fi, bit2 Bluetooth,
 /// bit3 integrations. Never query the GL-only Engine from the UI thread.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_fyi_slot_konkr_MainActivity_nativeShelfIndicatorFlags(
     _env: *mut c_void, _this: *mut c_void,
 ) -> jint { SHELF_INDICATOR_FLAGS.load(Ordering::Acquire) }
-
-
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_fyi_slot_konkr_MainActivity_nativeResetInput(
@@ -404,7 +383,6 @@ pub extern "system" fn Java_fyi_slot_konkr_MainActivity_nativeResetInput(
     input.clear();
     input.push_back(Input::Reset);
 }
-
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_fyi_slot_konkr_MainActivity_nativeCoreForUri(
@@ -445,10 +423,6 @@ pub extern "system" fn Java_fyi_slot_konkr_MainActivity_nativeSetPanelSize(
     PANEL_SIZE.store(w << 32 | h, Ordering::Release);
 }
 
-
-
-
-
 /// Metadata is delivered from Android through the existing render-thread queue.
 /// No JNI thread may create a texture or mutate the GL-owned Engine directly.
 #[unsafe(no_mangle)]
@@ -471,10 +445,6 @@ pub extern "system" fn Java_fyi_slot_konkr_MainActivity_nativePollUiAction(
 ) -> jint {
     UI_ACTION.lock().unwrap_or_else(|e| e.into_inner()).pop_front().unwrap_or(0)
 }
-
-
-
-
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_fyi_slot_konkr_MainActivity_nativePollCartSfx(
@@ -534,7 +504,6 @@ pub extern "system" fn Java_fyi_slot_konkr_MainActivity_nativeConfigure(
     }
 }
 
-
 /// How the handheld names itself and its Android model, for the About sticker.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_fyi_slot_konkr_MainActivity_nativeSetDevice(
@@ -569,7 +538,6 @@ pub extern "system" fn Java_fyi_slot_konkr_MainActivity_nativePollLaunchUri(
     }
 }
 
-
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_fyi_slot_konkr_MainActivity_nativeGameError(
     mut env: JNIEnv<'_>, _this: JObject<'_>, uri: JString<'_>, message: JString<'_>,
@@ -581,7 +549,6 @@ pub extern "system" fn Java_fyi_slot_konkr_MainActivity_nativeGameError(
         });
     }
 }
-
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_fyi_slot_konkr_MainActivity_nativeSlotButtonReleased(
@@ -636,18 +603,6 @@ pub extern "system" fn Java_fyi_slot_konkr_MainActivity_nativeSuspend(
     });
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_fyi_slot_konkr_MainActivity_nativePollMessage(
     env: JNIEnv<'_>, _this: JObject<'_>,
@@ -656,7 +611,6 @@ pub extern "system" fn Java_fyi_slot_konkr_MainActivity_nativePollMessage(
         Some(v) => v.into_raw(), None => std::ptr::null_mut(),
     }
 }
-
 
 /// A key of an Android input device (a controller). Settings > Controls
 /// decides which port it plays on and which slot. button it is. `stick`: a

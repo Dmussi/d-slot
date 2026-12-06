@@ -240,9 +240,6 @@ class MainActivity : Activity() {
     private val exportsPending = java.util.concurrent.ConcurrentHashMap<String, Int>()
     private val exportsLock = Object()
 
-
-
-
     /** Waits until [key]'s exports (or every game's, with null) are done:
      *  its save is in the folders before the launch reads them. */
     private fun awaitExports(key: String?): Long {
@@ -605,7 +602,6 @@ class MainActivity : Activity() {
             "com.android.externalstorage.documents", "$volume:$path"))
     }
 
-
     /** Install was pressed before Android let slot. install updates: the
      *  download starts once the player comes back with it allowed. */
     private var updateAfterPermission = false
@@ -696,7 +692,6 @@ class MainActivity : Activity() {
     }
     private var stickForwarded = false
 
-
     // The engine still runs every frame while animating, scrolling, playing,
     // or preparing cartridge art. A settled shelf is refreshed at 4 Hz for
     // clocks, library scans and asynchronous UI changes.
@@ -750,16 +745,6 @@ class MainActivity : Activity() {
         }
         wakeCarouselRender()
     }
-
-
-
-
-
-
-
-
-
-
 
     private var labelsConnectivity: ConnectivityManager? = null
     /** The label passes start again when a network comes back. */
@@ -1013,8 +998,6 @@ class MainActivity : Activity() {
         if (!isDestroyed && resumed) pollLaunch()
     }
 
-
-
     private val scanSerial = AtomicInteger()
     private var lastStatusPoll: Long = -15000L
     // Fixed native shelf states mirror SHELF_STATUS_TEXT in runtime.rs.
@@ -1192,7 +1175,6 @@ class MainActivity : Activity() {
             nativeSetShelfStatus(shelfNone)
         }
     }
-
 
     /** The unmodified, original Slot v1.5.0 firmware bootlogo.bmp is a 24-bit BMP.
      *  Decode its BGR rows explicitly: Android BitmapFactory does not promise BMP support.
@@ -1434,7 +1416,6 @@ class MainActivity : Activity() {
         }
     }
 
-
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (::lidCover.isInitialized && lidCover.closed) {
             lidCover.awake()
@@ -1599,18 +1580,6 @@ class MainActivity : Activity() {
         nativeKey(KeyEvent.KEYCODE_BUTTON_B, false)
     }
 
-
-
-
-
-
-
-
-
-
-
-
-
     private fun loadGameFromSaf(rawUri: String) {
         val uri = try { Uri.parse(rawUri) } catch (_: Exception) {
             nativeGameError(rawUri, "Invalid ROM URI")
@@ -1712,14 +1681,6 @@ class MainActivity : Activity() {
             }
         }
     }
-
-
-
-
-
-
-
-
 
     /** Label passes run on the carousel, never in a game. */
     private fun autoLabelsMayRun(): Boolean =
@@ -1933,17 +1894,6 @@ class MainActivity : Activity() {
         }
     }
 
- catch (_: RuntimeException) {
-        false
-    }
-
-
-
-
-
-
-
-
     /** The clock and battery now (the Rotate woken shut: no old time). */
     internal fun refreshSystemStatus() {
         lastStatusPoll = -15000L
@@ -2015,8 +1965,6 @@ class MainActivity : Activity() {
         }
     }
 
-
-
     private fun openRomFolderPicker(initial: Uri? = null) {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
             // Writable since 2.3: RomM saves the games it downloads there.
@@ -2073,7 +2021,6 @@ class MainActivity : Activity() {
             SlotToast.makeText(this, "Couldn't open the file picker.", Toast.LENGTH_LONG).show()
         }
     }
-
 
     private fun visualFile(kind: Int): File {
         if (kind == THEME_REQUEST) return File(filesDir, "Config/theme.txt")
