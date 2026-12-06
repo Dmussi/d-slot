@@ -254,7 +254,7 @@ class GuideActivity : Activity() {
     /** A card that lights up under the finger. */
     private fun pressable(radius: Int, edge: Int = DSlotUi.rule) =
         android.graphics.drawable.StateListDrawable().apply {
-            addState(intArrayOf(android.R.attr.state_pressed), rounded(DSlotUi.selected, radius, DSlotUi.accent))
+            addState(intArrayOf(android.R.attr.state_pressed), rounded(RAISED, radius, DSlotUi.accent))
             addState(intArrayOf(), rounded(DSlotUi.surface, radius, edge))
         }
 
@@ -292,7 +292,7 @@ class GuideActivity : Activity() {
         controlsPane?.visibility = if (next == Tab.CONTROLS) View.VISIBLE else View.GONE
         for ((which, view) in tabButtons) {
             view.setTextColor(if (which == next) DSlotUi.accent else DSlotUi.muted)
-            view.background = if (which == next) rounded(DSlotUi.selected, 12) else null
+            view.background = if (which == next) rounded(RAISED, 12) else null
         }
         prefs(this).edit().putString(KEY_TAB, next.name).apply()
         when (next) {
@@ -477,13 +477,38 @@ class GuideActivity : Activity() {
             setColor(colour)
         }
         val fixing = RetroArchLaunch.remoteFix(this)
+        val last = RetroArchLaunch.remoteLast(this)
         controlsNote?.apply {
             visibility = if (link == Link.OFF) View.VISIBLE else View.GONE
-            text = if (fixing) FIX_ON_NOTE else FIX_OFFER_NOTE
+            text = when {
+                !fixing -> FIX_OFFER_NOTE
+                last == null -> FIX_ON_NOTE
+                last.startsWith("!") -> "D-Slot couldn't make its settings file: ${last.drop(1)}. " +
+                    "Turn on Settings > Network > Network Commands in RetroArch instead."
+                else -> "This game started with D-Slot's settings file ($last), but RetroArch hasn't " +
+                    "answered yet. D-Slot keeps trying. If RetroArch was already open, close it fully " +
+                    "(its own Quit) and start the game again."
+            }
         }
+        // Not answering: ask again in a while (a game still starting, or
+        // Network Commands turned on in RetroArch's menu meanwhile).
+        main.removeCallbacks(recheck)
+        if (link == Link.OFF) main.postDelayed(recheck, 4_000L)
         controlsFix?.apply {
             visibility = if (link == Link.OFF) View.VISIBLE else View.GONE
             text = if (fixing) "Stop using D-Slot's file" else "Turn them on for me"
+        }
+    }
+
+    private val recheck = Runnable {
+        if (isDestroyed || tab != Tab.CONTROLS) return@Runnable
+        background {
+            val found = RetroArchRemote.version()
+            main.post {
+                if (isDestroyed || tab != Tab.CONTROLS) return@post
+                if (found != null) showLink(Link.ON, "Connected to RetroArch $found")
+                else showLink(Link.OFF, controlsStatus?.text?.toString() ?: NOT_ANSWERING)
+            }
         }
     }
 
@@ -1087,6 +1112,8 @@ class GuideActivity : Activity() {
         private const val EXTRA_RETROARCH = "retroarch"
         private const val EXTRA_TAB = "tab"
         private const val KEY_TAB = "beside_tab"
+        /** The open tab and a pressed card: the same on every theme. */
+        private val RAISED = Color.rgb(60, 60, 68)
         private const val NOT_ANSWERING = "RetroArch isn't answering"
         private const val FIX_OFFER_NOTE = "Its Network Commands are off. D-Slot can turn them on: it " +
             "starts RetroArch with a small settings file of its own (dslot-retroarch.cfg, in your ROM " +

@@ -309,7 +309,25 @@ internal object RetroArchLaunch {
      *  itself (the in-game Controls tab). */
     fun remoteFix(context: Context): Boolean = prefs(context).getBoolean(KEY_REMOTE_FIX, false)
     fun setRemoteFix(context: Context, on: Boolean) =
-        prefs(context).edit().putBoolean(KEY_REMOTE_FIX, on).apply()
+        prefs(context).edit().putBoolean(KEY_REMOTE_FIX, on).remove(KEY_REMOTE_LAST).apply()
+
+    /** How the last game's start went, for the Controls tab to say: the
+     *  path of the file RetroArch was handed, or "!" and why there was none;
+     *  null when no game has started since the fix was turned on. */
+    private const val KEY_REMOTE_LAST = "remote_last"
+    fun remoteLast(context: Context): String? = prefs(context).getString(KEY_REMOTE_LAST, null)
+
+    private fun remoteConfig(context: Context, rom: Uri, packageName: String): String? {
+        val result = try {
+            makeRemoteConfig(context, rom, packageName)
+        } catch (error: Exception) {
+            DSlotLog.e("RetroArchLaunch", "No config for the Controls tab", error)
+            "!" + (error.message ?: error.javaClass.simpleName)
+        }
+        prefs(context).edit().putString(KEY_REMOTE_LAST, result).apply()
+        DSlotLog.i("RetroArchLaunch", "Controls config: $result")
+        return result.takeIf { !it.startsWith("!") }
+    }
 
     /**
      * The path of D-Slot's config for RetroArch (RetroArchRemote), kept at
@@ -317,43 +335,34 @@ internal object RetroArchLaunch {
      * isn't as it should be; null when it can't be, and RetroArch then
      * starts with its own retroarch.cfg as before.
      */
-    private fun remoteConfig(context: Context, rom: Uri, packageName: String): String? = try {
+    private fun makeRemoteConfig(context: Context, rom: Uri, packageName: String): String {
         @Suppress("DEPRECATION")
         val primary = Environment.getExternalStorageDirectory().absolutePath
         val main = "$primary/Android/data/$packageName/files/retroarch.cfg"
         val name = RetroArchRemote.CONFIG_NAME
-        if (rom.authority != EXTERNAL_STORAGE_AUTHORITY || !DocumentsContract.isTreeUri(rom)) null
-        else {
-            val root = DocumentsContract.getTreeDocumentId(rom)
-            val folder = if (root.endsWith(":")) {
-                val volume = root.dropLast(1)
-                if (volume.equals("primary", ignoreCase = true)) primary else "/storage/$volume"
-            } else pathForDocumentId(root, primary)
-            val resolver = context.contentResolver
-            val file = DocumentsContract.buildDocumentUriUsingTree(rom,
-                if (root.endsWith(":")) root + name else "$root/$name")
-            val old = try {
-                resolver.openInputStream(file)?.use { it.readBytes().toString(Charsets.UTF_8) }
-            } catch (_: Exception) { null }
-            when {
-                folder == null -> null
-                old != null && RetroArchRemote.configValid(old, main) -> "$folder/$name"
-                else -> {
-                    val target = if (old != null) file else DocumentsContract.createDocument(resolver,
-                        DocumentsContract.buildDocumentUriUsingTree(rom, root), "application/octet-stream", name)
-                    val text = RetroArchRemote.repairedConfig(old.orEmpty(), main)
-                    val written = target != null && resolver.openOutputStream(target, "wt")?.use {
-                        it.write(text.toByteArray(Charsets.UTF_8)); true
-                    } == true
-                    // Android may have named the new file differently.
-                    val named = target?.let { DocumentsContract.getDocumentId(it).substringAfterLast('/').substringAfterLast(':') }
-                    if (written && named == name) "$folder/$name" else null
-                }
-            }
-        }
-    } catch (error: Exception) {
-        DSlotLog.e("RetroArchLaunch", "No config for the Controls tab", error)
-        null
+        if (rom.authority != EXTERNAL_STORAGE_AUTHORITY || !DocumentsContract.isTreeUri(rom))
+            return "!the game isn't in a ROM folder on internal storage or an SD card"
+        val root = DocumentsContract.getTreeDocumentId(rom)
+        val folder = (if (root.endsWith(":")) {
+            val volume = root.dropLast(1)
+            if (volume.equals("primary", ignoreCase = true)) primary else "/storage/$volume"
+        } else pathForDocumentId(root, primary)) ?: return "!the ROM folder has no path RetroArch can read ($root)"
+        val resolver = context.contentResolver
+        val file = DocumentsContract.buildDocumentUriUsingTree(rom,
+            if (root.endsWith(":")) root + name else "$root/$name")
+        val old = try {
+            resolver.openInputStream(file)?.use { it.readBytes().toString(Charsets.UTF_8) }
+        } catch (_: Exception) { null }
+        if (old != null && RetroArchRemote.configValid(old, main)) return "$folder/$name"
+        val target = (if (old != null) file else DocumentsContract.createDocument(resolver,
+            DocumentsContract.buildDocumentUriUsingTree(rom, root), "application/octet-stream", name))
+            ?: return "!Android wouldn't make $name in the ROM folder"
+        val text = RetroArchRemote.repairedConfig(old.orEmpty(), main)
+        resolver.openOutputStream(target, "wt")?.use { it.write(text.toByteArray(Charsets.UTF_8)) }
+            ?: return "!$name can't be written in the ROM folder"
+        // Android may have named the new file differently.
+        val named = DocumentsContract.getDocumentId(target).substringAfterLast('/').substringAfterLast(':')
+        return if (named == name) "$folder/$name" else "!Android named the file $named"
     }
 
     /** RetroArch's launch, as Argosy and ES-DE send it. */
