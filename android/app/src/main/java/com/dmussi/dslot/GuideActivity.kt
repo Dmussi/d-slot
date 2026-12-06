@@ -483,17 +483,17 @@ class GuideActivity : Activity() {
         } catch (_: Exception) { "" }
         controlsNote?.apply {
             visibility = if (link == Link.OFF) View.VISIBLE else View.GONE
+            // What D-Slot can see for itself, on every "not answering".
+            val seen = (if (portHeld) "Seen from D-Slot: something is listening on RetroArch's command " +
+                "port, but it sent no answer. Try Save state: the buttons may still work."
+                else "Seen from D-Slot: nothing is listening on RetroArch's command port (55355).") +
+                " (D-Slot $build)"
             text = when {
-                !fixing -> FIX_OFFER_NOTE
-                last == null -> FIX_ON_NOTE
+                !fixing -> "$FIX_OFFER_NOTE\n$seen"
+                last == null -> "$FIX_ON_NOTE\n$seen"
                 last.startsWith("!") -> "D-Slot couldn't make its settings file: ${last.drop(1)}. " +
-                    "Turn on Settings > Network > Network Commands in RetroArch instead."
-                portHeld -> "RetroArch is listening for commands but sent D-Slot no answer. The " +
-                    "buttons may still work: try Save state. (Started with $last, D-Slot " +
-                    "$build.)"
-                else -> "This game started with D-Slot's settings file ($last), but nothing is " +
-                    "listening for commands: RetroArch didn't turn them on from it. Close RetroArch " +
-                    "fully (its own Quit) and start the game again. (D-Slot $build.)"
+                    "Turn on Settings > Network > Network Commands in RetroArch instead.\n$seen"
+                else -> "This game started with D-Slot's settings file ($last).\n$seen"
             }
         }
         // Not answering: ask again in a while (a game still starting, or
@@ -535,6 +535,7 @@ class GuideActivity : Activity() {
             // A command RetroArch took leaves no answer: ask whether it is
             // listening at all, so a tap that did nothing says why.
             val listening = sent && (command.command == "QUIT" || RetroArchRemote.version() != null)
+            if (!listening) portHeld = RetroArchRemote.portHeld()
             main.post {
                 if (isDestroyed) return@post
                 if (listening) showLink(Link.ON, "Sent: ${command.label}") else showLink(Link.OFF, NOT_ANSWERING)
@@ -553,6 +554,7 @@ class GuideActivity : Activity() {
                 try { Thread.sleep(700L) } catch (_: InterruptedException) { break }
             }
             val found = version
+            if (found == null) portHeld = RetroArchRemote.portHeld()
             main.post {
                 if (isDestroyed || tab != Tab.CONTROLS) return@post
                 if (found != null) showLink(Link.ON, "Connected to RetroArch $found")
