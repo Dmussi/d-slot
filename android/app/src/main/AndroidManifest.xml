@@ -48,6 +48,8 @@
         <package android:name="org.mupen64plusae.v3.alpha" />
         <package android:name="org.ppsspp.ppssppgold" />
         <package android:name="org.ppsspp.ppsspp" />
+        <package android:name="com.flycast.emulator" />
+        <package android:name="io.recompiled.redream" />
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />

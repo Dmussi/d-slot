@@ -41,21 +41,23 @@ pub enum Platform {
     N64,
     /// PSP (D-Slot): always played in RetroArch or a standalone app.
     Psp,
+    /// Dreamcast (D-Slot): always played in RetroArch or a standalone app.
+    Dc,
 }
 
 impl Platform {
-    pub const ALL: [Platform; 20] = [
+    pub const ALL: [Platform; 21] = [
         Platform::Gba, Platform::Gb, Platform::Gbc,
         Platform::Nes, Platform::Snes, Platform::Md,
         Platform::Sms, Platform::Gg, Platform::Ngp, Platform::Ws,
         Platform::Lynx, Platform::Pokemini, Platform::Pico8,
-        Platform::NeoGeo, Platform::Pce, Platform::Nds, Platform::N3ds, Platform::Psx, Platform::N64, Platform::Psp,
+        Platform::NeoGeo, Platform::Pce, Platform::Nds, Platform::N3ds, Platform::Psx, Platform::N64, Platform::Psp, Platform::Dc,
     ];
 
     /// Played only by another app (RetroArch or a standalone emulator):
     /// slot. carries no core for it.
     pub fn external_only(self) -> bool {
-        matches!(self, Platform::Nds | Platform::N3ds | Platform::Psx | Platform::N64 | Platform::Psp)
+        matches!(self, Platform::Nds | Platform::N3ds | Platform::Psx | Platform::N64 | Platform::Psp | Platform::Dc)
     }
 
     pub fn name(self) -> &'static str {

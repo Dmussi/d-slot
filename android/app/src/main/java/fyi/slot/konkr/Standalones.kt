@@ -86,6 +86,10 @@ internal object Standalones {
             "paulscode.android.mupen64plusae.SplashActivity", Rom.DATA),
         Emulator("ppsspp", "PPSSPP", listOf("org.ppsspp.ppssppgold", "org.ppsspp.ppsspp"), setOf(Systems.PSP),
             "org.ppsspp.ppsspp.PpssppActivity", Rom.DATA, category = Intent.CATEGORY_DEFAULT),
+        Emulator("flycast", "Flycast", listOf("com.flycast.emulator"), setOf(Systems.DC),
+            "com.reicast.emulator.MainActivity", Rom.DATA),
+        Emulator("redream", "Redream", listOf("io.recompiled.redream"), setOf(Systems.DC),
+            "io.recompiled.redream.MainActivity", Rom.DATA),
     )
 
     fun byId(id: String?): Emulator? = ALL.firstOrNull { it.id == id }

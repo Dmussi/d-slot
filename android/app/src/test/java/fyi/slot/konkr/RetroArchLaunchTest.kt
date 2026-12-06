@@ -62,6 +62,9 @@ class RetroArchLaunchTest {
         assertEquals(listOf("m64plusfz", "mupen64plusae"), Standalones.forPlatform(Systems.N64).map { it.id })
         assertEquals("org.ppsspp.ppsspp.PpssppActivity",
             Standalones.activityFor(Standalones.byId("ppsspp")!!, "org.ppsspp.ppssppgold"))
+        assertEquals(listOf("flycast", "redream"), Standalones.forPlatform(Systems.DC).map { it.id })
+        assertEquals("com.reicast.emulator.MainActivity",
+            Standalones.activityFor(Standalones.byId("flycast")!!, "com.flycast.emulator"))
     }
 
     @Test fun retroArchCoresAreChosenByName() {

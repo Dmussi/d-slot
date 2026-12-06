@@ -32,7 +32,7 @@ pub struct System {
     pub handheld: bool,
 }
 
-pub const SYSTEMS: [System; 20] = [
+pub const SYSTEMS: [System; 21] = [
     System {
         platform: Platform::Gba, name: "Game Boy Advance", dir: "GBA",
         extensions: &["gba"], folders: &["gba"], romm: &["gba"],
@@ -195,6 +195,15 @@ pub const SYSTEMS: [System; 20] = [
         romm: &["psp", "playstation-portable"],
         retroachievements: 41, screenscraper: 61,
         cores: [Core::Ppsspp, Core::Ppsspp], picture: (480, 272), handheld: false,
+    },
+    // Dreamcast (D-Slot): discs found by their folder (dreamcast, dc),
+    // played in RetroArch (Flycast, one socket), Flycast or Redream.
+    System {
+        platform: Platform::Dc, name: "Dreamcast", dir: "DC",
+        extensions: &["chd", "gdi", "cdi", "cue", "m3u"], folders: &["dreamcast", "dc"],
+        romm: &["dc", "dreamcast"],
+        retroachievements: 40, screenscraper: 23,
+        cores: [Core::Flycast, Core::Flycast], picture: (640, 480), handheld: false,
     },
 ];
 

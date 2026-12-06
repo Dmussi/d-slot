@@ -67,7 +67,7 @@ internal object HomeCartLabels {
      *  System's western, Japanese and card moulds are selected separately. */
     private val NEW_LABEL_PLATFORMS = setOf(
         Systems.SMS, Systems.GG, Systems.NGP, Systems.WS, Systems.LYNX, Systems.POKEMINI,
-        Systems.PCE, Systems.NEOGEO, Systems.NDS, Systems.N3DS, Systems.PSX, Systems.N64, Systems.PSP)
+        Systems.PCE, Systems.NEOGEO, Systems.NDS, Systems.N3DS, Systems.PSX, Systems.N64, Systems.PSP, Systems.DC)
 
     /** The home systems whose real labels slot. fetches. */
     internal val LABEL_PLATFORMS = setOf(Systems.NES, Systems.SNES, Systems.MD) + NEW_LABEL_PLATFORMS
@@ -202,6 +202,7 @@ internal object HomeCartLabels {
             Systems.PSX -> "psx"
             Systems.N64 -> "n64"
             Systems.PSP -> "psp"
+            Systems.DC -> "dc"
             else -> ""
         }
     }
@@ -274,7 +275,7 @@ internal object HomeCartLabels {
      *  the well exactly; Sonic & Knuckles' renders are mostly Sega's own
      *  cart, so only its scans fit (Siham 2026-11-10). */
     /** The disc systems' cases (D-Slot), whose label is the front cover. */
-    internal val COVER_SHELLS = setOf("psx")
+    internal val COVER_SHELLS = setOf("psx", "dc")
 
     internal fun pick(medias: List<Media>, rom: Rom): Media? {
         val regions = labelRegions(rom)

@@ -41,7 +41,7 @@ fn pack(platform: Platform) -> &'static [u8] {
         // Handy, Beetle Lynx, PokeMini and fake-08 apply none either.
         Platform::Lynx | Platform::Pokemini | Platform::Pico8 => &[],
         // Dmussi fork: played in another app, which has its own cheats.
-        Platform::Nds | Platform::N3ds | Platform::Psx | Platform::N64 | Platform::Psp => &[],
+        Platform::Nds | Platform::N3ds | Platform::Psx | Platform::N64 | Platform::Psp | Platform::Dc => &[],
         // PC Engine: Beetle PCE Fast's codes (Beetle PCE, the SuperGrafx
         // games' core, applies none).
         Platform::Pce => include_bytes!("../cheats/pce.cht.z"),
@@ -389,7 +389,7 @@ mod tests {
         assert!(pack(Platform::Lynx).is_empty() && pack(Platform::Pokemini).is_empty());
         for platform in Platform::ALL.into_iter()
             .filter(|p| !matches!(p, Platform::Ngp | Platform::Lynx | Platform::Pokemini | Platform::Pico8
-                | Platform::NeoGeo | Platform::Nds | Platform::N3ds | Platform::Psx | Platform::N64 | Platform::Psp)) {
+                | Platform::NeoGeo | Platform::Nds | Platform::N3ds | Platform::Psx | Platform::N64 | Platform::Psp | Platform::Dc)) {
             let mut text = String::new();
             flate2::read::ZlibDecoder::new(pack(platform)).read_to_string(&mut text).unwrap();
             assert!(text.starts_with("slot-cheats 1\n"), "{platform:?}");

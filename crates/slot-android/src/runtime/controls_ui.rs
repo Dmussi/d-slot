@@ -137,6 +137,7 @@ impl Engine {
             Platform::Psx => "psx",
             Platform::N64 => "n64",
             Platform::Psp => "psp",
+            Platform::Dc => "dc",
         }
     }
 

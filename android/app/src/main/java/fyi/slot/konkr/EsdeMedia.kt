@@ -49,6 +49,7 @@ internal object EsdeMedia {
         Systems.PCE to listOf("pcengine", "tg16", "supergrafx"),
         Systems.NDS to listOf("nds"),
         Systems.N3DS to listOf("n3ds", "3ds"),
+        Systems.DC to listOf("dreamcast"),
         Systems.PSP to listOf("psp"),
         Systems.N64 to listOf("n64"),
         Systems.PSX to listOf("psx"),

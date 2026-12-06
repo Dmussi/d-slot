@@ -29,6 +29,7 @@ pub fn console_png(platform: Platform) -> Option<&'static [u8]> {
         Platform::Psx => return None,
         Platform::N64 => return None,
         Platform::Psp => return None,
+        Platform::Dc => return None,
     })
 }
 
@@ -56,6 +57,7 @@ pub fn console_ink_png(platform: Platform) -> Option<&'static [u8]> {
         Platform::Psx => return None,
         Platform::N64 => return None,
         Platform::Psp => return None,
+        Platform::Dc => return None,
     })
 }
 

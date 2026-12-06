@@ -45,6 +45,7 @@ impl HomeMould {
             HomeMould::Psx => Platform::Psx,
             HomeMould::N64 => Platform::N64,
             HomeMould::Psp => Platform::Psp,
+            HomeMould::Dc => Platform::Dc,
         }
     }
 
@@ -77,6 +78,7 @@ impl HomeMould {
             Platform::Psx => Some(HomeMould::Psx),
             Platform::N64 => Some(HomeMould::N64),
             Platform::Psp => Some(HomeMould::Psp),
+            Platform::Dc => Some(HomeMould::Dc),
             Platform::Gba | Platform::Gb | Platform::Gbc => None,
         }
     }
@@ -114,6 +116,7 @@ impl HomeMould {
             HomeMould::Psx => Outline::Psx,
             HomeMould::N64 => Outline::N64,
             HomeMould::Psp => Outline::Psp,
+            HomeMould::Dc => Outline::Dc,
         }
     }
 
@@ -266,6 +269,7 @@ pub fn home_shell(platform: Platform, stem: &str, region: &str, maker: &str) -> 
         Platform::Psx => HomeSystem::Psx,
         Platform::N64 => HomeSystem::N64,
         Platform::Psp => HomeSystem::Psp,
+        Platform::Dc => HomeSystem::Dc,
         Platform::Gba | Platform::Gb | Platform::Gbc => return None,
     };
     let (mould, colour, glitter) = home_pick(system, stem, region, maker);
