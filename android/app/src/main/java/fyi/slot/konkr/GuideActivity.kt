@@ -198,6 +198,11 @@ class GuideActivity : Activity() {
         }
     }
 
+    /** A task for the Guide's file thread (none once the Guide has closed). */
+    private fun background(task: () -> Unit) {
+        try { io.execute(task) } catch (_: java.util.concurrent.RejectedExecutionException) { }
+    }
+
     private fun fill() = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
 
     @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
@@ -214,9 +219,8 @@ class GuideActivity : Activity() {
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                     // A link in a guide opens in the web view, the guide kept.
-                    if (request.url.scheme?.lowercase(Locale.ROOT) in setOf("http", "https")) {
-                        showBrowser(request.url.toString())
-                    }
+                    val scheme = request.url.scheme?.lowercase(Locale.ROOT)
+                    if (scheme == "http" || scheme == "https") showBrowser(request.url.toString())
                     return true
                 }
             }
@@ -399,7 +403,7 @@ class GuideActivity : Activity() {
         // A shortcut: the page read on the web, kept in this game's list.
         val name = url.removePrefix("https://").removePrefix("http://")
         val now = System.currentTimeMillis()
-        io.execute { runCatching { store.add(name, url, "link", null, now) } }
+        background { runCatching { store.add(name, url, "link", null, now) } }
         status.text = "Added to this game's guides."
         showBrowser(url)
     }
@@ -419,7 +423,7 @@ class GuideActivity : Activity() {
         val dir = gameDir(app, key)
         val ticket = ++opening
         watchOpening(ticket)
-        io.execute {
+        background {
             val loaded = GuideStore(dir)
             adoptOldGuide(app, loaded)
             main.post {
@@ -474,13 +478,13 @@ class GuideActivity : Activity() {
         val now = System.currentTimeMillis()
         if (guide.kind == "link") {
             reading = null
-            io.execute { runCatching { store.save(); store.opened(guide.id, now) } }
+            background { runCatching { store.save(); store.opened(guide.id, now) } }
             showBrowser(guide.source)
             return
         }
         status.text = "Opening ${guide.title}…"
         watchOpening(ticket)
-        io.execute {
+        background {
             runCatching { store.save(); store.opened(guide.id, now) }
             // The reader's page, made here: a long guide takes a moment.
             val made: Pair<GuideText.Page, String>? = if (guide.kind == "mht") null else try {
@@ -514,7 +518,7 @@ class GuideActivity : Activity() {
 
     private fun showList() {
         ++opening
-        io.execute { runCatching { store.save() } }
+        background { runCatching { store.save() } }
         show(Mode.LIST)
         listView.removeAllViews()
         val guides = store.list()
@@ -538,7 +542,7 @@ class GuideActivity : Activity() {
             })
             row.addView(button("Remove") {
                 if (reading?.id == guide.id) reading = null
-                io.execute {
+                background {
                     runCatching { store.remove(guide.id) }
                     main.post { if (!isDestroyed && mode == Mode.LIST) showList() }
                 }
@@ -664,7 +668,7 @@ class GuideActivity : Activity() {
         val content = saving.parts.toString()
         val now = System.currentTimeMillis()
         status.text = "Saving this guide for ${searchName(game)}…"
-        io.execute {
+        background {
             val guide = try {
                 store.add(saving.title, saving.first, saving.kind, content, now)
             } catch (error: Exception) {
@@ -699,7 +703,7 @@ class GuideActivity : Activity() {
     // ------------------------------------------------------------- life ---
 
     override fun onPause() {
-        if (::store.isInitialized) io.execute { runCatching { store.save() } }
+        if (::store.isInitialized) background { runCatching { store.save() } }
         super.onPause()
     }
 
@@ -736,7 +740,7 @@ class GuideActivity : Activity() {
         job = null
         if (::store.isInitialized) {
             val kept = store
-            io.execute { runCatching { kept.save() } }
+            background { runCatching { kept.save() } }
         }
         io.shutdown()
         if (::reader.isInitialized) reader.destroy()
