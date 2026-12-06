@@ -343,7 +343,7 @@ internal class SecondScreen(
         private fun infoText(info: SecondScreenArt.Info?): String {
             if (info == null || info.isEmpty()) {
                 return if (ScreenScraperAccount.login(context) == null)
-                    "Sign in to ScreenScraper in Library > Emulators for game info."
+                    "Sign in to ScreenScraper in Settings > Artwork for game info."
                 else "No game info found."
             }
             return buildString {

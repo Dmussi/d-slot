@@ -563,7 +563,7 @@ impl Engine {
                     self.persist_controls();
                     set_message("Controls reset to default.".into());
                 }
-                97 => self.overlay = ShelfOverlay::Settings { row: 4 },
+                97 => self.overlay = ShelfOverlay::Settings { row: settings_row(125) },
                 108 => self.overlay = ShelfOverlay::None,
                 _ => {}
             },

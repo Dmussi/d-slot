@@ -106,7 +106,7 @@ internal object SecondScreenArt {
         val game = gameName(uri)
         val file = pictureFile(context, kind, platform, game)
         if (file.isFile && file.length() > 0) return file
-        // An ES-DE install's own scrape first (Library > Emulators > ES-DE media).
+        // An ES-DE install's own scrape first (Settings > Artwork > ES-DE folder).
         EsdeMedia.picture(context, kind, platform, game)?.let { write(file, it); return file }
         if (freshMiss(file)) return null
         screenScraper(context, platform, uri)

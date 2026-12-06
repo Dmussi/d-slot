@@ -93,7 +93,7 @@ internal object ScreenScraperAccount {
         }
     }
 
-    /** Library > Emulators > ScreenScraper: sign in, test, or sign out. */
+    /** Settings > Artwork > ScreenScraper: sign in, test, or sign out. */
     fun openWindow(activity: Activity, onClose: () -> Unit) {
         val saved = login(activity)
         val dialog = SlotModalDialog(activity, "SCREENSCRAPER",

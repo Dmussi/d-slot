@@ -1321,14 +1321,21 @@ class MainActivity : Activity() {
                 16 -> requestLinkWifi()
                 17 -> toggleShareGbaSaves()
                 90 -> try {
-                    RetroArchLaunch.openWindow(this@MainActivity) {
+                    RetroArchLaunch.openWindow(this@MainActivity) { nativeExternalReturn() }
+                } catch (error: Exception) {
+                    nativeExternalReturn()
+                    SlotLog.e(TAG, "Cannot open Emulators", error)
+                }
+                // Settings > Artwork: ES-DE folder, ScreenScraper, second screen.
+                92 -> try {
+                    ArtworkSettings.openWindow(this@MainActivity) {
                         secondScreen.stop()
                         secondScreen.start()
                         nativeExternalReturn()
                     }
                 } catch (error: Exception) {
                     nativeExternalReturn()
-                    SlotLog.e(TAG, "Cannot open Emulators", error)
+                    SlotLog.e(TAG, "Cannot open Artwork", error)
                 }
                 91 -> try {
                     AppStore.openWindow(this@MainActivity) { nativeExternalReturn() }
@@ -4698,8 +4705,9 @@ class MainActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == EsdeMedia.REQUEST) {
-            // ES-DE's folder, picked over Library > Emulators (still open).
+            // ES-DE's folder, picked over Settings > Artwork (still open).
             EsdeMedia.picked(this, resultCode, data) { uri -> nativeReloadCartLabel(uri) }
+            ArtworkSettings.refresh(this)
             return
         }
         if (requestCode == SlotFolder.REQUEST) {

@@ -657,7 +657,7 @@ enum ShelfOverlay {
     Romm,
 }
 
-const MENU_TEXT: [&str; 191] = [
+const MENU_TEXT: [&str; 192] = [
     "MENU",                             // 0
     "Library",                          // 1
     "Cart Studio",                      // 2
@@ -854,6 +854,7 @@ const MENU_TEXT: [&str; 191] = [
     "Curvature",                          // 188, home consoles: a curved tube
     "Emulators",                          // 189, Library: built-in cores or RetroArch
     "Get Apps",                           // 190, Library: install and update apps (Obtainium lists)
+    "Artwork",                            // 191, Settings: ES-DE media, ScreenScraper, second screen
 ];
 
 /// Settings > Systems, top to bottom.
@@ -1576,12 +1577,22 @@ fn bezel_value(bezel: crate::settings::Bezel) -> usize {
 
 /// Gameplay page labels and the Settings keys they change, in row order.
 /// Settings: General, Systems, Controls, Gameplay, Emulation, Status Bar.
-// Interface, Systems, Gameplay, Emulation, Controls, then Handheld on a
-// console with a page of its own (the RG Rotate). Status Bar is under
+// Interface, Artwork, Systems, Gameplay, Emulation, Controls, then Handheld
+// on a console with a page of its own (the RG Rotate). Status Bar is under
 // Interface (Siham 2026-11-14).
-const SETTINGS_ROWS: [usize; 6] = [81, 117, 33, 49, 125, 146];
+const SETTINGS_ROWS: [usize; 7] = [81, ARTWORK_ROW, 117, 33, 49, 125, 146];
+/// Settings > Artwork: a window (MainActivity's UI action 92) for the ES-DE
+/// media folder, the ScreenScraper account and the second screen.
+const ARTWORK_ROW: usize = 191;
+const ARTWORK_ACTION: i32 = 92;
 fn settings_rows() -> &'static [usize] {
-    if rg_rotate() { &SETTINGS_ROWS } else { &SETTINGS_ROWS[..5] }
+    // Handheld is last, on the RG Rotate only.
+    if rg_rotate() { &SETTINGS_ROWS } else { &SETTINGS_ROWS[..SETTINGS_ROWS.len() - 1] }
+}
+/// A Settings row's place on the page, by its label (the first row when
+/// this page doesn't show it).
+fn settings_row(label: usize) -> usize {
+    settings_rows().iter().position(|&r| r == label).unwrap_or(0)
 }
 
 /// Settings > Interface: Theme, Wallpaper (its page), Recents, Game Titles,
@@ -5562,6 +5573,13 @@ impl Engine {
                                 },
                                 96 => match settings_rows().get(row).copied() {
                                     Some(81) => self.overlay = ShelfOverlay::GeneralSettings { row: 0 },
+                                    // A window over Settings, which sends
+                                    // ExternalReturn when it closes.
+                                    Some(ARTWORK_ROW) => if !self.external_pending {
+                                        UI_ACTION.lock().unwrap_or_else(|e| e.into_inner())
+                                            .push_back(ARTWORK_ACTION);
+                                        self.external_pending = true;
+                                    },
                                     Some(117) => self.overlay = ShelfOverlay::ScreenSettings { row: 0 },
                                     Some(33) => self.overlay = ShelfOverlay::GameplaySettings { row: 0 },
                                     Some(49) => self.overlay = ShelfOverlay::EmulationSettings { row: 0 },
@@ -5580,7 +5598,7 @@ impl Engine {
                                 21 | 22 | 96 => {
                                     self.cycle_general_row(row,code!=21,code==96);
                                 },
-                                97 => self.overlay = ShelfOverlay::Settings { row: 0 },
+                                97 => self.overlay = ShelfOverlay::Settings { row: settings_row(81) },
                                 108 => self.overlay = ShelfOverlay::None,
                                 _ => {}
                             },
@@ -5625,9 +5643,7 @@ impl Engine {
                                     Some(key) => self.change_setting(key, code != 21),
                                     None => {}
                                 },
-                                97 => self.overlay = ShelfOverlay::Settings {
-                                    row: settings_rows().iter().position(|&r| r == 146).unwrap_or(0),
-                                },
+                                97 => self.overlay = ShelfOverlay::Settings { row: settings_row(146) },
                                 108 => self.overlay = ShelfOverlay::None,
                                 _ => {}
                             },
@@ -5641,7 +5657,7 @@ impl Engine {
                                         platform:Self::screen_submenu_platform(row),row:0,
                                     };
                                 },
-                                97 => self.overlay = ShelfOverlay::Settings { row: 1 },
+                                97 => self.overlay = ShelfOverlay::Settings { row: settings_row(117) },
                                 108 => self.overlay = ShelfOverlay::None,
                                 _ => {}
                             },
@@ -5666,7 +5682,7 @@ impl Engine {
                                     row: move_menu_row(row, code, 3, self.menu_repeat_dispatch),
                                 },
                                 21 | 22 => self.change_setting(row + 10, code == 22),
-                                97 => self.overlay = ShelfOverlay::Settings { row: 3 },
+                                97 => self.overlay = ShelfOverlay::Settings { row: settings_row(49) },
                                 108 => self.overlay = ShelfOverlay::None,
                                 _ => {}
                             },
@@ -5675,7 +5691,7 @@ impl Engine {
                                     row: move_menu_row(row, code, GAMEPLAY_KEYS.len(), self.menu_repeat_dispatch),
                                 },
                                 21 | 22 => self.change_setting(GAMEPLAY_KEYS[row], code == 22),
-                                97 => self.overlay = ShelfOverlay::Settings { row: 2 },
+                                97 => self.overlay = ShelfOverlay::Settings { row: settings_row(33) },
                                 108 => self.overlay = ShelfOverlay::None,
                                 _ => {}
                             },

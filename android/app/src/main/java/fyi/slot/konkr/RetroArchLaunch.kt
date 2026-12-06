@@ -227,7 +227,8 @@ internal object RetroArchLaunch {
         "Couldn't open $name."
     }
 
-    /** Library > Emulators: one row per system, Built-in or RetroArch. */
+    /** Library > Emulators: the RetroArch build, then one row per system and
+     *  its emulator. Artwork and the second screen are in Settings > Artwork. */
     fun openWindow(activity: Activity, onClose: () -> Unit) {
         val present = installed(activity)
         val message = if (present.isEmpty()) {
@@ -240,28 +241,12 @@ internal object RetroArchLaunch {
             val current = present.indexOf(chosenPackage(activity)).coerceAtLeast(0)
             dialog.addChoice("RETROARCH", present, current) { setPackage(activity, present[it]) }
         }
-        if (SecondScreen.available(activity)) {
-            dialog.addChoice("SECOND SCREEN", listOf("Off", "Cart & info"),
-                if (SecondScreen.enabled(activity)) 1 else 0) {
-                SecondScreen.setEnabled(activity, it == 1)
-            }
-        }
         for ((platform, name) in SYSTEM_NAMES.filter { Systems.row(it.first) != null }) {
             val options = options(activity, platform)
             val current = options.indexOfFirst { it.first == choice(activity, platform) }.coerceAtLeast(0)
             dialog.addChoice(name.uppercase(Locale.ROOT), options.map { it.second }, current) {
                 setChoice(activity, platform, options[it].first)
             }
-        }
-        // Art and info an ES-DE install already scraped, read first.
-        val esde = EsdeMedia.folderName(activity)
-        dialog.addButton(if (esde.isBlank()) "ES-DE MEDIA: CHOOSE FOLDER" else "ES-DE MEDIA: $esde") {
-            EsdeMedia.pick(activity)
-        }
-        // Labels: the player's own ScreenScraper account, over this window.
-        val account = ScreenScraperAccount.user(activity)
-        dialog.addButton(if (account.isBlank()) "SCREENSCRAPER: SIGN IN" else "SCREENSCRAPER: $account") {
-            ScreenScraperAccount.openWindow(activity) { }
         }
         dialog.addButton("DONE") { dialog.dismiss() }
         dialog.show()

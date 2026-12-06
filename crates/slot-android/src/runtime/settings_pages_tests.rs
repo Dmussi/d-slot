@@ -88,3 +88,13 @@ fn a_paused_game_offers_only_what_its_core_does() {
     assert!(core_cheats_offered(Platform::NeoGeo, Core::FbNeo));
     assert!(!core_cheats_offered(Platform::NeoGeo, Core::Geolith));
 }
+
+/// Settings > Artwork (the ES-DE folder, ScreenScraper and the second
+/// screen) comes right after Interface, and every page's B comes back to
+/// its own row.
+#[test]
+fn artwork_follows_interface_in_settings() {
+    assert_eq!(MENU_TEXT[ARTWORK_ROW], "Artwork");
+    assert_eq!(&SETTINGS_ROWS[..2], &[81, ARTWORK_ROW]);
+    assert_eq!(SETTINGS_ROWS.last(), Some(&146), "Handheld last, on the RG Rotate only");
+}
