@@ -1108,6 +1108,7 @@ struct Engine {
     touch: Option<touch::Touch>,
     shelves_grid: shelves_grid::GridState,
     profile_page: profile_page::State,
+    shelf_badge: shelf_badge::State,
     /// The shelf drawn as a grid (Interface > Shelf View).
     shelf_grid: shelf_grid::ShelfGrid,
     /// The cart flying between the shelf and Cart Studio (cart_studio.rs).
@@ -1698,6 +1699,7 @@ impl Engine {
             touch: None,
             shelves_grid: Default::default(),
             profile_page: Default::default(),
+            shelf_badge: Default::default(),
             shelf_grid: Default::default(),
             menu_origin: None,
             studio_flight: None,
@@ -2299,6 +2301,7 @@ impl Engine {
             }
             Input::ExternalReturn => {
                 self.profile_page.look_again();
+                self.shelf_badge.look_again();
                 if self.external_pending {
                     self.external_pending = false;
                     self.menu_held = None;
@@ -4900,6 +4903,7 @@ impl Engine {
         drop(shown);
         let title_at = Instant::now();
         self.refresh_selected_title();
+        self.prepare_shelf_badge();
         crate::frame_watch::span(crate::frame_watch::SPAN_TITLE, title_at.elapsed());
         let focus_at = Instant::now();
         self.persist_focus_if_idle();
@@ -5064,6 +5068,8 @@ impl Engine {
                 dslot_ui::draw_slot_title_scrolled(self.selected_title_face,alpha,title_shift,&mut commands);
             }
             if shelf_ink.is_some() { commands.push(Draw::Ink(None)); }
+            // The chosen game's RetroAchievements badge comes and goes as its title.
+            self.draw_shelf_badge(name.map_or(1.0,|(_,elapsed,_)|slot_title_alpha(elapsed)), grid_look.as_ref(), &mut commands);
             commands.append(&mut studio_return);
         } else {
             let cart = &shelf.carts[shelf.index];
@@ -5604,6 +5610,7 @@ mod carousel_delete;
 mod touch;
 mod shelves_grid;
 mod profile_page;
+mod shelf_badge;
 mod shelf_grid;
 use carousel_delete::VIDEO_RACK;
 #[cfg(all(test, target_os = "linux"))]

@@ -123,6 +123,22 @@ pub(super) struct GridLook {
     corners: Option<[dslot_gfx::TexId; 4]>,
 }
 
+impl GridLook {
+    /// The chosen cart's frame and how much of it shows (0 to 1), for what
+    /// sits on it (the RetroAchievements badge); none while the cart is away.
+    pub(super) fn chosen_frame(&self, shelf: &Shelf) -> Option<([f32; 4], f32)> {
+        if self.hidden { return None; }
+        let (x, y, w, h) = cell_box(&self.layout, self.chosen, self.scroll);
+        let shown = (y + h).min(BOTTOM) - y.max(TOP);
+        if shown <= 0.0 { return None; }
+        let k = RESTING + (1.0 - RESTING) * self.grow;
+        let (cx, cy, cw, ch) = shelf.cart_in_box(self.chosen, x + self.shake + PAD, y + PAD,
+            w - 2.0 * PAD, h - 2.0 * PAD, k)?;
+        Some(([cx - FRAME, cy - FRAME, cw + 2.0 * FRAME, ch + 2.0 * FRAME],
+            (shown / h).clamp(0.0, 1.0).powi(2) * self.grow))
+    }
+}
+
 impl ShelfGrid {
     pub(super) fn forget(&mut self) {
         self.placed = None;

@@ -65,6 +65,7 @@ mod controls;
 mod recents;
 mod favorites;
 mod profile;
+mod achievements;
 mod selection;
 mod later_write;
 // Directly compile the original Cart Studio No-Intro DAT matching code and tests.
