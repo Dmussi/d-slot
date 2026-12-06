@@ -89,6 +89,27 @@ fn a_paused_game_offers_only_what_its_core_does() {
     assert!(!core_cheats_offered(Platform::NeoGeo, Core::Geolith));
 }
 
+/// D-Slot's APK has no built-in cores: Settings and Library leave out the
+/// pages and rows that only set those cores up, and keep everything else.
+#[test]
+fn without_built_in_cores_the_menus_are_a_frontend_s() {
+    let labels = |rows: &[usize]| rows.iter().map(|&r| MENU_TEXT[r]).collect::<Vec<_>>();
+    assert_eq!(labels(settings_rows_for(false, false)), ["Interface", "Artwork", "Controls"]);
+    assert_eq!(labels(settings_rows_for(false, true)), ["Interface", "Artwork", "Controls", "Handheld"]);
+    assert_eq!(labels(settings_rows_for(true, false)),
+        ["Interface", "Artwork", "SYSTEMS", "GAMEPLAY", "Emulation", "Controls"]);
+    assert_eq!(settings_rows_for(true, true).last(), Some(&146), "Handheld last on the RG Rotate");
+    assert_eq!(labels(library_rows_for(false)), ["D-Slot Folder", "Choose ROM Folder", "Saves & States",
+        "Emulators", "Get Apps", "RomM Server", "Refresh Library"]);
+    assert!(library_rows_for(true).contains(&LIBRARY_BIOS_FOLDER));
+    assert_eq!(library_rows_for(true)[LIBRARY_SLOT_ROW], 149);
+    assert_eq!(library_rows_for(false)[LIBRARY_SLOT_ROW], 149);
+    // Every row the Settings page handles is one it can show.
+    for rows in [settings_rows_for(false, true), settings_rows_for(true, true)] {
+        assert!(rows.iter().all(|row| [81, ARTWORK_ROW, 117, 33, 49, 125, 146].contains(row)));
+    }
+}
+
 /// Settings > Artwork (the ES-DE folder, ScreenScraper and the second
 /// screen) comes right after Interface, and every page's B comes back to
 /// its own row.

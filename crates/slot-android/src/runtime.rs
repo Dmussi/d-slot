@@ -1581,13 +1581,21 @@ fn bezel_value(bezel: crate::settings::Bezel) -> usize {
 // on a console with a page of its own (the RG Rotate). Status Bar is under
 // Interface (Siham 2026-11-14).
 const SETTINGS_ROWS: [usize; 7] = [81, ARTWORK_ROW, 117, 33, 49, 125, 146];
+/// D-Slot's APK, which has no built-in cores: Systems, Gameplay and
+/// Emulation only set up those cores (their shaders, bezels, default core,
+/// fast forward, rewind, run-ahead...), so they are left out.
+const FRONTEND_SETTINGS_ROWS: [usize; 4] = [81, ARTWORK_ROW, 125, 146];
 /// Settings > Artwork: a window (MainActivity's UI action 92) for the ES-DE
 /// media folder, the ScreenScraper account and the second screen.
 const ARTWORK_ROW: usize = 191;
 const ARTWORK_ACTION: i32 = 92;
 fn settings_rows() -> &'static [usize] {
+    settings_rows_for(built_in_cores(), rg_rotate())
+}
+fn settings_rows_for(cores: bool, rotate: bool) -> &'static [usize] {
+    let rows: &'static [usize] = if cores { &SETTINGS_ROWS } else { &FRONTEND_SETTINGS_ROWS };
     // Handheld is last, on the RG Rotate only.
-    if rg_rotate() { &SETTINGS_ROWS } else { &SETTINGS_ROWS[..SETTINGS_ROWS.len() - 1] }
+    if rotate { rows } else { &rows[..rows.len() - 1] }
 }
 /// A Settings row's place on the page, by its label (the first row when
 /// this page doesn't show it).
@@ -1629,15 +1637,32 @@ fn percent_value(percent: u8) -> usize {
 /// the Dmussi fork, Get Apps in D-Slot): D-Slot Folder, ROM, BIOS, Saves &
 /// States, Emulators, Get Apps, RomM Server, Refresh Library.
 const LIBRARY_ROWS: [usize; 8] = [149, 6, 24, 150, 189, 190, 135, 9];
+/// D-Slot's APK, without built-in cores: no BIOS folder, whose files are
+/// only staged for those cores (other emulators keep their own BIOS).
+const FRONTEND_LIBRARY_ROWS: [usize; 7] = [149, 6, 150, 189, 190, 135, 9];
+fn library_rows() -> &'static [usize] {
+    library_rows_for(built_in_cores())
+}
+fn library_rows_for(cores: bool) -> &'static [usize] {
+    if cores { &LIBRARY_ROWS } else { &FRONTEND_LIBRARY_ROWS }
+}
+/// A Library row's place on the page, by its label.
+fn library_row(label: usize) -> usize {
+    library_rows().iter().position(|&r| r == label).unwrap_or(0)
+}
+/// D-Slot Folder: first on both pages, its place shown at right.
 const LIBRARY_SLOT_ROW: usize = 0;
-const LIBRARY_SAVES_ROW: usize = 3;
+/// Library's rows by label.
+const LIBRARY_ROM_FOLDER: usize = 6;
+const LIBRARY_BIOS_FOLDER: usize = 24;
+const LIBRARY_SAVES: usize = 150;
 /// Emulators: which systems slot. plays itself and which it hands to the
 /// player's own RetroArch (MainActivity's UI action 90, its window).
-const LIBRARY_EMULATORS_ROW: usize = 4;
+const LIBRARY_EMULATORS: usize = 189;
 /// Get Apps: emulators and other apps from Obtainium lists (UI action 91).
-const LIBRARY_GET_APPS_ROW: usize = 5;
-const LIBRARY_ROMM_ROW: usize = 6;
-const LIBRARY_REFRESH_ROW: usize = 7;
+const LIBRARY_GET_APPS: usize = 190;
+const LIBRARY_ROMM: usize = 135;
+const LIBRARY_REFRESH: usize = 9;
 /// Library > Saves & States: Save Folder, Save State Folder, Share Core
 /// Saves, Sync Saves with RomM.
 const SAVES_ROWS: [usize; 5] = [7, 8, 79, 152, 174];
@@ -3340,7 +3365,7 @@ impl Engine {
         let long = quick_value_face(&if percent == 101 { "PREPARING".to_owned() }
             else if percent == 100 { "FINALIZING".to_owned() }
             else { format!("COPYING {percent}%") }, true);
-        let label = self.menu_textures[LIBRARY_ROWS[LIBRARY_SLOT_ROW]].1 as f32 * 0.79;
+        let label = self.menu_textures[library_rows()[LIBRARY_SLOT_ROW]].1 as f32 * 0.79;
         let room = out_w() as f32 - 34.0 - 37.0 - label - 24.0;
         let face = if long.w as f32 * 0.79 <= room { long }
             else { quick_value_face(&if percent == 101 { "PREP…".to_owned() }
@@ -5501,25 +5526,25 @@ impl Engine {
                             },
                             ShelfOverlay::Library { row } => match code {
                                 19 | 20 | 102 | 103 => {
-                                    let n = LIBRARY_ROWS.len();
+                                    let n = library_rows().len();
                                     let next = move_menu_row(row, code, n, self.menu_repeat_dispatch);
                                     self.overlay = ShelfOverlay::Library { row: next };
                                 }
-                                96 if row == LIBRARY_SAVES_ROW =>
+                                96 if row == library_row(LIBRARY_SAVES) =>
                                     self.overlay = ShelfOverlay::SavesStates { row: 0 },
                                 // RomM, after Saves & States (Siham 2026-11-16).
-                                96 if row == LIBRARY_ROMM_ROW && !self.external_pending => self.open_romm(),
-                                96 if !self.external_pending => if let Some(action) = match row {
-                                    // slot. Folder (its window, then Android's
+                                96 if row == library_row(LIBRARY_ROMM) && !self.external_pending => self.open_romm(),
+                                96 if !self.external_pending => if let Some(action) = match library_rows().get(row).copied() {
+                                    // D-Slot Folder (its window, then Android's
                                     // picker), ROM, BIOS, Refresh.
-                                    LIBRARY_SLOT_ROW => Some(70),
-                                    1 => Some(1),
-                                    2 => Some(4),
+                                    Some(149) => Some(70),
+                                    Some(LIBRARY_ROM_FOLDER) => Some(1),
+                                    Some(LIBRARY_BIOS_FOLDER) => Some(4),
                                     // Emulators: a window over Library, which
                                     // sends ExternalReturn when it closes.
-                                    LIBRARY_EMULATORS_ROW => Some(90),
-                                    LIBRARY_GET_APPS_ROW => Some(91),
-                                    LIBRARY_REFRESH_ROW => Some(2),
+                                    Some(LIBRARY_EMULATORS) => Some(90),
+                                    Some(LIBRARY_GET_APPS) => Some(91),
+                                    Some(LIBRARY_REFRESH) => Some(2),
                                     _ => None,
                                 } {
                                     UI_ACTION.lock().unwrap_or_else(|e| e.into_inner())
@@ -5556,7 +5581,7 @@ impl Engine {
                                         .push_back(if row == 0 { 5 } else { 6 });
                                     self.external_pending = true;
                                 }
-                                97 => self.overlay = ShelfOverlay::Library { row: LIBRARY_SAVES_ROW },
+                                97 => self.overlay = ShelfOverlay::Library { row: library_row(LIBRARY_SAVES) },
                                 108 => self.overlay = ShelfOverlay::None,
                                 _ => {}
                             },
@@ -5923,7 +5948,9 @@ impl Engine {
     /// the middle cart up, touch.rs).
     pub(super) fn open_core_picker(&mut self) {
         let Some(selected) = self.shelves[self.active].carts.get(self.shelves[self.active].index) else { return };
-        if !slot_ui::cart_opens(selected) {
+        // No built-in cores (D-Slot's APK): nothing to pick, the cart
+        // shakes (a swipe up on a touchscreen came here too).
+        if !slot_ui::cart_opens(selected) || !built_in_cores() {
             // One core only: the cart shakes, as on an empty shelf
             // (Siham 2026-11-22).
             self.refusal = Some(slot_ui::Refusal::started(self.born.elapsed().as_millis() as u64));
@@ -9729,10 +9756,11 @@ impl Engine {
             }
             ShelfOverlay::Library { row } => {
                 let values = self.library_value_faces();
-                let scales = self.value_row_scales(&LIBRARY_ROWS, &values);
-                self.draw_menu_rows(5, &LIBRARY_ROWS, row, &scales, out);
-                self.draw_page_values(5, &LIBRARY_ROWS, row, &values, &scales, out);
-                self.draw_menu_chrome(5, LIBRARY_ROWS.len(), row, false, out);
+                let rows = library_rows();
+                let scales = self.value_row_scales(rows, &values);
+                self.draw_menu_rows(5, rows, row, &scales, out);
+                self.draw_page_values(5, rows, row, &values, &scales, out);
+                self.draw_menu_chrome(5, rows.len(), row, false, out);
             }
             ShelfOverlay::SavesStates { row } => {
                 let values = self.saves_value_faces();
@@ -10430,7 +10458,7 @@ impl Engine {
         // Keep animation entirely in rendering: never delay controller input.
         let (kind, selected, count) = match self.overlay {
             ShelfOverlay::Menu { row } => (1u8, row, 6usize),
-            ShelfOverlay::Library { row } => (2u8, row, LIBRARY_ROWS.len()),
+            ShelfOverlay::Library { row } => (2u8, row, library_rows().len()),
             ShelfOverlay::SavesStates { row } => (33u8, row, SAVES_ROWS.len()),
             ShelfOverlay::GameMenu { row } => (3u8, row, self.game_menu_rows().len()),
             ShelfOverlay::PauseSettings { row } => (13u8, row, self.pause_settings_rows().len()),

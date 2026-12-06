@@ -714,6 +714,9 @@ class MainActivity : Activity() {
     private fun suggestBiosFolder() {
         val path = biosAfterRoms ?: return
         biosAfterRoms = null
+        // D-Slot's APK has no built-in cores to stage BIOS for (Library has
+        // no BIOS folder row there): the folder isn't asked for.
+        if (!carriesCores) return
         if (getSharedPreferences(PREFS, MODE_PRIVATE).contains(BIOS_ROOT) || isDestroyed || nativeIsPlaying()) return
         val volume = slotFolder.volume() ?: return
         SlotToast.makeText(this, "Now choose your BIOS folder.", Toast.LENGTH_LONG).show()

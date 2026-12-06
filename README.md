@@ -27,7 +27,8 @@ Everything else is slot.'s: the cartridge shelf and its animations, Cart Studio,
 2. Choose your ROM folder (on internal storage or an SD card, so emulators can open the games).
 3. *Library › Saves & States*: point them at your synced RetroArch folders if you use Syncthing.
 4. *Library › Get Apps*: install the emulators you need.
-5. *Library › Emulators*: pick each system's emulator, sign in to ScreenScraper, and choose your ES-DE folder if you have one.
+5. *Library › Emulators*: pick each system's emulator.
+6. *Settings › Artwork*: sign in to ScreenScraper, and choose your ES-DE folder if you have one.
 
 ## Building
 
@@ -102,13 +103,12 @@ The KONKR's round top button is the **slot. cap**. On a Retroid Pocket, it's the
 | Tap the slot. cap or **SELECT + X** | Open the game menu |
 | Hold the slot. cap or **SELECT + START** | Save and eject |
 | **SELECT + Y** | Screen menu |
-| **START** (on the shelf) | Main menu |
-| **SELECT** (on the shelf) | Choose the core for a game |
+| **SELECT** (on the shelf) | Main menu |
 | **B** (on the shelf) | Open Shelves, to jump to another system |
 
 On a touchscreen, swipe through your cartridges, tap or pull down the middle cart to insert it, push it up to select a core, or hold a cartridge to open Cart Studio.
 
-All shortcuts can be customized in **START → Settings → Controls → Hotkeys**.
+All shortcuts can be customized in **SELECT → Settings → Controls → Hotkeys**.
 
 ## Documentation
 
