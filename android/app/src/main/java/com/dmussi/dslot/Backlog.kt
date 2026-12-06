@@ -7,7 +7,8 @@ import java.io.File
  * Where each game stands for its player (D-Slot's profile, Dmussi
  * 2026-12-06): in the backlog, being played, beaten, completed or dropped.
  * Chosen in LAUNCH WITH (START on a game), counted on the systems page's
- * PROFILE tab (crates/dslot-android/src/profile.rs reads the same file).
+ * PROFILE tab (crates/dslot-android/src/profile.rs reads the same file,
+ * and writes it when a status is changed from the tab's lists).
  * Keyed by the game's portable name (GameKeys.name), as PlayStats, so it
  * follows the game through rescans. Pure, no Android: the JVM tests cover it.
  */
@@ -21,7 +22,12 @@ internal object Backlog {
 
     private val lock = Any()
     private var loadedFrom: File? = null
+    /** The file's date and size when it was read or written here: the
+     *  profile page writes it too, and then it is read again. */
+    private var loadedStamp = 0L
     private val all = HashMap<String, String>()
+
+    private fun stamp(file: File): Long = file.lastModified() * 31 + file.length()
 
     /** A status's place in STATUSES; none's for one the list doesn't have. */
     fun index(status: String?): Int = STATUSES.indexOfFirst { it.first == status }.coerceAtLeast(0)
@@ -48,10 +54,12 @@ internal object Backlog {
 
     private fun ensure(dir: File) {
         val file = File(dir, FILE)
-        if (loadedFrom == file) return
+        val now = stamp(file)
+        if (loadedFrom == file && loadedStamp == now) return
         all.clear()
         try { if (file.isFile) all.putAll(decode(file.readText(Charsets.UTF_8))) } catch (_: Exception) { }
         loadedFrom = file
+        loadedStamp = now
     }
 
     fun get(dir: File, key: String): String? = synchronized(lock) {
@@ -72,6 +80,7 @@ internal object Backlog {
                 val temp = File(dir, "$FILE.tmp")
                 temp.writeText(encode(all), Charsets.UTF_8)
                 if (!temp.renameTo(file)) temp.delete()
+                loadedStamp = stamp(file)
             } catch (_: Exception) { }
         }
     }

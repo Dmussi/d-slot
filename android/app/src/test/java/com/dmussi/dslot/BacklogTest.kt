@@ -47,4 +47,29 @@ class BacklogTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test fun aFileChangedByTheProfilePageIsReadAgain() {
+        val dir = File(System.getProperty("java.io.tmpdir"), "dslot-backlog-out-${System.nanoTime()}")
+        try {
+            Backlog.set(dir, "gba/emerald.gba", "playing")
+            assertEquals("playing", Backlog.get(dir, "gba/emerald.gba"))
+            // The Rust side writes the whole file (profile.rs set_status).
+            val file = File(dir, Backlog.FILE)
+            file.writeText("""{"gba/emerald.gba":"completed","nes/zelda.nes":"backlog"}""")
+            assertEquals("completed", Backlog.get(dir, "gba/emerald.gba"))
+            assertEquals("backlog", Backlog.get(dir, "nes/zelda.nes"))
+            // The same size a moment later: the date alone says it changed.
+            file.writeText("""{"gba/emerald.gba":"completed","nes/zelda.nes":"dropped"}""")
+            file.setLastModified(file.lastModified() + 2000)
+            assertEquals("dropped", Backlog.get(dir, "nes/zelda.nes"))
+            // A status set here goes on top of what was written there.
+            Backlog.set(dir, "nes/zelda.nes", "")
+            assertEquals(mapOf("gba/emerald.gba" to "completed"), Backlog.decode(file.readText()))
+            // The file gone: nothing is tracked.
+            file.delete()
+            assertNull(Backlog.get(dir, "gba/emerald.gba"))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

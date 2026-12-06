@@ -33,6 +33,16 @@ pub const STATUSES: [(&str, &str); 5] = [
     ("completed", "Completed"), ("dropped", "Dropped"),
 ];
 
+/// The BACKLOG card's name: the page finds its rows by it.
+pub const BACKLOG_TITLE: &str = "BACKLOG";
+
+/// What a game's status can be changed to, as Backlog.kt offers them: the
+/// first is none, which takes the game out of the file.
+pub const CHOICES: [(&str, &str); 6] = [
+    ("", "Not tracked"), ("backlog", "Backlog"), ("playing", "Playing"),
+    ("beaten", "Beaten"), ("completed", "Completed"), ("dropped", "Dropped"),
+];
+
 /// The player's own card (Profile.kt).
 #[derive(Deserialize, Default, Clone, Debug, PartialEq)]
 pub struct Card {
@@ -198,6 +208,63 @@ fn stem_of(key: &str) -> String {
     out
 }
 
+/// One game of a status's list.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Listed {
+    /// Its portable name, as backlog.json keys it.
+    pub key: String,
+    pub title: String,
+    /// Its system's name, or nothing when the folder is no system's.
+    pub system: String,
+    /// Its play time, or nothing when it has none.
+    pub time: String,
+}
+
+/// The games marked `status`, by title. `title` as for page(): a game the
+/// library no longer holds still shows, by its file's name.
+pub fn listed(files: &Files, title: &dyn Fn(&str) -> Option<String>, status: &str) -> Vec<Listed> {
+    let mut games: Vec<Listed> = files.backlog.iter().filter(|(_, v)| *v == status).map(|(key, _)| Listed {
+        key: key.clone(),
+        title: title(key).filter(|t| !t.trim().is_empty()).unwrap_or_else(|| stem_of(key)),
+        system: system_of(key).map_or(String::new(), |p| p.name().to_string()),
+        time: files.stats.get(key).filter(|s| s.ms > 0).map_or(String::new(), |s| short(s.ms)),
+    }).collect();
+    games.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()).then(a.key.cmp(&b.key)));
+    games
+}
+
+/// The backlog with `key` set to `status`; none, or a status the list
+/// doesn't have, takes the game out (Backlog.changed).
+pub fn changed(mut backlog: BTreeMap<String, String>, key: &str, status: &str) -> BTreeMap<String, String> {
+    if STATUSES.iter().any(|(id, _)| *id == status) {
+        backlog.insert(key.to_string(), status.to_string());
+    } else {
+        backlog.remove(key);
+    }
+    backlog
+}
+
+/// backlog.json as Backlog.decode reads it: only the statuses it knows.
+fn backlog_of(bytes: &[u8]) -> BTreeMap<String, String> {
+    let all: BTreeMap<String, serde_json::Value> = serde_json::from_slice(bytes).unwrap_or_default();
+    all.into_iter().filter_map(|(key, value)| {
+        let status = value.as_str()?;
+        STATUSES.iter().any(|(id, _)| *id == status).then(|| (key, status.to_string()))
+    }).collect()
+}
+
+/// Sets one game's status in backlog.json, the file Backlog.kt keeps:
+/// {"<game key>":"<status id>"}, the keys in order, written whole and
+/// atomically. The file is read first, so a status chosen in LAUNCH WITH
+/// a moment ago stays. The backlog as written.
+pub fn set_status(root: &Path, key: &str, status: &str) -> std::io::Result<BTreeMap<String, String>> {
+    let file = root.join(BACKLOG_FILE);
+    let now = changed(std::fs::read(&file).map(|bytes| backlog_of(&bytes)).unwrap_or_default(), key, status);
+    std::fs::create_dir_all(root)?;
+    dslot_store::atomic_write(&file, &serde_json::to_vec(&now).map_err(std::io::Error::other)?)?;
+    Ok(now)
+}
+
 /// The page for these files. `title` is the library's name for a game's
 /// portable name, when it still has it; `now` in ms since 1970.
 pub fn page(files: &Files, title: &dyn Fn(&str) -> Option<String>, now: i64) -> Page {
@@ -249,7 +316,7 @@ pub fn page(files: &Files, title: &dyn Fn(&str) -> Option<String>, now: i64) -> 
         last.rows.push(Row { left: name_of(key), right: ago(stat.last, now) });
     }
 
-    let mut backlog = Section { title: "BACKLOG".into(), rows: Vec::new(), note: None };
+    let mut backlog = Section { title: BACKLOG_TITLE.into(), rows: Vec::new(), note: None };
     let marked = files.backlog.values().filter(|v| STATUSES.iter().any(|(id, _)| id == v)).count();
     if marked == 0 {
         backlog.note = Some("START on a game, then Status.".into());
@@ -346,6 +413,67 @@ mod tests {
         assert_eq!(section(&page, "PLAYING NOW").rows, [Row { left: "Metroid Fusion".into(), right: "2h 05m".into() }]);
         // No account: the section says how to add one.
         assert!(section(&page, "RETROACHIEVEMENTS").note.is_some());
+    }
+
+    #[test]
+    fn a_status_lists_its_games_by_title() {
+        let mut f = files();
+        f.backlog.insert("gba/pokemon emerald (usa).gba".into(), "playing".into());
+        f.backlog.insert("pico8/celeste.p8".into(), "playing".into());
+        f.backlog.insert("nowhere.bin".into(), "playing".into());
+        let known = |key: &str| (key == "gba/pokemon emerald (usa).gba").then(|| "Pokemon Emerald".to_string());
+        let games = listed(&f, &known, "playing");
+        // By title; the library's where it has one, the file's otherwise.
+        assert_eq!(games.iter().map(|g| g.title.as_str()).collect::<Vec<_>>(),
+            ["Celeste", "Metroid Fusion", "Nowhere", "Pokemon Emerald"]);
+        assert_eq!(games[1], Listed { key: "gba/metroid fusion.gba".into(), title: "Metroid Fusion".into(),
+            system: "Game Boy Advance".into(), time: "2h 05m".into() });
+        // A folder that is no system's, and a game never played.
+        assert_eq!((games[2].system.as_str(), games[2].time.as_str()), ("", ""));
+        // Played once with no time counted: no time shown.
+        assert_eq!(listed(&f, &known, "backlog")[0].time, "");
+        assert!(listed(&f, &known, "dropped").is_empty() && listed(&f, &known, "nonsense").len() == 1);
+    }
+
+    #[test]
+    fn a_status_is_set_changed_and_taken_away() {
+        let all = changed(BTreeMap::new(), "gba/emerald.gba", "playing");
+        assert_eq!(all.get("gba/emerald.gba").map(String::as_str), Some("playing"));
+        let all = changed(all, "gba/emerald.gba", "beaten");
+        assert_eq!(all.get("gba/emerald.gba").map(String::as_str), Some("beaten"));
+        // Not tracked, or a status the list doesn't have, takes the game out.
+        assert!(changed(all.clone(), "gba/emerald.gba", "").is_empty());
+        assert!(changed(all, "gba/emerald.gba", "someday").is_empty());
+        // Every choice but the first is a status the page counts (Backlog.kt).
+        assert_eq!(CHOICES[0].0, "");
+        assert!(CHOICES[1..].iter().all(|choice| STATUSES.contains(choice)) && CHOICES.len() == STATUSES.len() + 1);
+    }
+
+    #[test]
+    fn the_backlog_file_is_written_as_the_android_side_keeps_it() {
+        let dir = std::env::temp_dir().join(format!("dslot-backlog-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        // No folder yet: it is made.
+        set_status(&dir, "snes/super metroid.sfc", "completed").unwrap();
+        set_status(&dir, "gba/a \"b\".gba", "playing").unwrap();
+        let text = std::fs::read_to_string(dir.join(BACKLOG_FILE)).unwrap();
+        assert_eq!(text, r#"{"gba/a \"b\".gba":"playing","snes/super metroid.sfc":"completed"}"#);
+        assert_eq!(load(&dir).backlog.len(), 2);
+        // What the Android side wrote meanwhile stays (its slashes escaped,
+        // as org.json writes them); what it would drop is dropped.
+        std::fs::write(dir.join(BACKLOG_FILE), r#"{"nes\/zelda.nes":"backlog","gba\/x.gba":"someday","n":3}"#).unwrap();
+        let now = set_status(&dir, "snes/super metroid.sfc", "beaten").unwrap();
+        assert_eq!(now.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect::<Vec<_>>(),
+            [("nes/zelda.nes", "backlog"), ("snes/super metroid.sfc", "beaten")]);
+        assert_eq!(load(&dir).backlog, now);
+        // Not tracked takes it out; no temporary file is left behind.
+        set_status(&dir, "snes/super metroid.sfc", "").unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join(BACKLOG_FILE)).unwrap(), r#"{"nes/zelda.nes":"backlog"}"#);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        // A broken file is an empty one.
+        std::fs::write(dir.join(BACKLOG_FILE), "{").unwrap();
+        assert_eq!(set_status(&dir, "a", "dropped").unwrap().len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
