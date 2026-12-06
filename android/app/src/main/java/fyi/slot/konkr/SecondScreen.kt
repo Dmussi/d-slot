@@ -42,6 +42,11 @@ internal class SecondScreen(
      *  making them, and D-Slot stops answering). */
     private var lostAt = 0L
     private var lostInARow = 0
+    /** When the Guide page opened the guide (it takes a moment to start). */
+    private var guideOpenedAt = 0L
+
+    private fun guideUp(): Boolean = GuideActivity.onSecondScreen() ||
+        SystemClock.uptimeMillis() - guideOpenedAt < GUIDE_START_MS
 
     private val poll = object : Runnable {
         override fun run() {
@@ -74,7 +79,7 @@ internal class SecondScreen(
             .firstOrNull { it.displayId != Display.DEFAULT_DISPLAY && it.state != Display.STATE_OFF }
 
     private fun attach() {
-        if (panel != null) return
+        if (panel != null || guideUp()) return
         if (lostAt != 0L) {
             val wait = if (lostInARow >= 3) LOST_GIVE_UP_MS else LOST_WAIT_MS
             if (SystemClock.uptimeMillis() - lostAt < wait) return
@@ -82,7 +87,14 @@ internal class SecondScreen(
         val display = secondDisplay() ?: return
         panel = try {
             Panel(activity, display) { cart ->
-                GuideActivity.open(activity, SecondScreenArt.gameName(cart.uri), cart.system)
+                // The picture goes first (Android draws a presentation above
+                // any activity on its display: the guide opened under it,
+                // hidden), and stays away while the guide is up.
+                guideOpenedAt = SystemClock.uptimeMillis()
+                handler.post {
+                    detach()
+                    GuideActivity.open(activity, SecondScreenArt.gameName(cart.uri), cart.system)
+                }
             }
                 .also { made ->
                     // Android dismisses a presentation itself when its display
@@ -118,6 +130,7 @@ internal class SecondScreen(
     }
 
     private fun refresh() {
+        if (guideUp()) { if (panel != null) detach(); return }
         val view = panel ?: run { attach(); panel } ?: return
         val line = try { selected() } catch (_: Throwable) { null }
         if (line == shown) return
@@ -384,6 +397,7 @@ internal class SecondScreen(
         private const val TAG = "SecondScreen"
         private const val POLL_MS = 200L
         private const val LOST_WAIT_MS = 2_000L
+        private const val GUIDE_START_MS = 3_000L
         private const val LOST_GIVE_UP_MS = 60_000L
         private const val PREFS = "slot_second_screen"
         private const val KEY_ON = "on"

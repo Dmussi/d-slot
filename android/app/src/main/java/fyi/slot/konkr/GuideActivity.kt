@@ -430,6 +430,16 @@ class GuideActivity : Activity() {
             if (guide.intent.getBooleanExtra(EXTRA_BESIDE_GAME, false)) guide.finishAndRemoveTask()
         }
 
+        /** The guide is up on the second screen. The second screen's own
+         *  picture (a presentation, which Android draws above any activity
+         *  on that display) stays away meanwhile, or it hid the guide. */
+        fun onSecondScreen(): Boolean =
+            current?.get()?.let { it.onSecondScreen && !it.isFinishing && !it.isDestroyed } == true
+
+        /** A guide for [game] is up already (kept when its game starts). */
+        fun isOpenFor(game: String): Boolean =
+            current?.get()?.let { !it.isFinishing && !it.isDestroyed && it.key == keyOf(game) } == true
+
         /** D-Slot is closing: its guide goes with it. */
         fun closeAll() {
             current?.get()?.finishAndRemoveTask()

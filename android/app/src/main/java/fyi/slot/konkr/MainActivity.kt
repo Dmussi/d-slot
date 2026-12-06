@@ -2861,12 +2861,14 @@ class MainActivity : Activity() {
                     if (why == null) {
                         // The Guide page up on a dual-screen handheld: the
                         // game's guide opens on the second screen beside it.
+                        // A guide already up for this game stays, at its place.
+                        val game = SecondScreenArt.gameName(rawUri)
                         if (SecondScreen.guideWanted(this@MainActivity) && SecondScreen.available(this@MainActivity) &&
-                            !RetroArchLaunch.drawsBothScreens(this@MainActivity, platform!!)) {
+                            !RetroArchLaunch.drawsBothScreens(this@MainActivity, platform!!) &&
+                            !GuideActivity.isOpenFor(game)) {
                             val system = RetroArchLaunch.SYSTEM_NAMES.firstOrNull { it.first == platform }?.second.orEmpty()
                             runOnUiThread {
-                                GuideActivity.open(this@MainActivity, SecondScreenArt.gameName(rawUri), system,
-                                    besideGame = true)
+                                GuideActivity.open(this@MainActivity, game, system, besideGame = true)
                             }
                         }
                     }
