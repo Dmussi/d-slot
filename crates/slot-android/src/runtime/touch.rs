@@ -7,9 +7,9 @@
 //! never in a menu or with the RG Rotate closed, and in a game only on
 //! PokeDaisy, which reads it as its own app's touchscreen.
 //!
-//! Pushing the middle cart up opens its core picker, where a tap on a core
-//! chooses it and a tap anywhere else closes it; holding a finger still on a
-//! cart lifts it and opens Cart Studio (Siham 2026-11-17).
+//! Pushing the middle cart up asks how its game launches (LAUNCH WITH);
+//! holding a finger still on a cart lifts it and opens Cart Studio (Siham
+//! 2026-11-17).
 use super::*;
 
 /// How far, in canvas pixels (the canvas is 480 high), a finger may move
@@ -27,8 +27,6 @@ const LIFT_FROM_S: f32 = 0.18;
 /// How much the held cart grows and rises (canvas pixels).
 const LIFT_GROW: f32 = 0.04;
 const LIFT_RISE: f32 = 6.0;
-/// After a chosen core's chip lands, a beat before it's kept (ms).
-const SEAT_PAUSE_MS: u64 = 80;
 /// The finger's speed is measured over its last this many milliseconds.
 const SPEED_WINDOW_MS: i64 = 80;
 /// A finger that rested this long before letting go has no speed left.
@@ -49,10 +47,8 @@ pub(super) struct Touch {
     dragging: bool,
     /// The finger went mostly down, not sideways: no shelf drag.
     pulling: bool,
-    /// Mostly up: maybe the middle cart's core picker.
+    /// Mostly up: maybe the middle cart's LAUNCH WITH.
     pushing: bool,
-    /// On the open core picker, not the shelf.
-    picker: bool,
     /// The long press already opened Cart Studio.
     long_fired: bool,
     at: Instant,
@@ -67,7 +63,7 @@ impl Touch {
         let mut samples = VecDeque::with_capacity(SAMPLES);
         samples.push_back((ms, x));
         Touch { start: (x, y), start_ms: ms, last_x: x, dragging: false, pulling: false, pushing: false,
-            picker: false, long_fired: false, at: Instant::now(), caught, samples }
+            long_fired: false, at: Instant::now(), caught, samples }
     }
 
     fn sample(&mut self, ms: i64, x: f32) {
@@ -77,7 +73,7 @@ impl Touch {
 
     /// Still a candidate for a long press: not moved, not caught.
     fn still(&self) -> bool {
-        !self.dragging && !self.pulling && !self.pushing && !self.caught && !self.picker && !self.long_fired
+        !self.dragging && !self.pulling && !self.pushing && !self.caught && !self.long_fired
     }
 
     /// Canvas pixels a second, from the last samples.
@@ -124,7 +120,6 @@ impl Engine {
             && !self.inserted
             && self.progress <= 0.0
             && matches!(self.overlay, ShelfOverlay::None)
-            && self.picker.is_none()
             && self.controls_listen.is_none()
             && !self.lid_covered
             && self.lid_t <= 0.0
@@ -147,12 +142,6 @@ impl Engine {
         }
         if action == DOWN {
             self.touch = None;
-            if self.picker_touchable() {
-                let mut touch = Touch::new(x, y, ms, false);
-                touch.picker = true;
-                self.touch = Some(touch);
-                return;
-            }
             if !self.touch_ready() { return; }
             let shelf = &mut self.shelves[self.active];
             let caught = shelf.is_scrolling();
@@ -161,17 +150,6 @@ impl Engine {
             return;
         }
         let Some(mut touch) = self.touch.take() else { return };
-        if touch.picker {
-            if action == MOVE {
-                self.touch = Some(touch);
-            } else if action == UP {
-                let (dx, dy) = (x - touch.start.0, y - touch.start.1);
-                if dx.hypot(dy) <= TAP_SLOP && ms - touch.start_ms <= TAP_MS && self.picker_touchable() {
-                    self.picker_tap(touch.start.0, touch.start.1);
-                }
-            }
-            return;
-        }
         if touch.long_fired {
             // Cart Studio is opening: the finger's lifting is not a tap.
             return;
@@ -190,7 +168,7 @@ impl Engine {
                         // Down, not sideways: maybe a push into the console.
                         touch.pulling = true;
                     } else if -dy > dx.abs() {
-                        // Up: maybe the core picker.
+                        // Up: maybe LAUNCH WITH.
                         touch.pushing = true;
                     } else {
                         touch.dragging = true;
@@ -217,7 +195,7 @@ impl Engine {
                     let (dx, dy) = (x - touch.start.0, y - touch.start.1);
                     if !touch.caught && -dy >= PUSH_DOWN && dx.abs() < -dy
                         && self.shelves[self.active].cart_under(touch.start.0, touch.start.1) == Some(0) {
-                        self.open_core_picker();
+                        self.open_launch_with();
                     }
                 } else if touch.pulling {
                     self.shelves[self.active].let_go(0.0);
@@ -281,15 +259,6 @@ impl Engine {
         }
     }
 
-    /// The core picker is open and settled: a tap chooses or closes it.
-    fn picker_touchable(&self) -> bool {
-        let now = self.born.elapsed().as_millis() as u64;
-        self.settings.touchscreen && self.game.is_none() && !self.lid_covered && self.lid_t <= 0.0
-            && matches!(self.overlay, ShelfOverlay::Core)
-            && self.picker.is_some_and(|p| !p.closing() && !p.waiting() && p.openness(now) >= 1.0)
-            && self.picker_auto_seat.is_none()
-    }
-
     /// In a game: PokeDaisy reads the finger on its picture (its HUD, its
     /// companion's tabs and buttons), as the touchscreen of its own app.
     /// Nothing else in a game takes touch; a menu over it lets go.
@@ -310,43 +279,6 @@ impl Engine {
         if w <= 0.0 || h <= 0.0 { return; }
         let (px, py) = (pointer_axis((x - left) / w), pointer_axis((y - top) / h));
         session.set_pointer(px, py, matches!(action, DOWN | MOVE));
-    }
-
-    /// A tap on the open core picker: on one of the board's two halves, that
-    /// core (kept once its chip has hopped there; the one already in place
-    /// closes it); anywhere else, closes it as B.
-    fn picker_tap(&mut self, x: f32, y: f32) {
-        let now = self.born.elapsed().as_millis() as u64;
-        let Some(picker) = self.picker else { return };
-        let shelf = &self.shelves[self.active];
-        let Some(cart) = shelf.carts.get(shelf.index) else { return };
-        let layout = slot_ui::board_layout_body(slot_ui::body_of(cart));
-        let board = layout.rest;
-        let on_board = (board.x..=board.x + board.w).contains(&x) && (board.y..=board.y + board.h).contains(&y);
-        // The core whose chip is nearer the finger (beta41: the board's
-        // halves sent a tap on the GBA's left chip to the right one), for
-        // every board, from where its chips are drawn.
-        // A Pokemon game's board has PokeDaisy's chip too: three places.
-        let zoom = layout.zoom(board);
-        let places: Vec<((f32, f32), (f32, f32))> = match self.picker_three {
-            Some(three) => three.chip.iter().map(|at| (*at, three.size)).collect(),
-            None => (0..2).map(|i| ((layout.chip_u[i], layout.chip_v), layout.chip)).collect(),
-        };
-        let distance = |((u, v), (w, h)): ((f32, f32), (f32, f32))| {
-            let (cx, cy) = layout.at(board, u, v);
-            (x - (cx + w * zoom / 2.0)).hypot(y - (cy + h * zoom / 2.0))
-        };
-        let nearest = (0..places.len())
-            .min_by(|a, b| distance(places[*a]).total_cmp(&distance(places[*b])))
-            .unwrap_or(0);
-        let core = picker.cores().get(nearest).copied().unwrap_or(picker.left());
-        let Some(picker) = self.picker.as_mut() else { return };
-        if !on_board || core == picker.seat() {
-            picker.press(Press::Back, now);
-            return;
-        }
-        picker.press(Press::To(nearest), now);
-        self.picker_auto_seat = Some(now + crate::core_picker::HOP_MS + SEAT_PAUSE_MS);
     }
 
     /// Exactly A: pressed and let go at once (no fresh start).

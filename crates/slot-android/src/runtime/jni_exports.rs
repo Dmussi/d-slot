@@ -699,16 +699,6 @@ pub extern "system" fn Java_fyi_slot_konkr_MainActivity_nativeTwinUri(
     env.new_string(twin).map_or(std::ptr::null_mut(), |s| s.into_raw())
 }
 
-/// Readable from the GL renderer without consulting Android preferences.
-/// Android persists the opt-in first and then updates this display flag.
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_fyi_slot_konkr_MainActivity_nativeSetShareSaves(
-    _env: *mut c_void, _this: *mut c_void, enabled: jboolean,
-) {
-    SHARE_SAVES_ENABLED.store(enabled != 0, Ordering::Release);
-    crate::gb_core_switch::set_sharing(enabled != 0);
-}
-
 /// The display size, before the first surface: the canvas follows its shape.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_fyi_slot_konkr_MainActivity_nativeSetPanelSize(
@@ -883,7 +873,6 @@ pub extern "system" fn Java_fyi_slot_konkr_MainActivity_nativeConfigure(
         let root = PathBuf::from(root.to_string_lossy().as_ref());
         slot_gfx::set_program_cache(root.join("Cache").join("shader-programs"));
         let libraries = PathBuf::from(libraries.to_string_lossy().as_ref());
-        BUILT_IN_CORES.store(holds_cores(&libraries), Ordering::Release);
         *PATHS.lock().unwrap_or_else(|e| e.into_inner()) = Some((root, libraries));
     }
 }
@@ -1415,15 +1404,6 @@ pub extern "system" fn Java_fyi_slot_konkr_MainActivity_nativeSetRommSync(
     _env: *mut c_void, _this: *mut c_void, state: i32,
 ) {
     ROMM_SYNC.store(state.clamp(0, 2) as u8, Ordering::Release);
-}
-
-/// Sync States with RomM (3.0): 0 RomM not connected, 1 off, 2 on, 3 off
-/// and idle (Sync Saves with RomM is off).
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_fyi_slot_konkr_MainActivity_nativeSetRommStates(
-    _env: *mut c_void, _this: *mut c_void, state: i32,
-) {
-    ROMM_STATES.store(state.clamp(0, 3) as u8, Ordering::Release);
 }
 
 /// The ROM folder's SD card isn't in: the shelf greys its carts and

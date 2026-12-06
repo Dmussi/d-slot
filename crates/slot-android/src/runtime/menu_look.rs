@@ -114,7 +114,7 @@ impl Engine {
     /// that take it: not the in-game Screen page over the game, nor the core
     /// picker, Save States or Multiplayer, which keep their own art.
     pub(super) fn menu_ink(&self) -> Option<slot_gfx::InkMap> {
-        if self.screen_panel() || matches!(self.overlay, ShelfOverlay::None | ShelfOverlay::Core
+        if self.screen_panel() || matches!(self.overlay, ShelfOverlay::None
             | ShelfOverlay::States | ShelfOverlay::Multiplayer) { return None; }
         menu_style::ink_map()
     }
@@ -230,16 +230,9 @@ impl Engine {
         let cap = |key: &'static str| crate::controls::menu_keycap(key, swap);
         let plain = [
             (self.screen_key_hints[0].0, "B", ""),
-            (self.core_legend_faces[0].0, "B", "Cancel"),
-            (self.core_legend_faces[2].0, "A", "Choose"),
         ];
         for (tex, key, label) in plain {
             self.gpu.update_face(tex, &slot_ui::hint_face(cap(key), label));
-        }
-        let dark = menu_style::MenuPalette::LIGHT.ink.unwrap_or([0; 3]);
-        for (tex, key, label) in [(self.core_legend_dark[0].0, "B", "Cancel"),
-            (self.core_legend_dark[2].0, "A", "Choose")] {
-            self.gpu.update_face(tex, &slot_ui::hint_face_ink(cap(key), label, dark));
         }
         for (i, ink) in [[246,244,239], [23,23,25]].into_iter().enumerate() {
             for (tex, key, label) in [
@@ -333,12 +326,10 @@ impl Engine {
 
     /// The path line over a Controls or Cheats page.
     pub(super) fn controls_path(&self) -> &'static str {
-        let game = self.game.is_some();
+
         match self.overlay {
             ShelfOverlay::ControlsSettings { .. } => "Menu \u{203a} Settings",
             ShelfOverlay::ControlsPort { .. } | ShelfOverlay::Hotkeys { .. } => "Settings \u{203a} Controls",
-            ShelfOverlay::LayoutPorts { .. } | ShelfOverlay::LayoutPort { .. } if game => "Game Menu \u{203a} Settings",
-            ShelfOverlay::LayoutPorts { .. } | ShelfOverlay::LayoutPort { .. } => "Settings \u{203a} Systems",
             ShelfOverlay::Cheats { .. } => "Game Menu",
             _ => "",
         }
@@ -366,21 +357,19 @@ impl Engine {
     /// The path line and side-cart faces the shown page needs.
     pub(super) fn prepare_menu_look(&mut self) {
         let path = match self.overlay {
-            ShelfOverlay::None | ShelfOverlay::Core | ShelfOverlay::States | ShelfOverlay::Shelves { .. }
+            ShelfOverlay::None | ShelfOverlay::States | ShelfOverlay::Shelves { .. }
             | ShelfOverlay::Multiplayer | ShelfOverlay::About { .. } => "",
             ShelfOverlay::CartStudio | ShelfOverlay::CartLibrary | ShelfOverlay::Romm => self.studio_page_path(),
             ShelfOverlay::InterfaceSettings { .. } => self.menu_path(59),
             ShelfOverlay::RotateSettings { .. } => self.menu_path(147),
             ShelfOverlay::WallpaperSettings { .. } => self.menu_path(148),
             ShelfOverlay::ControlsSettings { .. } | ShelfOverlay::ControlsPort { .. }
-            | ShelfOverlay::LayoutPorts { .. } | ShelfOverlay::LayoutPort { .. }
             | ShelfOverlay::Hotkeys { .. } | ShelfOverlay::Cheats { .. } => self.controls_path(),
             ShelfOverlay::Menu { .. } => self.menu_path(0),
             ShelfOverlay::Library { .. } => self.menu_path(5),
             ShelfOverlay::SavesStates { .. } => self.menu_path(151),
             ShelfOverlay::GameMenu { .. } => self.menu_path(19),
             ShelfOverlay::Settings { .. } | ShelfOverlay::PauseSettings { .. } => self.menu_path(26),
-            ShelfOverlay::ScreenSystemSettings { .. } => self.menu_path(91),
             _ => self.menu_path(33),
         };
         // The menus' paths drawn ahead on a still shelf, one a frame
@@ -518,11 +507,12 @@ mod render {
     use super::*;
 
     #[test]
-    fn apps_and_bios_picker_return_to_their_original_menu_row() {
+    fn apps_and_folder_pickers_return_to_their_original_menu_row() {
         let _surface = slot_gfx::TestEgl::new();
         let mut engine = Engine::new(1, Some(&entries())).unwrap();
-        for page in [ShelfOverlay::Menu { row: 3 }, ShelfOverlay::Library { row: 2 },
-                     ShelfOverlay::SavesStates { row: 1 }] {
+        for page in [ShelfOverlay::Menu { row: main_menu_row(48) },
+                     ShelfOverlay::Library { row: library_row(LIBRARY_ROM_FOLDER) },
+                     ShelfOverlay::SavesStates { row: saves_row(SAVES_SAVE_FOLDER).unwrap() }] {
             engine.overlay = page;
             engine.handle(Input::Key(96, true));
             assert!(engine.external_pending);
@@ -867,9 +857,6 @@ mod render {
             ("03_library_end", ShelfOverlay::Library { row: library_row(LIBRARY_REFRESH) }),
             ("03_saves_states", ShelfOverlay::SavesStates { row: 3 }),
             ("04_settings", ShelfOverlay::Settings { row: 1 }),
-            ("05_systems", ShelfOverlay::ScreenSettings { row: 0 }),
-            ("06_gba_top", ShelfOverlay::ScreenSystemSettings { platform: Platform::Gba, row: 1 }),
-            ("07_gba_mid", ShelfOverlay::ScreenSystemSettings { platform: Platform::Gba, row: 5 }),
             ("08_interface", ShelfOverlay::GeneralSettings { row: 2 }),
             ("09_status_bar", ShelfOverlay::InterfaceSettings { row: 0 }),
             ("09_wallpaper", ShelfOverlay::WallpaperSettings { row: 0 }),
@@ -945,13 +932,6 @@ mod render {
                 for at in 0..engine.shelves[rack].carts.len() {
                     engine.shelves[rack].select(at);
                     shoot(&mut engine, &dir, &format!("{theme}_{n}_{}_{at}.png", platform.system().dir));
-                    if theme == "dark" && slot_ui::cart_opens(&engine.shelves[rack].carts[at]) {
-                        engine.open_core_picker();
-                        for _ in 0..90 { engine.draw(0, || {}); std::thread::sleep(std::time::Duration::from_millis(16)); }
-                        save(&engine, &dir, &format!("{theme}_{n}_{}_{at}_open.png", platform.system().dir));
-                        engine.picker = None;
-                        engine.overlay = ShelfOverlay::None;
-                    }
                 }
             }
         }
@@ -987,13 +967,6 @@ mod render {
                 for at in 0..engine.shelves[rack].carts.len() {
                     engine.shelves[rack].select(at);
                     shoot(&mut engine, &dir, &format!("{theme}_{}_{at}.png", platform.system().dir));
-                    if theme == "dark" {
-                        engine.open_core_picker();
-                        for _ in 0..90 { engine.draw(0, || {}); std::thread::sleep(std::time::Duration::from_millis(16)); }
-                        save(&engine, &dir, &format!("{theme}_{}_{at}_open.png", platform.system().dir));
-                        engine.picker = None;
-                        engine.overlay = ShelfOverlay::None;
-                    }
                 }
             }
         }

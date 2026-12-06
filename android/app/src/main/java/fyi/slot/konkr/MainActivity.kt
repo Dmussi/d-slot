@@ -156,7 +156,6 @@ class MainActivity : Activity() {
     external fun nativeJournal(): String
     external fun nativeReloadAll()
     external fun nativeSetRommSync(state: Int)
-    external fun nativeSetRommStates(state: Int)
     external fun nativeSetRomsMissing(missing: Boolean)
     external fun nativeExternalClose()
     external fun nativeExternalBegin()
@@ -259,7 +258,6 @@ class MainActivity : Activity() {
     external fun nativeTwinUri(uri: String): String
     external fun nativePlayOnPico8(filename: String)
     external fun nativePollSaveFlush(): String?
-    external fun nativeSetShareSaves(enabled: Boolean)
     external fun nativeSetNextResumeMode(mode: Int)
     // The renderer requests LAN only when Host/Join is selected. It never
     // touches WifiManager, Android UI or permissions from the GL thread.
@@ -1330,9 +1328,7 @@ class MainActivity : Activity() {
                             "Couldn't open RetroAchievements.", Toast.LENGTH_SHORT).show()
                     }
                 }
-                4 -> openBiosFolderPicker()
                 5 -> openSharedFolderPicker(SAVE_REQUEST)
-                6 -> openSharedFolderPicker(STATE_REQUEST)
                 7 -> openVisualPicker(THEME_REQUEST)
                 8 -> openVisualPicker(WALLPAPER_REQUEST)
                 9 -> resetVisualFile(THEME_REQUEST)
@@ -1359,7 +1355,6 @@ class MainActivity : Activity() {
                     }
                 }
                 16 -> requestLinkWifi()
-                17 -> toggleShareGbaSaves()
                 LAUNCH_WITH_ACTION -> openLaunchWith()
                 SEARCH_ACTION -> openSearch()
                 90 -> try {
@@ -1392,13 +1387,6 @@ class MainActivity : Activity() {
                             Toast.LENGTH_SHORT).show()
                     }
                     nativeSetRommSync(RommSaves.state(this@MainActivity))
-                    nativeSetRommStates(RommStates.state(this@MainActivity))
-                }
-                72 -> {
-                    RommStates.toggle(this@MainActivity)?.let { note ->
-                        SlotToast.makeText(this@MainActivity, note, Toast.LENGTH_SHORT).show()
-                    }
-                    nativeSetRommStates(RommStates.state(this@MainActivity))
                 }
                 18 -> showPeerCartridgeConsent()
                 23 -> shareLinkCode()
@@ -1428,7 +1416,6 @@ class MainActivity : Activity() {
                 // Library's values: RomM's sync and the slot. folder's place.
                 lastLibraryStatePoll = nowPerf
                 nativeSetRommSync(RommSaves.state(this@MainActivity))
-                nativeSetRommStates(RommStates.state(this@MainActivity))
                 nativeSetSlotFolder(slotFolder.place())
                 nativeSetRomsMissing(romCardMissing())
                 slotFolder.cardCheck(resumed && nativeCanRefreshLibrary())
@@ -1743,8 +1730,6 @@ class MainActivity : Activity() {
         val a12Recovery = !File(filesDir, "a12-mgba-legacy-pacing.flag").exists()
         nativeSetMgbaLinkRecoveryEnabled(a12Recovery)
         SlotLog.i(TAG, "A12 recovery mode: " + if (a12Recovery) "a11" else "legacy")
-        nativeSetShareSaves(getSharedPreferences(PREFS, MODE_PRIVATE)
-            .getBoolean(SHARE_GBA_SAVES, false))
         if (cleanSignOut && RaAccount.configuredUser(filesDir) != null) nativeRaAccountConfigured()
         cartSounds = CartSounds(this)
         val renderer = object : GLSurfaceView.Renderer {
@@ -4290,30 +4275,6 @@ class MainActivity : Activity() {
             .format(java.util.Date()))
         nativeSystemStatus(clock, percent, charging)
 
-    }
-
-    /** OFF is the safe default, including upgrades from pre-option builds.
-     *  Never merge mGBA/gpSP state files; enabling opt-in affects only the
-     *  next ROM launch and refuses genuine two-core SRAM conflicts.
-     */
-    private fun toggleShareGbaSaves() {
-        if (nativeIsPlaying()) {
-            SlotToast.makeText(this, "Eject the cartridge first.",
-                Toast.LENGTH_LONG).show()
-            return
-        }
-        val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
-        val enabled = !prefs.getBoolean(SHARE_GBA_SAVES, false)
-        if (!prefs.edit().putBoolean(SHARE_GBA_SAVES, enabled).commit()) {
-            SlotToast.makeText(this, "Couldn't save this setting.",
-                Toast.LENGTH_LONG).show()
-            return
-        }
-        nativeSetShareSaves(enabled)
-        SlotToast.makeText(this,
-            if (enabled) "mGBA, gpSP and Gambatte share saves."
-            else "Each core now keeps its own saves.",
-            Toast.LENGTH_LONG).show()
     }
 
     private fun refreshLibrary() {

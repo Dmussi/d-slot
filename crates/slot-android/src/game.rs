@@ -2923,7 +2923,7 @@ impl GameSession {
         let capture_ms = capture_at.elapsed().as_millis();
         // Its picture beside it, for Sync States with RomM (3.0): what the
         // state shows in RomM. Only with the sync on; never fails the save.
-        let syncing = crate::runtime::ROMM_STATES.load(std::sync::atomic::Ordering::Acquire) == 2;
+        let syncing = false;
         let png = syncing.then(|| thumb::png_fit(self.core.video_xrgb8888(), self.core.video_size(),
             self.core.display_aspect())).flatten();
         let mut picture = self.retroarch_export.clone().into_os_string();

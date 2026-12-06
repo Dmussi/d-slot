@@ -120,7 +120,6 @@ mod pico8;
 #[cfg(any(test, target_os = "android"))]
 mod gb_core_switch;
 mod gb_netlink;
-mod core_legend;
 // The original Slot TCP framing and cartridge-specific link selection are
 // shared directly; only the Linux Wi-Fi radio driver is replaced on Android.
 mod link_net;
@@ -213,79 +212,6 @@ mod runtime;
 mod frame_watch;
 #[cfg(target_os = "android")]
 mod egl_presentation;
-
-// Reuse upstream Slot's unmodified mechanical core picker: 420ms open,
-// 180ms chip hop, 320ms close and refusal shake.
-#[allow(dead_code)]
-mod core_picker;
-
-#[cfg(test)]
-mod original_picker_integration_tests {
-    use super::core_picker::{CorePicker, Outcome, Press, OPEN_MS, SLIDE_MS, LIFT_MS, HOP_MS, CLOSE_MS};
-    use slot_store::Core;
-
-    #[test]
-    fn uses_upstream_open_slide_lift_and_close_timing() {
-        assert_eq!(OPEN_MS, 420);
-        assert_eq!(SLIDE_MS, 160);
-        assert_eq!(LIFT_MS, 260);
-        assert_eq!(HOP_MS, 180);
-        assert_eq!(CLOSE_MS, 320);
-        let mut picker = CorePicker::open(Core::Mgba, 0);
-        picker.start(0);
-        assert_eq!(picker.openness(210), 0.5);
-        assert_eq!(picker.openness(420), 1.0);
-        assert_eq!(picker.press(Press::Back, 420), Outcome::Nothing);
-        assert!(!picker.finished(600));
-        assert!(picker.finished(740));
-    }
-
-    #[test]
-    fn hopping_chip_reaches_the_other_original_socket() {
-        let mut picker = CorePicker::open(Core::Mgba, 0);
-        picker.start(0);
-        assert_eq!(picker.press(Press::Right, 500), Outcome::Nothing);
-        assert_eq!(picker.seat(), Core::Gpsp);
-        let chip = picker.chip(500 + HOP_MS / 2);
-        assert!(chip.lift > 0.9);
-        assert!(chip.seated.is_none());
-        assert_eq!(picker.chip(500 + HOP_MS).seated, Some(Core::Gpsp));
-    }
-
-    #[test]
-    fn game_boy_board_swaps_mgba_for_gambatte() {
-        let mut picker = CorePicker::open_with(Core::Mgba, Core::Gambatte, 0);
-        picker.start(0);
-        assert_eq!(picker.press(Press::Right, 500), Outcome::Nothing);
-        assert_eq!(picker.seat(), Core::Gambatte);
-        let seated = picker.chip(500 + HOP_MS);
-        assert_eq!(seated.seated, Some(Core::Gambatte));
-        assert_eq!(seated.across, 1.0);
-        assert_eq!(picker.press(Press::Right, 1000), Outcome::Refused);
-        assert_eq!(picker.press(Press::Left, 1500), Outcome::Nothing);
-        assert_eq!(picker.chip(1500 + HOP_MS).across, 0.0);
-        assert_eq!(picker.press(Press::Keep, 2000), Outcome::Write(Core::Mgba));
-    }
-    #[test]
-    fn a_pokemon_board_has_pokedaisys_chip_as_a_third_place() {
-        let mut picker = CorePicker::open_three(Core::Mgba, [Core::PokeDaisy, Core::Mgba, Core::Gpsp], 0);
-        picker.start(0);
-        assert_eq!(picker.cores(), [Core::PokeDaisy, Core::Mgba, Core::Gpsp]);
-        assert_eq!(picker.chip(500).across, 1.0);
-        assert_eq!(picker.press(Press::Left, 500), Outcome::Nothing);
-        assert_eq!(picker.seat(), Core::PokeDaisy);
-        let half = picker.chip(500 + HOP_MS / 2);
-        assert_eq!((half.from, half.to), (1, 0));
-        assert!(half.tip < 0.0, "it leans the way it hops");
-        assert_eq!(picker.press(Press::Left, 1000), Outcome::Refused);
-        // A touch on gpSP's chip: two places over, at once.
-        assert_eq!(picker.press(Press::To(2), 1500), Outcome::Nothing);
-        assert_eq!(picker.chip(1500 + HOP_MS).seated, Some(Core::Gpsp));
-        assert_eq!(picker.chip(1500 + HOP_MS).across, 2.0);
-        assert_eq!(picker.press(Press::Right, 2000), Outcome::Refused);
-        assert_eq!(picker.press(Press::Keep, 2500), Outcome::Write(Core::Gpsp));
-    }
-}
 
 #[cfg(test)]
 mod upstream_rewind_integration_tests {

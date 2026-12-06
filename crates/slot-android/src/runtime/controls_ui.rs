@@ -1,7 +1,7 @@
 //! Settings > Controls on the engine: controller keys routed to Port 1, to
 //! the second player or to the menus, and the Controls pages themselves.
 use super::*;
-use crate::controls::{self, Action, Combo, Device, HotkeyRow, LayoutRow, Listen, PortRow, Scope, Sink, XyRole, BUILTIN, MODE, PORTS};
+use crate::controls::{self, Action, Device, HotkeyRow, Listen, PortRow, Sink, XyRole, BUILTIN, MODE, PORTS};
 
 /// A Held key for a stick direction, apart from the same device's D-pad.
 const STICK_KEY: i32 = 1 << 20;
@@ -162,20 +162,7 @@ impl Engine {
         self.game.as_ref().and(self.requested_uri.as_deref()).map(crate::library::game_key)
     }
 
-    fn layout_scope(&self, platform: Platform, game: bool) -> Scope {
-        let system = if game { self.game_system_key(platform) } else { self.pad_system_key(platform) };
-        match self.game_key().filter(|_| game) {
-            Some(game) => Scope::Game { system, game },
-            None => Scope::System(system),
-        }
-    }
 
-    /// The old X/Y Buttons setting: X/Y's role until a page chooses one.
-    /// A game's page starts from the game's own X/Y Buttons, if it had one.
-    fn default_xy(&self, game: bool) -> XyRole {
-        let turbo = if game { self.live_game_options().turbo } else { self.settings.turbo };
-        if turbo { XyRole::TurboAB } else { XyRole::BA }
-    }
 
     /// Give the game being played its ports' Controls when they changed.
     pub(super) fn apply_layouts(&mut self, turbo: bool) {
@@ -192,22 +179,6 @@ impl Engine {
         let layouts = [0, 1].map(|port| self.controls.resolve(system, key.as_deref(), port, default_xy));
         if let Some(game) = self.game.as_mut() { game.set_layouts(layouts); }
         self.layouts_for = Some(wanted);
-    }
-
-    /// Controls of a system (or of the game played): straight to Port 1's
-    /// buttons where there is only one port (Game Boys).
-    pub(super) fn layout_entry(platform: Platform, game: bool) -> ShelfOverlay {
-        if controls::takes_port2(Self::system_key(platform)) {
-            ShelfOverlay::LayoutPorts { platform, game, row: 0 }
-        } else {
-            ShelfOverlay::LayoutPort { platform, game, port: 0, row: 0 }
-        }
-    }
-
-    /// Where B leaves a system's (or the game's) Controls for.
-    fn layout_exit(platform: Platform, game: bool) -> ShelfOverlay {
-        if game { ShelfOverlay::PauseSettings { row: 3 } }
-        else { ShelfOverlay::ScreenSystemSettings { platform, row: Self::system_page_rows(platform).len() - 1 } }
     }
 
     fn slot_bit(&mut self, mask: u16, pressed: bool) {
@@ -324,9 +295,6 @@ impl Engine {
         self.controls.hotkeys.sticks = reported || self.controls.builtin_sticks;
     }
 
-    /// A controller with C and Z is connected (Android says so): the
-    /// Systems' Controls offer a C / Z row.
-    pub(super) fn six_buttons(&self) -> bool { self.pad_devices.iter().any(|d| d.cz) }
 
     /// A key from one of Android's input devices.
     pub(super) fn pad_key(&mut self, device: i32, code: i32, pressed: bool, stick: bool) {
@@ -434,23 +402,8 @@ impl Engine {
                     set_message(format!("Menus need this key for {holder}."));
                 }
             }
-            Listen::Console { port, button, .. } => {
-                if self.controls.on_port(port) != Some(fp) {
-                    self.controls_listen = Some(listen);
-                    return;
-                }
-                let ShelfOverlay::LayoutPort { platform, game, .. } = self.overlay else { return };
-                // The key as slot. reads it (Settings > Controls), then its
-                // joypad bit: L2, R2, L3 and R3 are slot.'s, not the game's.
-                let slot = self.controls.slot_code(fp, code, false).map_or(0, controls_mask);
-                if slot == 0 {
-                    set_message("This button can't play in games.".into());
-                    return;
-                }
-                let scope = self.layout_scope(platform, game);
-                self.controls.map_console(&scope, port, button, slot);
-                self.persist_controls();
-            }
+            // Only a system's button layout listened for these.
+            Listen::Console { .. } => {}
             Listen::Hotkey { action, .. } => {
                 // Hotkeys are Port 1's.
                 let Some(slot) = self.controls.slot_code(fp, code, false)
@@ -499,12 +452,6 @@ impl Engine {
         else { self.buttons2 &= !mask; }
     }
 
-    /// After a real frame read Port 2: apply its releases.
-    pub(super) fn port2_frame_done(&mut self) {
-        self.unseen2 = 0;
-        self.buttons2 &= !self.held_releases2;
-        self.held_releases2 = 0;
-    }
 
     /// Android's controller list changed: a controller came or went.
     pub(super) fn controllers_changed(&mut self, devices: Vec<Device>) {
@@ -623,76 +570,6 @@ impl Engine {
                     _ => {}
                 }
             }
-            ShelfOverlay::LayoutPorts { platform, game, row } => {
-                let system = Self::system_key(platform);
-                let ports = if controls::takes_port2(system) { 2 } else { 1 };
-                match code {
-                    19 | 20 | 102 | 103 => self.overlay = ShelfOverlay::LayoutPorts {
-                        platform, game, row: move_menu_row(row, code, ports + 1, self.menu_repeat_dispatch),
-                    },
-                    96 if row < ports => self.overlay = ShelfOverlay::LayoutPort {
-                        platform, game, port: row, row: 0,
-                    },
-                    96 => {
-                        match (game, self.game_key()) {
-                            (true, Some(key)) => self.controls.reset_game(&key),
-                            _ => for port in 0..PORTS {
-                                self.controls.reset_layout(&Scope::System(system), port);
-                            },
-                        }
-                        self.persist_controls();
-                        set_message("Controls reset to default.".into());
-                    }
-                    97 => self.overlay = Self::layout_exit(platform, game),
-                    108 if !game => self.overlay = ShelfOverlay::None,
-                    _ => {}
-                }
-            }
-            ShelfOverlay::LayoutPort { platform, game, port, row } => {
-                let scope = self.layout_scope(platform, game);
-                let rows = controls::layout_rows(scope.system(), self.six_buttons());
-                let line = rows.get(row).copied().unwrap_or(LayoutRow::Reset);
-                let default_xy = self.default_xy(game);
-                match (code, line) {
-                    (19 | 20 | 102 | 103, _) => self.overlay = ShelfOverlay::LayoutPort {
-                        platform, game, port, row: move_menu_row(row, code, rows.len(), self.menu_repeat_dispatch),
-                    },
-                    (96, LayoutRow::Button(button)) => match self.controls.on_port(port) {
-                        Some(fp) if self.pad_connected(fp) => {
-                            self.controls_listen = Some(Listen::Console {
-                                port, button, until: now + controls::LISTEN_MS,
-                            });
-                        }
-                        _ => set_message(format!("Choose Port {}'s controller first.", port + 1)),
-                    },
-                    (100, LayoutRow::Button(button)) => {
-                        self.controls.clear_console(&scope, port, button);
-                        self.persist_controls();
-                    }
-                    (21 | 22 | 96, LayoutRow::Xy) => {
-                        self.controls.cycle_xy(&scope, port, code != 21, default_xy);
-                        self.persist_controls();
-                    }
-                    (21 | 22 | 96, LayoutRow::Cz) => {
-                        self.controls.cycle_cz(&scope, port, code != 21);
-                        self.persist_controls();
-                    }
-                    (21 | 22 | 96, LayoutRow::Shoulders) => {
-                        self.controls.cycle_shoulders(&scope, port, code != 21);
-                        self.persist_controls();
-                    }
-                    (96, LayoutRow::Reset) => {
-                        self.controls.reset_layout(&scope, port);
-                        self.persist_controls();
-                        set_message(format!("Port {} reset to default.", port + 1));
-                    }
-                    (97, _) if !controls::takes_port2(scope.system()) =>
-                        self.overlay = Self::layout_exit(platform, game),
-                    (97, _) => self.overlay = ShelfOverlay::LayoutPorts { platform, game, row: port },
-                    (108, _) if !game => self.overlay = ShelfOverlay::None,
-                    _ => {}
-                }
-            }
             ShelfOverlay::Hotkeys { row } => {
                 let rows = controls::hotkey_rows();
                 match (code, rows.get(row).copied().unwrap_or(HotkeyRow::Reset)) {
@@ -774,60 +651,6 @@ impl Engine {
                     _ => vec![("A", "Select"), ("B", "Back")],
                 };
                 Some((format!("PORT {}", port + 1), lines, row, hints))
-            }
-            ShelfOverlay::LayoutPorts { platform, game, row } => {
-                let system = Self::system_key(platform);
-                let mut lines = vec![line("Port 1", String::new(), false)];
-                if controls::takes_port2(system) { lines.push(line("Port 2", String::new(), false)); }
-                lines.push(line("Reset to Default", String::new(), false));
-                let heading = if game { "GAME CONTROLS".to_owned() }
-                    else { format!("{} CONTROLS", platform.name().to_uppercase()) };
-                Some((heading, lines, row, vec![("A", "Select"), ("B", "Back")]))
-            }
-            ShelfOverlay::LayoutPort { platform, game, port, row } => {
-                let scope = self.layout_scope(platform, game);
-                let system = scope.system();
-                let listen = self.controls_listen;
-                let default_xy = self.default_xy(game);
-                let rows = controls::layout_rows(system, self.six_buttons());
-                let lines: Vec<ControlsLine> = rows.iter().map(|item| match *item {
-                    LayoutRow::Button(button) => {
-                        let (slot, own) = self.controls.bind(&scope, port, button);
-                        let name = controls::console_buttons(system)[button].name;
-                        match listen {
-                            Some(l @ Listen::Console { button: b, .. }) if b == button =>
-                                line(name, format!("Press a button... {}", l.seconds_left(now)), false),
-                            _ => dim(line(name, controls::slot_button_name(slot).into(), false), own),
-                        }
-                    }
-                    LayoutRow::Xy => {
-                        let (role, own) = self.controls.xy(&scope, port, default_xy);
-                        dim(line("X / Y", controls::role_label(system, role.label()).into(), true), own)
-                    }
-                    LayoutRow::Cz => {
-                        let (role, own) = self.controls.cz(&scope, port);
-                        dim(line("C / Z", controls::role_label(system, role.cz_label()).into(), true), own)
-                    }
-                    LayoutRow::Shoulders => {
-                        let (role, own) = self.controls.shoulders(&scope, port);
-                        dim(line("L1 / R1", controls::role_label(system, role.label()).into(), true), own)
-                    }
-                    LayoutRow::Reset => line("Reset to Default", String::new(), false),
-                }).collect();
-                let hints = match (listen, rows.get(row)) {
-                    (Some(_), _) => vec![("SLOT", "Cancel")],
-                    (None, Some(LayoutRow::Button(_))) => vec![("A", "Map"), ("Y", "Clear"), ("B", "Back")],
-                    (None, Some(LayoutRow::Xy | LayoutRow::Cz | LayoutRow::Shoulders)) => vec![("SWAP", "Change"), ("B", "Back")],
-                    _ => vec![("A", "Select"), ("B", "Back")],
-                };
-                let single = !controls::takes_port2(system);
-                let heading = match (game, single) {
-                    (true, true) => "GAME CONTROLS".to_owned(),
-                    (true, false) => format!("GAME PORT {}", port + 1),
-                    (false, true) => format!("{} CONTROLS", platform.name().to_uppercase()),
-                    (false, false) => format!("{} PORT {}", platform.name().to_uppercase(), port + 1),
-                };
-                Some((heading, lines, row, hints))
             }
             ShelfOverlay::Hotkeys { row } => {
                 let hk = &self.controls.hotkeys;
@@ -953,7 +776,7 @@ impl Engine {
         let now = self.controls_now();
         if self.controls_listen.is_some_and(|l| now >= l.until()) { self.controls_listen = None; }
         if !matches!(self.overlay, ShelfOverlay::ControlsSettings { .. } | ShelfOverlay::ControlsPort { .. }
-            | ShelfOverlay::LayoutPort { .. } | ShelfOverlay::Hotkeys { .. }) {
+            | ShelfOverlay::Hotkeys { .. }) {
             self.controls_listen = None;
         }
         let Some((heading, lines, selected, hint_keys)) = self.controls_lines() else {
@@ -985,8 +808,6 @@ impl Engine {
             ShelfOverlay::ControlsSettings { row } => Some((18, row, rows.max(1))),
             ShelfOverlay::Hotkeys { row } if rows > 0 => Some((24, row, rows)),
             ShelfOverlay::ControlsPort { port, row } if rows > 0 => Some((19 + port as u8, row, rows)),
-            ShelfOverlay::LayoutPorts { row, .. } => Some((21, row, rows)),
-            ShelfOverlay::LayoutPort { port, row, .. } if rows > 0 => Some((22 + port as u8, row, rows)),
             ShelfOverlay::Cheats { row } if rows > 0 => Some((26, row, rows)),
             _ => None,
         }

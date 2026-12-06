@@ -11,11 +11,7 @@ fn every_systems_page_has_a_value_per_row() {
         for panel in PANELS {
             assert_eq!(Engine::screen_rows_on(platform, panel).len(), Engine::screen_keys_on(platform, panel).len(),
                 "{platform:?} Screen on {panel:?}");
-            assert_eq!(Engine::system_rows_on(platform, panel).len(), Engine::system_keys_on(platform, panel).len(),
-                "{platform:?} Settings > Systems on {panel:?}");
         }
-        let (rows, keys) = Engine::system_page(platform);
-        assert_eq!(rows.len(), keys.len(), "{platform:?} system page");
         for in_game in [false, true] {
             let (rows, keys) = Engine::extra_rows(platform, in_game);
             assert_eq!(rows.len(), keys.len(), "{platform:?} own options");
@@ -89,30 +85,20 @@ fn a_paused_game_offers_only_what_its_core_does() {
     assert!(!core_cheats_offered(Platform::NeoGeo, Core::Geolith));
 }
 
-/// D-Slot's APK has no built-in cores: Settings and Library leave out the
-/// pages and rows that only set those cores up, and keep everything else.
+/// D-Slot has no built-in cores: Settings and Library hold only what a
+/// frontend sets up.
 #[test]
-fn without_built_in_cores_the_menus_are_a_frontend_s() {
+fn the_menus_are_a_frontend_s() {
     let labels = |rows: &[usize]| rows.iter().map(|&r| MENU_TEXT[r]).collect::<Vec<_>>();
-    assert_eq!(labels(settings_rows_for(false, false)), ["Interface", "Artwork", "Controls"]);
-    assert_eq!(labels(settings_rows_for(false, true)), ["Interface", "Artwork", "Controls", "Handheld"]);
-    assert_eq!(labels(settings_rows_for(true, false)),
-        ["Interface", "Artwork", "SYSTEMS", "GAMEPLAY", "Emulation", "Controls"]);
-    assert_eq!(settings_rows_for(true, true).last(), Some(&146), "Handheld last on the RG Rotate");
-    assert_eq!(labels(library_rows_for(false)), ["D-Slot Folder", "Choose ROM Folder", "Saves & States",
+    assert_eq!(labels(settings_rows_for(false)), ["Interface", "Artwork", "Controls"]);
+    assert_eq!(labels(settings_rows_for(true)), ["Interface", "Artwork", "Controls", "Handheld"]);
+    assert_eq!(labels(library_rows()), ["D-Slot Folder", "Choose ROM Folder", "Saves & States",
         "Emulators", "Get Apps", "RomM Server", "Refresh Library"]);
-    assert!(library_rows_for(true).contains(&LIBRARY_BIOS_FOLDER));
-    assert_eq!(library_rows_for(true)[LIBRARY_SLOT_ROW], 149);
-    assert_eq!(library_rows_for(false)[LIBRARY_SLOT_ROW], 149);
+    assert_eq!(library_rows()[LIBRARY_SLOT_ROW], 149);
     // Saves & States: the Save Folder (RetroArch's saves, synced with RomM)
-    // and Sync Saves with RomM; the built-in cores' rows stay upstream's.
-    assert_eq!(labels(saves_rows_for(false)), ["Choose Save Folder", "Sync Saves with RomM"]);
-    assert_eq!(labels(saves_rows_for(true)), ["Choose Save Folder", "Choose Save State Folder",
-        "Share Core Saves", "Sync Saves with RomM", "Sync States with RomM"]);
-    // Every row the Settings page handles is one it can show.
-    for rows in [settings_rows_for(false, true), settings_rows_for(true, true)] {
-        assert!(rows.iter().all(|row| [81, ARTWORK_ROW, 117, 33, 49, 125, 146].contains(row)));
-    }
+    // and Sync Saves with RomM.
+    assert_eq!(labels(saves_rows()), ["Choose Save Folder", "Sync Saves with RomM"]);
+    assert!(saves_row_toggles(1) && !saves_row_toggles(0));
 }
 
 /// Settings > Artwork (the ES-DE folder, ScreenScraper and the second
