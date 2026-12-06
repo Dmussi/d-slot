@@ -111,7 +111,8 @@ mod tests {
         let with = Platform::ALL.into_iter().filter_map(console_photo).inspect(|photo| {
             assert!(photo.len() > 1000 && &photo[..4] == b"RIFF" && &photo[8..12] == b"WEBP");
         }).count();
-        assert_eq!(with, Platform::ALL.len() - 2);
+        // All but the Pokemon mini, PICO-8 and the Switch, which have none yet.
+        assert_eq!(with, Platform::ALL.len() - 3);
     }
 
     #[test]
