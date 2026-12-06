@@ -1,0 +1,39 @@
+name: Console photos
+
+# Fetches the public-domain console photos for the second screen's system
+# page (tools/console-photos/fetch.py) and commits them. Runs when its list
+# or script changes, or by hand.
+on:
+  workflow_dispatch:
+  push:
+    branches: [retroarch-launch]
+    paths:
+      - tools/console-photos/fetch.py
+      - tools/console-photos/systems.json
+
+permissions:
+  contents: write
+
+concurrency:
+  group: console-photos
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pillow requests
+      - run: python3 tools/console-photos/fetch.py
+      - name: Commit the photos
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add assets/consoles/photos tools/console-photos/report.txt
+          if git diff --cached --quiet; then echo "No change"; exit 0; fi
+          git commit -m "Console photos for the second screen (Evan Amos, public domain)"
+          git pull --rebase origin retroarch-launch
+          git push origin HEAD:retroarch-launch

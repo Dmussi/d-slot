@@ -1,0 +1,23 @@
+{
+  "GB": {"files": ["Game-Boy-FL.png", "Game-Boy-FL.jpg"], "search": "Game Boy Evan-Amos"},
+  "GBC": {"files": ["Nintendo-Game-Boy-Color-FL.png", "Game-Boy-Color-Purple.png", "Nintendo-Game-Boy-Color-FL.jpg"], "search": "Game Boy Color Evan-Amos"},
+  "GBA": {"files": ["Nintendo-Game-Boy-Advance-Purple-FL.png", "Nintendo-Game-Boy-Advance-Purple-FL.jpg"], "search": "Game Boy Advance Evan-Amos"},
+  "NES": {"files": ["NES-Console-Set.png", "NES-Console-Set.jpg"], "search": "NES console set Evan-Amos"},
+  "SNES": {"files": ["SNES-Mod1-Console-Set.png", "SNES-Mod1-Console-Set.jpg"], "search": "SNES console set Evan-Amos"},
+  "N64": {"files": ["N64-Console-Set.png", "N64-Console-Set.jpg"], "search": "N64 console set Evan-Amos"},
+  "GC": {"files": ["GameCube-Set.png", "GameCube-Console-Set.png", "GameCube-Set.jpg"], "search": "GameCube console set Evan-Amos"},
+  "NDS": {"files": ["Nintendo-DS-Lite-Black-Open.png", "Nintendo-DS-Fat-Blue.png", "Nintendo-DS-Lite-Black-Open.jpg"], "search": "Nintendo DS Evan-Amos"},
+  "N3DS": {"files": ["Nintendo-3DS-AquaOpen.png", "Nintendo-3DS-AquaOpen.jpg"], "search": "Nintendo 3DS Evan-Amos"},
+  "MD": {"files": ["Sega-Mega-Drive-JP-Mk1-Console-Set.png", "Sega-Mega-Drive-EU-Mk1-wController-FL.png", "Sega-Mega-Drive-JP-Mk1-Console-Set.jpg"], "search": "Sega Mega Drive console set Evan-Amos"},
+  "SMS": {"files": ["Sega-Master-System-Set.png", "Sega-Master-System-Set.jpg", "Master-System-Set.png"], "search": "Sega Master System Evan-Amos"},
+  "GG": {"files": ["Game-Gear-Handheld.png", "Sega-Game-Gear-WB.png", "Game-Gear-Handheld.jpg"], "search": "Sega Game Gear Evan-Amos"},
+  "DC": {"files": ["Dreamcast-Console-Set.png", "Dreamcast-Console-Set.jpg"], "search": "Dreamcast console set Evan-Amos"},
+  "PSX": {"files": ["PSX-Console-wController.png", "PSX-Console-wController.jpg"], "search": "PlayStation PSX console Evan-Amos"},
+  "PSP": {"files": ["Sony-PSP-1000-Body.png", "Psp-1000.jpg", "PSP-1000.png"], "search": "PSP 1000 Evan-Amos"},
+  "PCE": {"files": ["PC-Engine-Console-Set.png", "TurboGrafx16-Console-Set.png", "PC-Engine-Console-Set.jpg"], "search": "PC Engine console Evan-Amos"},
+  "NEOGEO": {"files": ["Neo-Geo-AES-Console-Set.png", "Neo-Geo-AES-Console-Set.jpg"], "search": "Neo Geo AES console Evan-Amos"},
+  "NGP": {"files": ["Neo-Geo-Pocket-Color-Blue-Left.png", "Neo-Geo-Pocket-Color-Blue-Left.jpg", "Neo-Geo-Pocket-Anthra-Left.png", "Neo-Geo-Pocket-Anthra-Left.jpg"], "search": "Neo Geo Pocket Evan-Amos"},
+  "WS": {"files": ["WonderSwan-Color-Blue-Left.png", "WonderSwan-Color-Blue-Left.jpg", "WonderSwan-Black-Left.png", "WonderSwan-Black-Left.jpg"], "search": "WonderSwan Evan-Amos"},
+  "LYNX": {"files": ["Atari-Lynx-I-Handheld.png", "Atari-Lynx-I-Handheld.jpg", "Atari-Lynx-II-Front.png", "Atari-Lynx-II-Front.jpg"], "search": "Atari Lynx Evan-Amos"},
+  "POKEMINI": {"files": ["Pokemon-Mini-Blue-Left.png", "Pokemon-Mini-Blue-Left.jpg", "Pokémon-Mini-Wooper-Blue.png"], "search": "Pokemon mini Evan-Amos"}
+}
