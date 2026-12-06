@@ -20,7 +20,7 @@ def _lit(img, edge, top, bottom):
     return img
 
 
-def finish(body, outline, well, k, pebble=0.42, smooth=None, seed=11):
+def finish(body, outline, well, k, pebble=0.2, smooth=None, seed=11):
     """`body` (an L image at scale k) with the finish; `outline` is the
     shell's mask and `well` its label well's. `smooth` is a mask of parts
     that take no grain (a disc behind its window)."""

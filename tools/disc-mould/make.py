@@ -123,8 +123,7 @@ def grain(size, amount, seed):
 def well_mask(name, k=K, grow=0):
     m = MOULDS[name]
     if m["kind"] == "render":
-        well = render(name, "label", k).convert("L").point(lambda v: 255 if v > 127 else 0)
-        return arched(well, k)
+        return render(name, "label", k).getchannel("A").point(lambda v: 255 if v > 127 else 0)
     if m["kind"] == "disc":
         return ring(name, m["hub"], RIM, k)
     x, y, w, h = m["well"]
@@ -135,34 +134,11 @@ def well_mask(name, k=K, grow=0):
     return img
 
 
-ARCH = 9  # how far the Nintendo 64 label's top corners sit under its middle
-
-
-def arch_top(box, x, k):
-    """The well's arched top edge at column x: the label's top follows the
-    cartridge's own curve, its corners ARCH lower than its middle
-    (cart.rs label_frame draws the same curve over the label)."""
-    l, t, r, b = box
-    u = 2 * (x + 0.5 - l) / (r - l) - 1
-    return t + ARCH * k * u * u
-
-
-def arched(well, k):
-    """A rendered well with its top edge arched."""
-    box = well.getbbox()
-    out = well.copy()
-    px = out.load()
-    for x in range(box[0], box[2]):
-        top = arch_top(box, x, k)
-        for y in range(box[1], min(box[3], int(top) + 1)):
-            if y + 0.5 < top:
-                px[x, y] = 0
-    return out
-
-
 def render_relief(name):
-    """A rendered shell's relief around its middle grey, stronger than
-    rendered so it reads at shelf size; the label well flat."""
+    """A rendered shell's relief around its middle grey. The Nintendo 64's
+    render is a photo of the real cartridge (tools/photo-mould), which
+    already has the plastic's grain, its lit edges and the well's lip: it
+    is kept as it is, the label well flat."""
     lum = render(name, "shade").convert("L")
     hist = lum.histogram(mask(name))
     total, acc, mid = sum(hist), 0, 128
@@ -171,21 +147,8 @@ def render_relief(name):
         if acc >= total / 2:
             mid = v
             break
-    body = lum.point(lambda v: max(0, min(255, round(NEUTRAL + (v - mid) * 3.0))))
-    # The model's well is a plain rectangle: plastic goes back over its
-    # top, down to the arch, with the well's edge drawn along the arch.
-    flat = render(name, "label").convert("L").point(lambda v: 255 if v > 127 else 0)
-    well = well_mask(name)
-    box = flat.getbbox()
-    lip = 3 * K
-    px = body.load()
-    for x in range(box[0] - lip, box[2] + lip):
-        top = arch_top(box, min(max(x, box[0]), box[2] - 1), K)
-        plastic = px[x, box[1] - 2 * lip]
-        for y in range(box[1] - lip, int(top) + 1):
-            px[x, y] = plastic
-    body = finish(body, mask(name), well, K)
-    body.paste(NEUTRAL, (0, 0), well)
+    body = lum.point(lambda v: max(0, min(255, NEUTRAL + v - mid)))
+    body.paste(NEUTRAL, (0, 0), well_mask(name))
     return body
 
 
@@ -390,7 +353,7 @@ def chip_svg(name):
 def make(name):
     m = MOULDS[name]
     if m["kind"] == "render":
-        l, t, r, b = render(name, "label", 1).convert("L").point(lambda v: 255 if v > 127 else 0).getbbox()
+        l, t, r, b = render(name, "label", 1).getchannel("A").point(lambda v: 255 if v > 127 else 0).getbbox()
         m["well"] = (l, t, r - l, b - t)
     if m["kind"] == "disc":
         m["well"] = (0, 0, W, m["h"])

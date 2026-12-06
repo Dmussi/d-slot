@@ -286,12 +286,13 @@ static ARTS: [MouldArt; 33] = [
         Some(include_bytes!("../../../assets/home/pce_silhouette.png")),
         Some(include_bytes!("../../../assets/home/pce_opacity.png")), false,
         Some(include_bytes!("../../../assets/home/pce_lid.png"))),
-    // Rendered from the card models by tools/ds-mould (D-Slot): the DS card's two
+    // From photos of the real cards (tools/photo-mould, then
+    // tools/ds-mould, D-Slot): the DS card's two
     // sockets name RetroArch's melonDS and DeSmuME, the 3DS card's one Citra.
-    art!("nds", 294, (22, 23, 265, 251),
+    art!("nds", 294, (31, 23, 248, 230),
         [(40.0, 176.0, 104.0, 52.0), (168.0, 176.0, 104.0, 52.0)],
         (100.0, 100.0, 112.0, 31.0), [62, 62, 66], None),
-    art!("n3ds", 294, (29, 28, 244, 238),
+    art!("n3ds", 294, (26, 25, 242, 235),
         [(40.0, 176.0, 104.0, 52.0), (168.0, 176.0, 104.0, 52.0)],
         (100.0, 100.0, 112.0, 31.0), [226, 226, 228],
         None,
@@ -305,9 +306,10 @@ static ARTS: [MouldArt; 33] = [
         None,
         None,
         None, true),
-    // Rendered by tools/disc-mould from a model of the Nintendo 64's
-    // cartridge shell: its outline, relief and label well.
-    art!("n64", 206, (81, 19, 150, 172),
+    // The Nintendo 64's cartridge from a photo of the real one
+    // (tools/photo-mould, then tools/disc-mould): its outline, relief and
+    // label well.
+    art!("n64", 206, (74, 21, 163, 170),
         [(40.0, 128.0, 104.0, 52.0), (168.0, 128.0, 104.0, 52.0)],
         (100.0, 74.0, 112.0, 31.0), [128, 128, 132], None),
     // Drawn by tools/disc-mould (D-Slot): the UMD, its label on the broad

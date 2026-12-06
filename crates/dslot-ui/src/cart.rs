@@ -714,6 +714,13 @@ fn shade_label_well(s: &Spec, face: &mut CartFace) {
 /// under the plastic. The Game Gear's recess has round corners and the
 /// Pokemon mini's a curved foot; the scans show the scanner's ground or the
 /// cart's own plastic there (Siham 2026-11-21).
+/// How much of (x, y) is outside a w x h box with corners of radius r.
+fn round_box(x: f32, y: f32, w: f32, h: f32, r: f32) -> f32 {
+    let cx = x.clamp(r, w - r);
+    let cy = y.clamp(r, h - r);
+    (((x - cx).powi(2) + (y - cy).powi(2)).sqrt() - r + 0.5).clamp(0.0, 1.0)
+}
+
 fn label_frame(m: HomeMould, x: f32, y: f32, w: f32, h: f32) -> f32 {
     match m {
         HomeMould::GameGear | HomeMould::GameGearCodemasters => {
@@ -736,21 +743,23 @@ fn label_frame(m: HomeMould, x: f32, y: f32, w: f32, h: f32) -> f32 {
             let d = ((x - r).powi(2) + (y - h / 2.0).powi(2)).sqrt();
             (hub * r - d + 0.5).max(d - 0.985 * r + 0.5).clamp(0.0, 1.0)
         }
-        // The Nintendo 64's well has round corners, and its top follows
-        // the cartridge's curve: the corners sit ARCH lower than the
-        // middle, as tools/disc-mould draws it (make.py ARCH), so a
-        // label's own arched top is framed by the shell.
+        // D-Slot's shells from photos of the real cartridges
+        // (tools/photo-mould prints these shapes): the Nintendo 64's label
+        // has round corners and a top that follows the cartridge's curve,
+        // its corners ARCH lower than its middle; the DS card's has its
+        // bottom-left corner cut; the 3DS card's is a round-cornered box.
         HomeMould::N64 => {
-            const ARCH: f32 = 9.0;
+            const ARCH: f32 = 7.6;
             let u = 2.0 * x / w - 1.0;
-            let arch = (ARCH * u * u - y + 0.5).clamp(0.0, 1.0);
-            let r = 7.0;
-            let cx = x.clamp(r, w - r);
-            // Only the bottom corners are rounded: the top ones end on the arch.
-            let cy = y.min(h - r);
-            let d = ((x - cx).powi(2) + (y - cy).powi(2)).sqrt();
-            arch.max((d - r + 0.5).clamp(0.0, 1.0))
+            let yy = if y < h / 2.0 { y - ARCH * u * u } else { y };
+            (0.5 - yy).clamp(0.0, 1.0).max(round_box(x, yy.max(0.0), w, h, 10.7))
         }
+        HomeMould::Nds => {
+            const CUT: f32 = 15.4;
+            let cut = ((CUT - (x + h - y)) * std::f32::consts::FRAC_1_SQRT_2 + 0.5).clamp(0.0, 1.0);
+            cut.max(round_box(x, y, w, h, 8.1))
+        }
+        HomeMould::N3ds => round_box(x, y, w, h, 7.4),
         HomeMould::PokemonMini => {
             let t = (2.0 * x / w - 1.0).abs();
             let foot = h - 2.0 - 0.21 * h * t.powf(2.6);

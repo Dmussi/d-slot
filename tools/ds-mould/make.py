@@ -17,8 +17,6 @@ from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from mould_finish import arrow, finish  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "assets" / "home"
@@ -72,15 +70,11 @@ def neutral():
         if acc >= total / 2:
             mid = v
             break
-    body = lum.point(lambda v: max(0, min(255, round(NEUTRAL + (v - mid) * 3.0))))
+    # The renders are photos of the real cards (tools/photo-mould), which
+    # already have the plastic's grain and lit edges: kept as they are.
+    body = lum.point(lambda v: max(0, min(255, NEUTRAL + v - mid)))
     well, (lx, ly, lw, lh) = label_well(k)
     print(f"{NAME}: label well ({lx}, {ly}, {lw}, {lh})")
-    # The shared finish, softer than the Nintendo 64's (a card's plastic
-    # is finer), and the arrow under the label that points at the slot.
-    body = finish(body, mask, well, k, pebble=0.3)
-    strip = H - (ly + lh)
-    if strip >= 14:
-        body = arrow(body, W / 2, ly + lh + strip / 2, min(9, strip / 2 - 3), k)
     body.paste(NEUTRAL, (0, 0), well)
     rgba = Image.merge("RGBA", [body, body, body, mask])
     rgba.save(OUT / f"{NAME}_neutral.png", optimize=True)

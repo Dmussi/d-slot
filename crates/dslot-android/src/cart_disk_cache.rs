@@ -47,12 +47,12 @@ impl DiskCache {
         // D-Slot's later systems: the Nintendo 64's cartridge from its shell
         // model and the discs in place of cases, drawn anew once.
         if matches!(cart.platform, Psx | N64 | Dc | Gc) {
-            input.extend_from_slice(b"dslot-moulds-3");
+            input.extend_from_slice(b"dslot-moulds-4");
         }
         // The DS's and 3DS's cards and the UMD with their moulded finish
         // (tools/mould_finish.py), drawn anew once.
         if matches!(cart.platform, Nds | N3ds | Psp) {
-            input.extend_from_slice(b"dslot-finish-1");
+            input.extend_from_slice(b"dslot-finish-2");
         }
         // A cart with no label is written by hand since 2.4.1: its old face
         // (a printed text label) is drawn again, the others are kept.
