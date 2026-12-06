@@ -79,6 +79,11 @@ internal object Standalones {
         Emulator("duckstation", "DuckStation", listOf("com.github.stenzek.duckstation"), setOf(Systems.PSX),
             "com.github.stenzek.duckstation.EmulationActivity", Rom.URI_STRING_EXTRA, "bootPath",
             action = Intent.ACTION_MAIN, bools = mapOf("resumeState" to false), clearTop = true),
+        Emulator("m64plusfz", "M64Plus FZ", listOf("org.mupen64plusae.v3.fzurita.pro", "org.mupen64plusae.v3.fzurita",
+            "org.mupen64plusae.v3.fzurita.amazon"), setOf(Systems.N64),
+            "paulscode.android.mupen64plusae.SplashActivity", Rom.DATA),
+        Emulator("mupen64plusae", "Mupen64Plus AE", listOf("org.mupen64plusae.v3.alpha"), setOf(Systems.N64),
+            "paulscode.android.mupen64plusae.SplashActivity", Rom.DATA),
     )
 
     fun byId(id: String?): Emulator? = ALL.firstOrNull { it.id == id }

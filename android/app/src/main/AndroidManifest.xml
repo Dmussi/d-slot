@@ -42,6 +42,10 @@
         <package android:name="it.dbtecno.pizzaboy" />
         <!-- D-Slot's later systems' standalone emulators. -->
         <package android:name="com.github.stenzek.duckstation" />
+        <package android:name="org.mupen64plusae.v3.fzurita.pro" />
+        <package android:name="org.mupen64plusae.v3.fzurita" />
+        <package android:name="org.mupen64plusae.v3.fzurita.amazon" />
+        <package android:name="org.mupen64plusae.v3.alpha" />
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />

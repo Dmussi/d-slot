@@ -135,6 +135,7 @@ impl Engine {
             Platform::NeoGeo => "neogeo", Platform::Pce => "pce",
             Platform::Nds => "nds", Platform::N3ds => "n3ds",
             Platform::Psx => "psx",
+            Platform::N64 => "n64",
         }
     }
 

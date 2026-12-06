@@ -128,7 +128,7 @@ pub fn shell_for(cart: &Cart) -> Shell {
         Platform::Gb | Platform::Gbc => gb_shell_for(&cart.rom),
         Platform::Nes | Platform::Snes | Platform::Md | Platform::Sms | Platform::Gg
         | Platform::Ngp | Platform::Ws | Platform::Lynx | Platform::Pokemini | Platform::Pico8
-        | Platform::NeoGeo | Platform::Pce | Platform::Nds | Platform::N3ds | Platform::Psx => crate::home::home_mould_of(cart)
+        | Platform::NeoGeo | Platform::Pce | Platform::Nds | Platform::N3ds | Platform::Psx | Platform::N64 => crate::home::home_mould_of(cart)
             .map_or(DEFAULT_SHELL, |m| shell(m.art().colour, Finish::Solid)),
     }
 }
@@ -397,6 +397,12 @@ const PSX_SWATCHES: &[Swatch] = &[
     swatch("Jewel case", [64, 64, 70], Finish::Solid),
 ];
 
+const N64_SWATCHES: &[Swatch] = &[
+    swatch("Grey", [128, 128, 132], Finish::Solid),
+    swatch("Black", [44, 44, 48], Finish::Solid),
+    swatch("Gold", [196, 160, 64], Finish::Solid),
+];
+
 /// Colours no real cart came in, for fun, on every system.
 pub const FUN_SWATCHES: &[Swatch] = &[
     swatch("Cherry", [0xe0, 0x28, 0x3a], Finish::Solid),
@@ -431,5 +437,6 @@ pub fn system_swatches(platform: Platform) -> &'static [Swatch] {
         Platform::Nds => NDS_SWATCHES,
         Platform::N3ds => N3DS_SWATCHES,
         Platform::Psx => PSX_SWATCHES,
+        Platform::N64 => N64_SWATCHES,
     }
 }

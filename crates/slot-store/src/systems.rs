@@ -32,7 +32,7 @@ pub struct System {
     pub handheld: bool,
 }
 
-pub const SYSTEMS: [System; 18] = [
+pub const SYSTEMS: [System; 19] = [
     System {
         platform: Platform::Gba, name: "Game Boy Advance", dir: "GBA",
         extensions: &["gba"], folders: &["gba"], romm: &["gba"],
@@ -177,6 +177,15 @@ pub const SYSTEMS: [System; 18] = [
         romm: &["ps", "psx", "playstation"],
         retroachievements: 12, screenscraper: 57,
         cores: [Core::Swanstation, Core::PcsxRearmed], picture: (320, 240), handheld: false,
+    },
+    // Nintendo 64 (D-Slot): .z64, .n64 and .v64 cartridges, played in
+    // RetroArch (Mupen64Plus-Next, ParaLLEl N64) or M64Plus FZ.
+    System {
+        platform: Platform::N64, name: "Nintendo 64", dir: "N64",
+        extensions: &["z64", "n64", "v64"], folders: &["n64"],
+        romm: &["n64", "nintendo-64"],
+        retroachievements: 2, screenscraper: 14,
+        cores: [Core::Mupen64PlusNext, Core::ParallelN64], picture: (320, 240), handheld: false,
     },
 ];
 

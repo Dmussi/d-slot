@@ -31,9 +31,10 @@ internal object Systems {
     const val N3DS = "N3DS"
     /** D-Slot's later systems, played in RetroArch or a standalone app too. */
     const val PSX = "PSX"
+    const val N64 = "N64"
     /** Systems slot. never plays itself: no ROM of theirs is read whole
      *  (their games run to gigabytes) or copied ahead. */
-    val EXTERNAL_ONLY: Set<String> = setOf(NDS, N3DS, PSX)
+    val EXTERNAL_ONLY: Set<String> = setOf(NDS, N3DS, PSX, N64)
     /** Systems whose games draw on both screens of a dual-screen handheld. */
     val DUAL_SCREEN: Set<String> = setOf(NDS, N3DS)
     /** Disc systems (D-Slot): their extensions (.iso, .chd, .cue...) are
@@ -107,6 +108,8 @@ internal object Systems {
         SystemRow(N3DS, listOf("3ds", "cci", "cxi", "z3ds"), listOf("n3ds", "3ds"), listOf("3ds", "nintendo-3ds"), 62, 17, listOf("citra", "citra"), home = true),
         // D-Slot: PlayStation discs, from their folder (FOLDER_SYSTEMS); a .cue's .bin is no game of its own.
         SystemRow(PSX, listOf("cue", "chd", "pbp", "m3u", "iso"), listOf("psx", "ps1", "playstation"), listOf("ps", "psx", "playstation"), 12, 57, listOf("swanstation", "pcsx_rearmed"), home = true),
+        // D-Slot: Nintendo 64 cartridges (their extensions are their own).
+        SystemRow(N64, listOf("z64", "n64", "v64"), listOf("n64"), listOf("n64", "nintendo-64"), 2, 14, listOf("mupen64plus_next_gles3", "parallel_n64"), home = true),
     )
 
     /** Every shelf key, in the native side's order. */
@@ -235,6 +238,8 @@ internal object Systems {
         // D-Slot: RetroArch's cores for the later systems.
         "swanstation" to "SwanStation",
         "pcsx_rearmed" to "PCSX-ReARMed",
+        "mupen64plus_next_gles3" to "Mupen64Plus-Next",
+        "parallel_n64" to "ParaLLEl N64",
     )
 
     val CORE_FOLDERS: Set<String> = FOLDERS.values.toSet()

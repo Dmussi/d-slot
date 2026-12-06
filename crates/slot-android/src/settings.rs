@@ -356,7 +356,7 @@ impl Bezel {
             Platform::NeoGeo => &Self::NEOGEO,
             Platform::Pce => &Self::PCE,
             // Dmussi fork: played in another app, no bezel of slot.'s.
-            Platform::Nds | Platform::N3ds | Platform::Psx => &[Bezel::None],
+            Platform::Nds | Platform::N3ds | Platform::Psx | Platform::N64 => &[Bezel::None],
         }
     }
     pub fn step_in(self,list:&[Bezel],right:bool)->Self {
@@ -1435,7 +1435,7 @@ impl Settings {
             slot_store::Platform::Pico8=>self.shader_pico8,
             slot_store::Platform::NeoGeo=>self.shader_neogeo,
             slot_store::Platform::Pce=>self.shader_pce,
-            slot_store::Platform::Nds | slot_store::Platform::N3ds | slot_store::Platform::Psx=>self.shader_pce,
+            slot_store::Platform::Nds | slot_store::Platform::N3ds | slot_store::Platform::Psx | slot_store::Platform::N64=>self.shader_pce,
         }
     }
     pub fn set_shader_for(&mut self,platform:slot_store::Platform,shader:Shader) {
@@ -1455,7 +1455,7 @@ impl Settings {
             slot_store::Platform::Pico8=>self.shader_pico8=shader,
             slot_store::Platform::NeoGeo=>self.shader_neogeo=shader,
             slot_store::Platform::Pce=>self.shader_pce=shader,
-            slot_store::Platform::Nds | slot_store::Platform::N3ds | slot_store::Platform::Psx=>{}
+            slot_store::Platform::Nds | slot_store::Platform::N3ds | slot_store::Platform::Psx | slot_store::Platform::N64=>{}
         }
     }
     /// The Shader row's key of a home console (47 NES, 48 SNES, 49 MD,
@@ -1541,7 +1541,7 @@ impl Settings {
             Ngp => BLENDING_NGP_KEY, Ws => BLENDING_WS_KEY,
             Lynx => BLENDING_LYNX_KEY, Pokemini => BLENDING_POKEMINI_KEY,
             Pico8 => BLENDING_PICO8_KEY,
-            NeoGeo => BLENDING_NEOGEO_KEY, Pce | Nds | N3ds | Psx => BLENDING_PCE_KEY }
+            NeoGeo => BLENDING_NEOGEO_KEY, Pce | Nds | N3ds | Psx | N64 => BLENDING_PCE_KEY }
     }
 
     /// The system a Frame Blending key belongs to.
@@ -1558,7 +1558,7 @@ impl Settings {
             Ngp => &mut self.blending_ngp, Ws => &mut self.blending_ws,
             Lynx => &mut self.blending_lynx, Pokemini => &mut self.blending_pokemini,
             Pico8 => &mut self.blending_pico8,
-            NeoGeo => &mut self.blending_neogeo, Pce | Nds | N3ds | Psx => &mut self.blending_pce,
+            NeoGeo => &mut self.blending_neogeo, Pce | Nds | N3ds | Psx | N64 => &mut self.blending_pce,
         }
     }
 
@@ -1620,7 +1620,7 @@ impl Settings {
             Ngp => self.blending_ngp, Ws => self.blending_ws,
             Lynx => self.blending_lynx, Pokemini => self.blending_pokemini,
             Pico8 => self.blending_pico8,
-            NeoGeo => self.blending_neogeo, Pce | Nds | N3ds | Psx => self.blending_pce,
+            NeoGeo => self.blending_neogeo, Pce | Nds | N3ds | Psx | N64 => self.blending_pce,
         }
     }
 
@@ -1665,7 +1665,7 @@ impl Settings {
             slot_store::Platform::Pico8=>self.bezel_pico8,
             slot_store::Platform::NeoGeo=>self.bezel_neogeo,
             slot_store::Platform::Pce=>self.bezel_pce,
-            slot_store::Platform::Nds | slot_store::Platform::N3ds | slot_store::Platform::Psx=>Bezel::None,
+            slot_store::Platform::Nds | slot_store::Platform::N3ds | slot_store::Platform::Psx | slot_store::Platform::N64=>Bezel::None,
         }
     }
     pub fn set_bezel_for(&mut self,platform:slot_store::Platform,value:Bezel) {
@@ -1685,7 +1685,7 @@ impl Settings {
             slot_store::Platform::Pico8=>self.bezel_pico8=value,
             slot_store::Platform::NeoGeo=>self.bezel_neogeo=value,
             slot_store::Platform::Pce=>self.bezel_pce=value,
-            slot_store::Platform::Nds | slot_store::Platform::N3ds | slot_store::Platform::Psx=>{}
+            slot_store::Platform::Nds | slot_store::Platform::N3ds | slot_store::Platform::Psx | slot_store::Platform::N64=>{}
         }
     }
     /// The Bezel row's settings key for each system.
@@ -1701,7 +1701,7 @@ impl Settings {
             slot_store::Platform::Pico8=>BEZEL_PICO8_KEY,
             slot_store::Platform::NeoGeo=>BEZEL_NEOGEO_KEY,
             slot_store::Platform::Pce=>BEZEL_PCE_KEY,
-            slot_store::Platform::Nds | slot_store::Platform::N3ds | slot_store::Platform::Psx=>BEZEL_PCE_KEY,
+            slot_store::Platform::Nds | slot_store::Platform::N3ds | slot_store::Platform::Psx | slot_store::Platform::N64=>BEZEL_PCE_KEY,
         }
     }
     /// Once per handheld: a 3.0 system whose overlay would only have thin

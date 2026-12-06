@@ -47,10 +47,11 @@ pub enum Outline {
     Nds,
     N3ds,
     Psx,
+    N64,
 }
 
 impl Outline {
-    pub const NAMES: [(Outline, &'static str); 32] = [
+    pub const NAMES: [(Outline, &'static str); 33] = [
         (Outline::Auto, "auto"),
         (Outline::Notched, "notched"),
         (Outline::Rounded, "rounded"),
@@ -83,6 +84,7 @@ impl Outline {
         (Outline::Nds, "nds"),
         (Outline::N3ds, "n3ds"),
         (Outline::Psx, "psx"),
+        (Outline::N64, "n64"),
     ];
 
     pub fn name(self) -> &'static str {
@@ -122,6 +124,7 @@ impl Outline {
             Outline::Nds => Some(Platform::Nds),
             Outline::N3ds => Some(Platform::N3ds),
             Outline::Psx => Some(Platform::Psx),
+            Outline::N64 => Some(Platform::N64),
         }
     }
 }

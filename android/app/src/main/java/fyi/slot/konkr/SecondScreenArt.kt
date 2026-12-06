@@ -61,6 +61,7 @@ internal object SecondScreenArt {
         Systems.PCE to listOf("NEC - PC Engine - TurboGrafx 16", "NEC - PC Engine SuperGrafx"),
         Systems.NDS to listOf("Nintendo - Nintendo DS"),
         Systems.N3DS to listOf("Nintendo - Nintendo 3DS"),
+        Systems.N64 to listOf("Nintendo - Nintendo 64"),
         Systems.PSX to listOf("Sony - PlayStation"),
     )
 

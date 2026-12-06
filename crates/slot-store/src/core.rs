@@ -52,17 +52,21 @@ pub enum Core {
     /// RetroArch with them; D-Slot carries none of them.
     Swanstation,
     PcsxRearmed,
+    /// Nintendo 64's RetroArch cores (D-Slot), named so a cart can go to
+    /// RetroArch with them; D-Slot carries none of them.
+    Mupen64PlusNext,
+    ParallelN64,
 }
 
 impl Core {
-    pub const ALL: [Core; 28] = [
+    pub const ALL: [Core; 30] = [
         Core::Mgba, Core::Gpsp, Core::Gambatte,
         Core::Fceumm, Core::Nestopia, Core::Snes9x, Core::Bsnes,
         Core::GenesisPlusGx, Core::Picodrive,
         Core::Neopop, Core::Race, Core::Gearsystem, Core::Handy, Core::BeetleLynx,
         Core::BeetleCygne, Core::PokeMini, Core::PokeDaisy, Core::Fake08, Core::Pico8,
         Core::FbNeo, Core::Geolith, Core::BeetlePceFast, Core::BeetlePce,
-        Core::MelonDs, Core::Desmume, Core::Citra, Core::Swanstation, Core::PcsxRearmed,
+        Core::MelonDs, Core::Desmume, Core::Citra, Core::Swanstation, Core::PcsxRearmed, Core::Mupen64PlusNext, Core::ParallelN64,
     ];
 
     /// libretro's own core name: lib{as_str}_libretro.so, and the key
@@ -97,6 +101,8 @@ impl Core {
             Core::Citra => "citra",
             Core::Swanstation => "swanstation",
             Core::PcsxRearmed => "pcsx_rearmed",
+            Core::Mupen64PlusNext => "mupen64plus_next_gles3",
+            Core::ParallelN64 => "parallel_n64",
         }
     }
 
@@ -148,6 +154,8 @@ impl Core {
             Core::Citra => "Citra",
             Core::Swanstation => "SwanStation",
             Core::PcsxRearmed => "PCSX-ReARMed",
+            Core::Mupen64PlusNext => "Mupen64Plus-Next",
+            Core::ParallelN64 => "ParaLLEl N64",
         }
     }
 
@@ -204,6 +212,8 @@ impl Core {
             | Core::Geolith | Core::BeetlePce | Core::Desmume => 1,
             Core::Swanstation => 0,
             Core::PcsxRearmed => 1,
+            Core::Mupen64PlusNext => 0,
+            Core::ParallelN64 => 1,
             Core::PokeDaisy => 2,
         }
     }

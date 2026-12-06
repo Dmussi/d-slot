@@ -67,7 +67,7 @@ internal object HomeCartLabels {
      *  System's western, Japanese and card moulds are selected separately. */
     private val NEW_LABEL_PLATFORMS = setOf(
         Systems.SMS, Systems.GG, Systems.NGP, Systems.WS, Systems.LYNX, Systems.POKEMINI,
-        Systems.PCE, Systems.NEOGEO, Systems.NDS, Systems.N3DS, Systems.PSX)
+        Systems.PCE, Systems.NEOGEO, Systems.NDS, Systems.N3DS, Systems.PSX, Systems.N64)
 
     /** The home systems whose real labels slot. fetches. */
     internal val LABEL_PLATFORMS = setOf(Systems.NES, Systems.SNES, Systems.MD) + NEW_LABEL_PLATFORMS
@@ -200,6 +200,7 @@ internal object HomeCartLabels {
             Systems.N3DS -> "n3ds"
             // D-Slot: the disc systems' cases and the N64's cartridge.
             Systems.PSX -> "psx"
+            Systems.N64 -> "n64"
             else -> ""
         }
     }
@@ -261,6 +262,7 @@ internal object HomeCartLabels {
         "pokemini" to floatArrayOf(19f / 312, 107f / 300, 274f / 312, 149f / 300),
         // Dmussi fork: the label well of tools/ds-mould's cards.
         "nds" to floatArrayOf(24f / 312, 18f / 294, 264f / 312, 192f / 294),
+        "n64" to floatArrayOf(40f / 312, 16f / 236, 232f / 312, 132f / 236),
         "n3ds" to floatArrayOf(24f / 312, 18f / 294, 264f / 312, 192f / 294),
     )
 

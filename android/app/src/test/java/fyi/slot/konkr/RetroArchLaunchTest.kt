@@ -57,6 +57,9 @@ class RetroArchLaunchTest {
             Standalones.activityFor(duck, "com.github.stenzek.duckstation"))
         assertEquals("bootPath", duck.key)
         assertEquals(mapOf("resumeState" to false), duck.bools)
+        assertEquals("paulscode.android.mupen64plusae.SplashActivity",
+            Standalones.activityFor(Standalones.byId("m64plusfz")!!, "org.mupen64plusae.v3.fzurita.pro"))
+        assertEquals(listOf("m64plusfz", "mupen64plusae"), Standalones.forPlatform(Systems.N64).map { it.id })
     }
 
     @Test fun retroArchCoresAreChosenByName() {
