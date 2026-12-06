@@ -1306,6 +1306,12 @@ class MainActivity : Activity() {
                 }
                 16 -> requestLinkWifi()
                 17 -> toggleShareGbaSaves()
+                90 -> try {
+                    RetroArchLaunch.openWindow(this@MainActivity) { nativeExternalReturn() }
+                } catch (error: Exception) {
+                    nativeExternalReturn()
+                    SlotLog.e(TAG, "Cannot open Emulators", error)
+                }
                 70 -> slotFolder.choose()
                 71 -> {
                     if (!RommSaves.toggle(this@MainActivity)) {
@@ -2793,6 +2799,24 @@ class MainActivity : Activity() {
                     } catch (_: RomSource.NeoGeoSet) { Systems.NEOGEO_SET }
                 } else name.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT)
                 require(ext in Systems.ROM_EXTENSIONS || ext == Systems.NEOGEO_SET) { "Unsupported ROM type" }
+                // Library > Emulators (Dmussi fork): a system the player hands
+                // to RetroArch leaves slot. here, before any save or state
+                // import, and runs with RetroArch's own settings and folders.
+                val platform = RetroArchLaunch.platformForExt(ext)
+                if (!splore && RetroArchLaunch.usesRetroArch(this@MainActivity, platform)) {
+                    val core = nativeCoreForUri(rawUri)
+                    val sent = java.util.concurrent.CountDownLatch(1)
+                    var problem: String? = null
+                    runOnUiThread {
+                        problem = RetroArchLaunch.launch(this@MainActivity, source, name, platform!!, core)
+                        sent.countDown()
+                    }
+                    sent.await(10L, TimeUnit.SECONDS)
+                    val why = problem
+                    if (why == null) nativeGameError(rawUri, "quiet:Played in RetroArch")
+                    else nativeGameError(rawUri, "say:$why")
+                    return@execute
+                }
                 // Saves, states and the cache by the game's portable name
                 // (slot. 2.5), its files from 2.4 carried over first.
                 val digest = GameKeys.digest(rawUri)

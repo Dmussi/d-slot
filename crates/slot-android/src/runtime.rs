@@ -626,7 +626,7 @@ enum ShelfOverlay {
     Romm,
 }
 
-const MENU_TEXT: [&str; 189] = [
+const MENU_TEXT: [&str; 190] = [
     "MENU",                             // 0
     "Library",                          // 1
     "Cart Studio",                      // 2
@@ -821,6 +821,7 @@ const MENU_TEXT: [&str; 189] = [
     "Pad",                                // 186, PC Engine: 2 or 6 buttons
     "Vignette",                           // 187, home consoles: darker edges
     "Curvature",                          // 188, home consoles: a curved tube
+    "Emulators",                          // 189, Library: built-in cores or RetroArch
 ];
 
 /// Settings > Systems, top to bottom.
@@ -1567,12 +1568,17 @@ fn percent_value(percent: u8) -> usize {
 
 /// Library: ROM folder, RomM, BIOS, Save and State folders, Share Saves,
 /// Refresh. Seven rows: the page scrolls, six shown (Siham 2026-11-09).
-/// Library, six rows (Siham 2026-11-16, slot. 2.5): slot. Folder, ROM,
-/// BIOS, Saves & States, RomM Server, Refresh Library.
-const LIBRARY_ROWS: [usize; 6] = [149, 6, 24, 150, 135, 9];
+/// Library, seven rows (Siham 2026-11-16, slot. 2.5; Emulators added in
+/// the Dmussi fork): slot. Folder, ROM, BIOS, Saves & States, Emulators,
+/// RomM Server, Refresh Library.
+const LIBRARY_ROWS: [usize; 7] = [149, 6, 24, 150, 189, 135, 9];
 const LIBRARY_SLOT_ROW: usize = 0;
 const LIBRARY_SAVES_ROW: usize = 3;
-const LIBRARY_ROMM_ROW: usize = 4;
+/// Emulators: which systems slot. plays itself and which it hands to the
+/// player's own RetroArch (MainActivity's UI action 90, its window).
+const LIBRARY_EMULATORS_ROW: usize = 4;
+const LIBRARY_ROMM_ROW: usize = 5;
+const LIBRARY_REFRESH_ROW: usize = 6;
 /// Library > Saves & States: Save Folder, Save State Folder, Share Core
 /// Saves, Sync Saves with RomM.
 const SAVES_ROWS: [usize; 5] = [7, 8, 79, 152, 174];
@@ -5450,7 +5456,10 @@ impl Engine {
                                     LIBRARY_SLOT_ROW => Some(70),
                                     1 => Some(1),
                                     2 => Some(4),
-                                    5 => Some(2),
+                                    // Emulators: a window over Library, which
+                                    // sends ExternalReturn when it closes.
+                                    LIBRARY_EMULATORS_ROW => Some(90),
+                                    LIBRARY_REFRESH_ROW => Some(2),
                                     _ => None,
                                 } {
                                     UI_ACTION.lock().unwrap_or_else(|e| e.into_inner())
