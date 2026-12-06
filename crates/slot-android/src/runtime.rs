@@ -1015,16 +1015,16 @@ const SHORT_VALUES: [(&str, &str); 3] = [
 /// square one, Siham 2026-11-19).
 /// One line for the second display: tabs and newlines in a title would
 /// break Kotlin's split, so they become spaces.
-fn selected_cart_line(platform: &str, title: &str, uri: &str) -> String {
+fn selected_cart_line(platform: &str, title: &str, uri: &str, dir: &str) -> String {
     let clean = |text: &str| text.replace(['\t', '\n', '\r'], " ");
-    format!("{}\t{}\t{}", clean(platform), clean(title), clean(uri))
+    format!("{}\t{}\t{}\t{}", clean(platform), clean(title), clean(uri), clean(dir))
 }
 
 #[cfg(test)]
 #[test]
 fn selected_cart_line_keeps_three_fields() {
-    let line = selected_cart_line("Game Boy Advance", "Zelda\tMinish", "content://x/y");
-    assert_eq!(line.split('\t').collect::<Vec<_>>(), ["Game Boy Advance", "Zelda Minish", "content://x/y"]);
+    let line = selected_cart_line("Game Boy Advance", "Zelda\tMinish", "content://x/y", "GBA");
+    assert_eq!(line.split('\t').collect::<Vec<_>>(), ["Game Boy Advance", "Zelda Minish", "content://x/y", "GBA"]);
 }
 
 fn narrow_label(label: &str) -> &str {
@@ -11172,7 +11172,7 @@ impl Engine {
             self.shelves[self.active].carts
                 .get(self.shelves[self.active].index)
                 .map(|cart| selected_cart_line(cart.platform.name(), cart.navigation_title(),
-                    &cart.rom.to_string_lossy()))
+                    &cart.rom.to_string_lossy(), cart.platform.dir_name()))
         } else { None };
         let mut shown = SELECTED_CART.lock().unwrap_or_else(|e|e.into_inner());
         if *shown != selected { *shown = selected; }
