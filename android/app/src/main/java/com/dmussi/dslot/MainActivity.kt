@@ -982,7 +982,17 @@ class MainActivity : Activity() {
                     return@runOnUiThread
                 }
                 try {
-                    RetroArchLaunch.openLaunchWith(this@MainActivity, platform, title, key) { nativeExternalReturn() }
+                    RetroArchLaunch.openLaunchWith(this@MainActivity, platform, title, key, onScrape = {
+                        try {
+                            GameScrape.open(this@MainActivity, uri, platform, title, { scraped ->
+                                autoLabelUpdates.add(scraped)
+                                publishAutoLabelsWhenIdle()
+                            }) { nativeExternalReturn() }
+                        } catch (error: Exception) {
+                            nativeExternalReturn()
+                            DSlotLog.e(TAG, "Cannot open Scrape Game", error)
+                        }
+                    }) { nativeExternalReturn() }
                 } catch (error: Exception) {
                     nativeExternalReturn()
                     DSlotLog.e(TAG, "Cannot open Launch With", error)

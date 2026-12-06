@@ -370,14 +370,17 @@ internal object RetroArchLaunch {
      * follows Library > Emulators; any other row is this game's own, kept
      * by its portable key, so it survives rescans and other handhelds.
      */
-    fun openLaunchWith(activity: Activity, platform: String, title: String, key: String, onClose: () -> Unit) {
+    fun openLaunchWith(activity: Activity, platform: String, title: String, key: String,
+                       onScrape: (() -> Unit)? = null, onClose: () -> Unit) {
         val system = SYSTEM_NAMES.firstOrNull { it.first == platform }?.second ?: platform
         val options = options(activity, platform)
         val own = gameChoice(activity, key)
         val current = own?.let { optionIndex(options, platform, it) }?.takeIf { it >= 0 }
+        // Scrape This Game takes this window's place, and its close.
+        var replaced = false
         val dialog = DSlotModalDialog(activity, "LAUNCH WITH",
             "$title\nHow this game opens. System default is the $system emulator in Library > Emulators.",
-            onDismiss = onClose)
+            onDismiss = { if (!replaced) onClose() })
         fun mark(chosen: Boolean) = if (chosen) "  (chosen)" else ""
         val rows = ArrayList<android.widget.TextView>()
         rows.add(dialog.addRow("System default: ${nameOf(platform, choice(activity, platform))}" + mark(current == null)) {
@@ -389,6 +392,13 @@ internal object RetroArchLaunch {
                 setGameChoice(activity, key, id)
                 dialog.dismiss()
             })
+        }
+        if (onScrape != null) {
+            dialog.addButton("SCRAPE THIS GAME") {
+                replaced = true
+                dialog.dismiss()
+                onScrape()
+            }
         }
         dialog.show()
         // The game's present choice is the row focused first.

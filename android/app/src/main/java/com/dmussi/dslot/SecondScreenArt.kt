@@ -179,6 +179,25 @@ internal object SecondScreenArt {
         }
     }
 
+    /** Scrape This Game: the game the player picked (ScreenScraper's
+     *  "jeu") becomes this game's info and pages' pictures, over whatever
+     *  was kept. Network: off the UI thread. */
+    fun applyChosen(context: Context, platform: String, uri: String, jeu: JSONObject) {
+        val game = gameName(uri)
+        val info = infoFile(context, platform, game)
+        write(info, jeu.toString().toByteArray())
+        missFile(info).delete()
+        val medias = jeu.optJSONArray("medias") ?: JSONArray()
+        for (kind in Kind.values()) {
+            val target = pictureFile(context, kind, platform, game)
+            val media = pickMedia(medias, kind) ?: continue
+            get(media, MAX_IMAGE)?.let {
+                write(target, it)
+                missFile(target).delete()
+            }
+        }
+    }
+
     /** The first of a page's media types ScreenScraper has, the world's or
      *  the USA's or Europe's picture first. */
     internal fun pickMedia(medias: JSONArray, kind: Kind): String? {

@@ -74,6 +74,7 @@ fn export(destination: &std::path::Path) -> Result<(), Box<dyn std::error::Error
         ("heading-app-lists.png", heading("APP LISTS")),
         ("heading-d-slot-folder.png", heading("D-SLOT FOLDER")),
         ("heading-search.png", heading("SEARCH")),
+        ("heading-scrape-game.png", heading("SCRAPE GAME")),
         ("heading-old-slot-folder.png", heading("OLD SLOT FOLDER")),
         ("heading-sleep-when-closed.png", heading("SLEEP WHEN CLOSED")),
         ("heading-saves-already-in-this-folder.png", heading("SAVES ALREADY IN THIS FOLDER")),

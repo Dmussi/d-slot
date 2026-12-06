@@ -769,6 +769,35 @@ internal object HomeCartLabels {
         }
     }
 
+    /** Scrape This Game: the label of the game the player picked
+     *  (ScreenScraper's "jeu"), written over the cart's present label. Off
+     *  the UI thread. True when a label was saved. */
+    fun applyChosen(context: Context, uri: String, platform: String, title: String, jeu: JSONObject): Boolean {
+        loadShells(context)
+        val list = medias(JSONObject().put("response", JSONObject().put("jeu", jeu)))
+        val handheld = platform == Systems.GBA || platform == Systems.GB || platform == Systems.GBC
+        val rom = games(context).firstOrNull { it.uri == uri }
+            ?: Rom(uri, platform, title, SecondScreenArt.fileName(uri), -1, -1, "", "")
+        // The mould's own choice first, then the same kinds from any region.
+        val kinds = when {
+            handheld -> listOf("support-texture")
+            shell(rom) in DISC_SHELLS -> listOf("support-2D", "box-2D")
+            else -> listOf("support-texture", "support-2D")
+        }
+        val order = (if (handheld) emptyList() else listOfNotNull(pick(list, rom))) +
+            kinds.flatMap { kind -> list.filter { it.type == kind } }
+        for (media in order.distinct().take(5)) {
+            val image = try { get(media.url, MAX_IMAGE) { true } } catch (_: Exception) { continue }
+            if (image.code != 200) continue
+            val png = (if (handheld) AutoCartLabels.cropPhysicalCartLabel(image.body, platform)
+                else labelPng(image.body, media, rom)) ?: continue
+            writeAtomic(CartLabelPaths.file(context.filesDir, uri), png)
+            if (!handheld) PortableArtwork.write(context, "home-cut", uri, shell(rom))
+            return true
+        }
+        return false
+    }
+
     /** Once: the covers the disc systems' games wore as cases make way for
      *  the discs' own pictures, fetched again by the pass that follows. */
     private fun retireCaseCovers(context: Context) {
