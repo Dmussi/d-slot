@@ -46,8 +46,8 @@ impl DiskCache {
         }
         // D-Slot's later systems: the Nintendo 64's cartridge from its shell
         // model and the discs in place of cases, drawn anew once.
-        if matches!(cart.platform, Psx | N64 | Dc | Gc | Switch) {
-            input.extend_from_slice(b"dslot-moulds-5");
+        if matches!(cart.platform, Psx | N64 | Dc | Gc | Switch | Ps2 | Wii) {
+            input.extend_from_slice(b"dslot-moulds-6");
         }
         // The DS's and 3DS's cards and the UMD with their moulded finish
         // (tools/mould_finish.py), drawn anew once.

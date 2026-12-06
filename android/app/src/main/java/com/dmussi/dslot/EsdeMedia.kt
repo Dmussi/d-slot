@@ -51,6 +51,8 @@ internal object EsdeMedia {
         Systems.N3DS to listOf("n3ds", "3ds"),
         Systems.GC to listOf("gc"),
         Systems.SWITCH to listOf("switch"),
+        Systems.PS2 to listOf("ps2"),
+        Systems.WII to listOf("wii"),
         Systems.DC to listOf("dreamcast"),
         Systems.PSP to listOf("psp"),
         Systems.N64 to listOf("n64"),

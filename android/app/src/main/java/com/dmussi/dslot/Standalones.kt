@@ -97,7 +97,7 @@ internal object Standalones {
             "com.reicast.emulator.MainActivity", Rom.DATA),
         Emulator("redream", "Redream", listOf("io.recompiled.redream"), setOf(Systems.DC),
             "io.recompiled.redream.MainActivity", Rom.DATA),
-        Emulator("dolphin", "Dolphin", listOf("org.dolphinemu.dolphinemu"), setOf(Systems.GC),
+        Emulator("dolphin", "Dolphin", listOf("org.dolphinemu.dolphinemu"), setOf(Systems.GC, Systems.WII),
             "org.dolphinemu.dolphinemu.ui.main.TvMainActivity", Rom.URI_STRING_EXTRA, "AutoStartFile",
             action = Intent.ACTION_MAIN, category = "android.intent.category.LEANBACK_LAUNCHER"),
         // The Switch's emulators, all of Yuzu's line and started as ES-DE
@@ -112,8 +112,21 @@ internal object Standalones {
             "org.sudachi.sudachi_emu.activities.EmulationActivity", Rom.DATA, action = SWITCH_ACTION),
         Emulator("yuzu", "Yuzu", listOf("org.yuzu.yuzu_emu", "org.yuzu.yuzu_emu.ea"), setOf(Systems.SWITCH),
             "org.yuzu.yuzu_emu.activities.EmulationActivity", Rom.DATA, action = SWITCH_ACTION),
-        Emulator("dolphinmmjr", "Dolphin MMJR", listOf("org.dolphinemu.mmjr", "org.mm.jr"), setOf(Systems.GC),
+        Emulator("dolphinmmjr", "Dolphin MMJR", listOf("org.dolphinemu.mmjr", "org.mm.jr"), setOf(Systems.GC, Systems.WII),
             "org.dolphinemu.dolphinemu.ui.main.MainActivity", Rom.URI_STRING_EXTRA, "AutoStartFile"),
+        // The PlayStation 2's. AetherSX2 and NetherSX2 (the same app,
+        // patched) as ES-DE and Argosy start them, the way DuckStation is.
+        // ARMSX2's first screen takes the disc as the intent's data (its
+        // own manifest); its nightly is an app of its own.
+        Emulator("aethersx2", "AetherSX2 / NetherSX2", listOf("xyz.aethersx2.android"), setOf(Systems.PS2),
+            "xyz.aethersx2.android.EmulationActivity", Rom.URI_STRING_EXTRA, "bootPath",
+            action = Intent.ACTION_MAIN),
+        Emulator("armsx2", "ARMSX2", listOf("com.armsx2", "com.armsx2.nightly"), setOf(Systems.PS2),
+            "com.armsx2.BootSplashActivity", Rom.DATA),
+        // ARMSX2's older build under its first id, as Argosy names it: not
+        // checked against the app itself.
+        Emulator("armsx2old", "ARMSX2 (older)", listOf("come.nanodata.armsx2"), setOf(Systems.PS2),
+            "kr.co.iefriends.pcsx2.activities.MainActivity", Rom.DATA),
     )
 
     fun byId(id: String?): Emulator? = ALL.firstOrNull { it.id == id }

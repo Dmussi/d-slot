@@ -68,10 +68,17 @@ pub enum Core {
     /// The Switch has no RetroArch core on Android (D-Slot): a name for
     /// its board's socket only; its games go to a standalone emulator.
     Yuzu,
+    /// The PlayStation 2's RetroArch cores (D-Slot), named so a disc can
+    /// go to RetroArch with them; D-Slot carries neither.
+    Pcsx2,
+    Play,
+    /// The Wii's socket (D-Slot): RetroArch's Dolphin again, under a key
+    /// of its own so the Wii's shelf is told from the GameCube's.
+    DolphinWii,
 }
 
 impl Core {
-    pub const ALL: [Core; 34] = [
+    pub const ALL: [Core; 37] = [
         Core::Mgba, Core::Gpsp, Core::Gambatte,
         Core::Fceumm, Core::Nestopia, Core::Snes9x, Core::Bsnes,
         Core::GenesisPlusGx, Core::Picodrive,
@@ -79,6 +86,7 @@ impl Core {
         Core::BeetleCygne, Core::PokeMini, Core::PokeDaisy, Core::Fake08, Core::Pico8,
         Core::FbNeo, Core::Geolith, Core::BeetlePceFast, Core::BeetlePce,
         Core::MelonDs, Core::Desmume, Core::Citra, Core::Swanstation, Core::PcsxRearmed, Core::Mupen64PlusNext, Core::ParallelN64, Core::Ppsspp, Core::Flycast, Core::Dolphin, Core::Yuzu,
+        Core::Pcsx2, Core::Play, Core::DolphinWii,
     ];
 
     /// libretro's own core name: lib{as_str}_libretro.so, and the key
@@ -119,6 +127,10 @@ impl Core {
             Core::Flycast => "flycast",
             Core::Dolphin => "dolphin",
             Core::Yuzu => "yuzu",
+            Core::Pcsx2 => "pcsx2",
+            Core::Play => "play",
+            // Not libretro's name: the launch sends "dolphin" (RetroArchLaunch.retroArchCore).
+            Core::DolphinWii => "dolphin_wii",
         }
     }
 
@@ -176,6 +188,9 @@ impl Core {
             Core::Flycast => "Flycast",
             Core::Dolphin => "Dolphin",
             Core::Yuzu => "Yuzu",
+            Core::Pcsx2 => "LRPS2",
+            Core::Play => "Play!",
+            Core::DolphinWii => "Dolphin",
         }
     }
 
@@ -238,6 +253,9 @@ impl Core {
             Core::Flycast => 0,
             Core::Dolphin => 0,
             Core::Yuzu => 0,
+            Core::Pcsx2 => 0,
+            Core::Play => 1,
+            Core::DolphinWii => 0,
             Core::PokeDaisy => 2,
         }
     }

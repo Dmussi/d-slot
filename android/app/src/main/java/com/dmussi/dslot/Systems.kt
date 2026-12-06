@@ -36,9 +36,11 @@ internal object Systems {
     const val DC = "DC"
     const val GC = "GC"
     const val SWITCH = "SWITCH"
+    const val PS2 = "PS2"
+    const val WII = "WII"
     /** Systems slot. never plays itself: no ROM of theirs is read whole
      *  (their games run to gigabytes) or copied ahead. */
-    val EXTERNAL_ONLY: Set<String> = setOf(NDS, N3DS, PSX, N64, PSP, DC, GC, SWITCH)
+    val EXTERNAL_ONLY: Set<String> = setOf(NDS, N3DS, PSX, N64, PSP, DC, GC, SWITCH, PS2, WII)
     /** Systems RetroArch has no core for on Android: only a standalone
      *  emulator, or an app of the player's choosing, plays them. */
     val NO_RETROARCH: Set<String> = setOf(SWITCH)
@@ -47,7 +49,7 @@ internal object Systems {
     /** Disc systems (D-Slot): their extensions (.iso, .chd, .cue...) are
      *  shared, so the folder a game is in says which system it is (psx,
      *  ES-DE's name, and the others of the row), never its contents. */
-    val FOLDER_SYSTEMS: Set<String> = setOf(PSX, PSP, DC, GC)
+    val FOLDER_SYSTEMS: Set<String> = setOf(PSX, PSP, DC, GC, PS2, WII)
 
     /** A Neo Geo game is a whole .zip set (FinalBurn Neo reads it by its
      *  name): "zip" is its cartridge extension, the scan's rom_ext. */
@@ -119,6 +121,10 @@ internal object Systems {
         SystemRow(GC, listOf("iso", "rvz", "gcz", "ciso", "gcm"), listOf("gc", "gamecube", "ngc"), listOf("ngc", "gamecube", "nintendo-gamecube"), 16, 13, listOf("dolphin", "dolphin"), home = true),
         // D-Slot: Switch game cards and downloads, by their own extensions; no RetroArch core.
         SystemRow(SWITCH, listOf("nsp", "xci", "nsz", "xcz", "nro"), listOf("switch", "ns", "nx"), listOf("switch", "nintendo-switch"), 0, 225, listOf("yuzu", "yuzu"), home = true),
+        // D-Slot: PlayStation 2 discs, from their folder (FOLDER_SYSTEMS).
+        SystemRow(PS2, listOf("iso", "chd", "cso", "zso"), listOf("ps2", "playstation2", "playstation 2", "sony-ps2"), listOf("ps2", "playstation-2", "playstation2"), 21, 58, listOf("pcsx2", "play"), home = true),
+        // D-Slot: Wii discs and WiiWare, from their folder (FOLDER_SYSTEMS); its core is RetroArch's Dolphin under a key of its own.
+        SystemRow(WII, listOf("iso", "wbfs", "rvz", "ciso", "gcz", "wad", "wia"), listOf("wii", "nintendo-wii", "nintendowii"), listOf("wii", "nintendo-wii"), 19, 16, listOf("dolphin_wii", "dolphin_wii"), home = true),
     )
 
     /** Every shelf key, in the native side's order. */
@@ -253,6 +259,10 @@ internal object Systems {
         "flycast" to "Flycast",
         "dolphin" to "Dolphin",
         "yuzu" to "Yuzu",
+        "pcsx2" to "LRPS2",
+        "play" to "Play!",
+        // The Wii's socket: RetroArch's Dolphin (RetroArchLaunch.retroArchCore).
+        "dolphin_wii" to "Dolphin",
     )
 
     val CORE_FOLDERS: Set<String> = FOLDERS.values.toSet()

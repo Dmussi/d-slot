@@ -2,7 +2,7 @@
 """D-Slot's moulds for the systems played in other apps that came after the
 DS and 3DS: the Nintendo 64's cartridge (rendered from a model of its shell
 by render_n64.py, into tools/disc-mould/renders), the PlayStation's,
-Dreamcast's and GameCube's discs and the PSP's UMD, drawn from code like
+Dreamcast's, GameCube's, PlayStation 2's and Wii's discs and the PSP's UMD, drawn from code like
 tools/ds-mould. Each mould gets what a row of
 crates/dslot-ui/src/home_art.rs needs: the neutral front shell the game's
 colour is blended onto (with its label well), the back shell's outline, the
@@ -11,7 +11,7 @@ systems: nobody solders a chip to a CD) and the chip. A disc's label is its
 whole face, from the hub's ring out to the rim; its hole is see-through. No maker's marks,
 logos or trademarks anywhere.
 
-    python3 tools/disc-mould/make.py [psx n64 psp dc gc]
+    python3 tools/disc-mould/make.py [psx n64 psp dc gc ps2 wii]
 
 writes assets/home/<mould>_* and prints each mould's label well,
 footprints and title chip for its row in home_art.rs.
@@ -82,6 +82,11 @@ MOULDS = {
     "dc": dict(h=312, kind="disc", hole=0.125, hub=0.30),
     # GameCube: its 8 cm disc, so the hub is a bigger part of it.
     "gc": dict(h=312, kind="disc", hole=0.19, hub=0.42),
+    # PlayStation 2: a 12 cm DVD, told from the PlayStation's by a dark
+    # band round its hub (and its midnight blue, home_art.rs).
+    "ps2": dict(h=312, kind="disc", hole=0.125, hub=0.30, band=-56, clear=14),
+    # Wii: a 12 cm disc too, its clear hub broader and brighter.
+    "wii": dict(h=312, kind="disc", hole=0.125, hub=0.34, band=40, clear=58),
 }
 RIM = 0.985  # a disc's label ends just inside its edge
 
@@ -179,8 +184,8 @@ def disc_relief(name):
     body.paste(NEUTRAL, (0, 0), well_mask(name))
     # the hub: clear plastic, lighter, between the hole and the print
     mid = hole + (hub - hole) * 0.55
-    body.paste(NEUTRAL + 34, (0, 0), ring(name, hole, mid))
-    body.paste(NEUTRAL + 62, (0, 0), ring(name, mid, hub))          # the mirror band
+    body.paste(NEUTRAL + m.get("clear", 34), (0, 0), ring(name, hole, mid))
+    body.paste(NEUTRAL + m.get("band", 62), (0, 0), ring(name, mid, hub))  # the mirror band
     body.paste(NEUTRAL - 26, (0, 0), ring(name, mid - 0.012, mid))  # its inner edge
     body.paste(NEUTRAL + 70, (0, 0), ring(name, hole + (mid - hole) * 0.5, hole + (mid - hole) * 0.5 + 0.012))  # stacking ring
     body.paste(NEUTRAL - 44, (0, 0), ring(name, hole, hole + 0.012))     # the hole's edge

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 /// GBA Video (upstream's GBAV).
 pub const SHELF_KEYS: [&str; dslot_store::Platform::ALL.len() + 3] = [
     "GBA", "GB", "GBC", "NES", "SNES", "MD", "SMS", "GG", "NGP", "WS", "LYNX", "POKEMINI", "PICO8",
-    "NEOGEO", "PCE", "NDS", "N3DS", "PSX", "N64", "PSP", "DC", "GC", "SWITCH",
+    "NEOGEO", "PCE", "NDS", "N3DS", "PSX", "N64", "PSP", "DC", "GC", "SWITCH", "PS2", "WII",
     "Recents", "Favorites", "GBAV",
 ];
 
@@ -167,9 +167,11 @@ mod tests {
         assert_eq!(for_shelf(&root, 20), None, "Dreamcast");
         assert_eq!(for_shelf(&root, 21), None, "GameCube");
         assert_eq!(for_shelf(&root, 22), None, "Nintendo Switch");
-        assert_eq!(for_shelf(&root, 23), None, "Recents");
-        assert_eq!(for_shelf(&root, 24).as_deref(), Some("Favorites.png"));
-        assert_eq!(for_shelf(&root, 25), None);
+        assert_eq!(for_shelf(&root, 23), None, "PlayStation 2");
+        assert_eq!(for_shelf(&root, 24), None, "Wii");
+        assert_eq!(for_shelf(&root, 25), None, "Recents");
+        assert_eq!(for_shelf(&root, 26).as_deref(), Some("Favorites.png"));
+        assert_eq!(for_shelf(&root, 27), None);
         assert_eq!(list(&root), vec!["user.png".to_string()]);
         assert_eq!(shelf_target(1).as_deref(), Some("GB.png"));
         assert_eq!(shelf_target(3).as_deref(), Some("NES.png"));
@@ -189,8 +191,10 @@ mod tests {
         assert_eq!(shelf_target(20).as_deref(), Some("DC.png"));
         assert_eq!(shelf_target(21).as_deref(), Some("GC.png"));
         assert_eq!(shelf_target(22).as_deref(), Some("SWITCH.png"));
-        assert_eq!(shelf_target(23).as_deref(), Some("Recents.png"));
-        assert_eq!(shelf_target(24).as_deref(), Some("Favorites.png"));
+        assert_eq!(shelf_target(23).as_deref(), Some("PS2.png"));
+        assert_eq!(shelf_target(24).as_deref(), Some("WII.png"));
+        assert_eq!(shelf_target(25).as_deref(), Some("Recents.png"));
+        assert_eq!(shelf_target(26).as_deref(), Some("Favorites.png"));
         std::fs::remove_dir_all(root).unwrap();
     }
 }
