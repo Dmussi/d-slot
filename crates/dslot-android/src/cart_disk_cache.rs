@@ -49,6 +49,11 @@ impl DiskCache {
         if matches!(cart.platform, Psx | N64 | Dc | Gc) {
             input.extend_from_slice(b"dslot-moulds-3");
         }
+        // The DS's and 3DS's cards and the UMD with their moulded finish
+        // (tools/mould_finish.py), drawn anew once.
+        if matches!(cart.platform, Nds | N3ds | Psp) {
+            input.extend_from_slice(b"dslot-finish-1");
+        }
         // A cart with no label is written by hand since 2.4.1: its old face
         // (a printed text label) is drawn again, the others are kept.
         if cart.label.as_deref().is_none_or(|label| fs::metadata(label).is_err()) {

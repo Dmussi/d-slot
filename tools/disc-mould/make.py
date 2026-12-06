@@ -23,6 +23,9 @@ from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from mould_finish import finish  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "assets" / "home"
 FONT = ROOT / "crates" / "dslot-ui" / "assets" / "label.ttf"
@@ -181,37 +184,7 @@ def render_relief(name):
         plastic = px[x, box[1] - 2 * lip]
         for y in range(box[1] - lip, int(top) + 1):
             px[x, y] = plastic
-    w, h = body.size
-    down = Image.linear_gradient("L").resize(body.size)   # 0 at the top, 255 at the bottom
-    up = ImageChops.invert(down)
-
-    def lit(img, edge, top, bottom):
-        """An edge band shaded: `top` added where it is high on the shell,
-        `bottom` where it is low (negative darkens)."""
-        for share, amount in ((up, top), (down, bottom)):
-            part = ImageChops.multiply(edge, share).point(lambda v: v * abs(amount) // 255)
-            img = ImageChops.add(img, part) if amount > 0 else ImageChops.subtract(img, part)
-        return img
-
-    # The well's lip, as light from above leaves it: its top edge in the
-    # lip's shadow, its bottom edge catching the light.
-    lip_edge = ImageChops.subtract(well.filter(ImageFilter.MaxFilter(2 * K + 1)), well)
-    lip_edge = lip_edge.filter(ImageFilter.GaussianBlur(K * 0.45))
-    body = lit(body, lip_edge, -46, 58)
-    # The shell's own rounded edge: bright along the top, dark underneath.
-    out = mask(name)
-    rim = ImageChops.subtract(out, out.filter(ImageFilter.MinFilter(4 * K + 1)))
-    rim = rim.filter(ImageFilter.GaussianBlur(K * 1.2))
-    body = lit(body, rim, 34, -30)
-    # The moulded finish: a pebbled grain, each pebble lit from the top
-    # left, and the whole a little brighter towards the top.
-    rnd = random.Random(11)
-    noise = Image.new("L", (w, h))
-    noise.putdata([rnd.randint(0, 255) for _ in range(w * h)])
-    pebbles = noise.filter(ImageFilter.GaussianBlur(K * 0.45))
-    emboss = ImageChops.subtract(pebbles, ImageChops.offset(pebbles, K // 2 + 1, K // 2 + 1), 1.0, 128)
-    body = ImageChops.add(body, emboss.point(lambda v: 128 + round((v - 128) * 0.42)), 1.0, -128)
-    body = ImageChops.add(body, down.point(lambda v: 128 + (128 - v) // 10), 1.0, -128)
+    body = finish(body, mask(name), well, K)
     body.paste(NEUTRAL, (0, 0), well)
     return body
 
@@ -288,12 +261,9 @@ def relief(name):
             for x in (48, W - 64):
                 d = ImageDraw.Draw(body)
                 d.rectangle([x * K, (m["h"] - 14) * K, (x + 16) * K, (m["h"] - 4) * K], fill=NEUTRAL - 30)
-    # the well's rim: shaded at the top, lit at the bottom
+    # the shared finish; the disc behind its window stays smooth
     inner = well_mask(name)
-    rim = ImageChops.subtract(well_mask(name, grow=2), inner)
-    body = ImageChops.subtract(body, ImageChops.multiply(rim, ImageChops.invert(Image.linear_gradient("L").resize((w, h)))).point(lambda v: v * 70 // 255))
-    body = ImageChops.add(body, ImageChops.multiply(rim, Image.linear_gradient("L").resize((w, h))).point(lambda v: v * 40 // 255))
-    body = ImageChops.add(body, grain((w, h), 4, 11), 1.0, -128)
+    body = finish(body, out, inner, K, smooth=win if kind == "umd" else None)
     body.paste(NEUTRAL, (0, 0), inner)
     return body
 

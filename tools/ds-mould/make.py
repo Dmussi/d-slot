@@ -12,9 +12,13 @@ writes assets/home/nds_* and assets/home/n3ds_*, and prints each card's
 label well for its row in crates/dslot-ui/src/home_art.rs.
 """
 import random
+import sys
 from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from mould_finish import arrow, finish  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "assets" / "home"
@@ -69,9 +73,14 @@ def neutral():
             mid = v
             break
     body = lum.point(lambda v: max(0, min(255, round(NEUTRAL + (v - mid) * 3.0))))
-    body = ImageChops.add(body, grain((w, h), 4, 11), 1.0, -128)
     well, (lx, ly, lw, lh) = label_well(k)
     print(f"{NAME}: label well ({lx}, {ly}, {lw}, {lh})")
+    # The shared finish, softer than the Nintendo 64's (a card's plastic
+    # is finer), and the arrow under the label that points at the slot.
+    body = finish(body, mask, well, k, pebble=0.3)
+    strip = H - (ly + lh)
+    if strip >= 14:
+        body = arrow(body, W / 2, ly + lh + strip / 2, min(9, strip / 2 - 3), k)
     body.paste(NEUTRAL, (0, 0), well)
     rgba = Image.merge("RGBA", [body, body, body, mask])
     rgba.save(OUT / f"{NAME}_neutral.png", optimize=True)
