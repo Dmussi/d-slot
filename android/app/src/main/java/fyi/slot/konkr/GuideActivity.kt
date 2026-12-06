@@ -308,9 +308,6 @@ class GuideActivity : Activity() {
                 bar.addView(button("Find") { showInput(true) })
                 bar.addView(button("A−") { zoom(-10) })
                 bar.addView(button("A+") { zoom(10) })
-                reading?.source?.takeIf { GuideText.isWebAddress(it) }?.let { source ->
-                    bar.addView(button("Web page") { showBrowser(source) })
-                }
                 help.text = if (onSecondScreen) "Drag to scroll. ☰ Contents jumps to a section. Your place is kept."
                     else "Up / Down scroll, L1 / R1 a page, B closes. Your place is kept."
             }
@@ -540,6 +537,10 @@ class GuideActivity : Activity() {
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                     .apply { marginEnd = pad }
             })
+            // The page a saved guide came from, should it be wanted.
+            if (guide.kind != "link" && GuideText.isWebAddress(guide.source)) {
+                row.addView(button("Site") { showBrowser(guide.source) })
+            }
             row.addView(button("Remove") {
                 if (reading?.id == guide.id) reading = null
                 background {
