@@ -85,13 +85,15 @@ class HomeCartLabelsTest {
         assertTrue(Systems.NDS in HomeCartLabels.LABEL_PLATFORMS && Systems.N3DS in HomeCartLabels.LABEL_PLATFORMS)
         assertEquals("nds", HomeCartLabels.shell(rom(Systems.NDS, "Mario Kart DS (USA).nds")))
         assertEquals("n3ds", HomeCartLabels.shell(rom(Systems.N3DS, "Pokemon X (USA).3ds")))
-        // A PlayStation case shows the cover (box-2D), never a disc scan.
+        // A PlayStation disc wears the disc's own picture, else the cover.
         val psx = rom(Systems.PSX, "Crash Bandicoot (USA).chd")
         assertEquals("psx", HomeCartLabels.shell(psx))
         assertTrue(Systems.PSX in HomeCartLabels.LABEL_PLATFORMS)
         val medias = listOf(HomeCartLabels.Media("support-texture", "us", "https://x/disc"),
             HomeCartLabels.Media("box-2D", "us", "https://x/cover"))
         assertEquals("https://x/cover", HomeCartLabels.pick(medias, psx)?.url)
+        val disc = medias + HomeCartLabels.Media("support-2D", "us", "https://x/disc-2d")
+        assertEquals("https://x/disc-2d", HomeCartLabels.pick(disc, psx)?.url)
         assertEquals("&ssid=me&sspassword=a%26b", ScreenScraperAccount.query("me" to "a&b"))
         assertEquals("", ScreenScraperAccount.query(null))
         val ok = ScreenScraperAccount.parseUserInfo(

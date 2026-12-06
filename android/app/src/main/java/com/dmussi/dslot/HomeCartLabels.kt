@@ -265,7 +265,11 @@ internal object HomeCartLabels {
         "pokemini" to floatArrayOf(19f / 312, 107f / 300, 274f / 312, 149f / 300),
         // Dmussi fork: the label well of tools/ds-mould's cards.
         "nds" to floatArrayOf(24f / 312, 18f / 294, 264f / 312, 192f / 294),
-        "n64" to floatArrayOf(40f / 312, 16f / 236, 232f / 312, 132f / 236),
+        "n64" to floatArrayOf(81f / 312, 19f / 206, 150f / 312, 172f / 206),
+        // A disc's picture is the whole disc (D-Slot, tools/disc-mould).
+        "psx" to floatArrayOf(0f, 0f, 1f, 1f),
+        "dc" to floatArrayOf(0f, 0f, 1f, 1f),
+        "gc" to floatArrayOf(0f, 0f, 1f, 1f),
         "n3ds" to floatArrayOf(24f / 312, 18f / 294, 264f / 312, 192f / 294),
     )
 
@@ -275,8 +279,9 @@ internal object HomeCartLabels {
      *  well), so its label is the one its front render shows, which fills
      *  the well exactly; Sonic & Knuckles' renders are mostly Sega's own
      *  cart, so only its scans fit (Siham 2026-11-10). */
-    /** The disc systems' cases (D-Slot), whose label is the front cover. */
-    internal val COVER_SHELLS = setOf("psx", "dc", "gc")
+    /** The disc systems (D-Slot): a disc wears its own picture, the scan
+     *  of the real disc ("support-2D"), else the game's front cover. */
+    internal val DISC_SHELLS = setOf("psx", "dc", "gc")
 
     internal fun pick(medias: List<Media>, rom: Rom): Media? {
         val regions = labelRegions(rom)
@@ -288,8 +293,7 @@ internal object HomeCartLabels {
             // (Micro Machines in our set), not this mould's tall sticker.
             "md_vr", "gg_codemasters" -> best("support-2D")
             "md_sk" -> best("support-texture")
-            // A case shows the game's cover under its clear front (D-Slot).
-            in COVER_SHELLS -> best("box-2D")
+            in DISC_SHELLS -> best("support-2D") ?: best("box-2D")
             // A UMD's own label, else its cover.
             "psp" -> best("support-texture") ?: best("box-2D")
             else -> best("support-texture") ?: best("support-2D")?.takeIf { shell in WINDOWS }
@@ -765,9 +769,28 @@ internal object HomeCartLabels {
         }
     }
 
+    /** Once: the covers the disc systems' games wore as cases make way for
+     *  the discs' own pictures, fetched again by the pass that follows. */
+    private fun retireCaseCovers(context: Context) {
+        val marker = File(File(context.filesDir, "Labels"), ".discs-v2")
+        if (marker.exists()) return
+        try {
+            val games = games(context)
+            if (games.isEmpty()) return  // no library yet: next time
+            for (rom in games) {
+                if (shell(rom) in DISC_SHELLS) CartLabelPaths.file(context.filesDir, rom.uri).delete()
+            }
+            marker.parentFile?.mkdirs()
+            marker.writeText("1")
+        } catch (error: Exception) {
+            Log.w(TAG, "Case covers not retired", error)
+        }
+    }
+
     fun fill(context: Context, shouldContinue: () -> Boolean, onSaved: (String) -> Unit,
              ownOnly: Boolean = false): Boolean {
         loadShells(context)
+        retireCaseCovers(context)
         account = ScreenScraperAccount.login(context)
         val creds = credentials()
         val now = android.os.SystemClock.elapsedRealtime()
