@@ -301,8 +301,63 @@ internal object RetroArchLaunch {
         return pathForDocumentId(id, primary)
     }
 
+    // ------------------------------------- Network Commands, turned on ---
+
+    private const val KEY_REMOTE_FIX = "remote_fix"
+
+    /** The player asked D-Slot to turn RetroArch's Network Commands on
+     *  itself (the in-game Controls tab). */
+    fun remoteFix(context: Context): Boolean = prefs(context).getBoolean(KEY_REMOTE_FIX, false)
+    fun setRemoteFix(context: Context, on: Boolean) =
+        prefs(context).edit().putBoolean(KEY_REMOTE_FIX, on).apply()
+
+    /**
+     * The path of D-Slot's config for RetroArch (RetroArchRemote), kept at
+     * the top of the folder the game is in and made or put right when it
+     * isn't as it should be; null when it can't be, and RetroArch then
+     * starts with its own retroarch.cfg as before.
+     */
+    private fun remoteConfig(context: Context, rom: Uri, packageName: String): String? = try {
+        @Suppress("DEPRECATION")
+        val primary = Environment.getExternalStorageDirectory().absolutePath
+        val main = "$primary/Android/data/$packageName/files/retroarch.cfg"
+        val name = RetroArchRemote.CONFIG_NAME
+        if (rom.authority != EXTERNAL_STORAGE_AUTHORITY || !DocumentsContract.isTreeUri(rom)) null
+        else {
+            val root = DocumentsContract.getTreeDocumentId(rom)
+            val folder = if (root.endsWith(":")) {
+                val volume = root.dropLast(1)
+                if (volume.equals("primary", ignoreCase = true)) primary else "/storage/$volume"
+            } else pathForDocumentId(root, primary)
+            val resolver = context.contentResolver
+            val file = DocumentsContract.buildDocumentUriUsingTree(rom,
+                if (root.endsWith(":")) root + name else "$root/$name")
+            val old = try {
+                resolver.openInputStream(file)?.use { it.readBytes().toString(Charsets.UTF_8) }
+            } catch (_: Exception) { null }
+            when {
+                folder == null -> null
+                old != null && RetroArchRemote.configValid(old, main) -> "$folder/$name"
+                else -> {
+                    val target = if (old != null) file else DocumentsContract.createDocument(resolver,
+                        DocumentsContract.buildDocumentUriUsingTree(rom, root), "application/octet-stream", name)
+                    val text = RetroArchRemote.repairedConfig(old.orEmpty(), main)
+                    val written = target != null && resolver.openOutputStream(target, "wt")?.use {
+                        it.write(text.toByteArray(Charsets.UTF_8)); true
+                    } == true
+                    // Android may have named the new file differently.
+                    val named = target?.let { DocumentsContract.getDocumentId(it).substringAfterLast('/').substringAfterLast(':') }
+                    if (written && named == name) "$folder/$name" else null
+                }
+            }
+        }
+    } catch (error: Exception) {
+        DSlotLog.e("RetroArchLaunch", "No config for the Controls tab", error)
+        null
+    }
+
     /** RetroArch's launch, as Argosy and ES-DE send it. */
-    fun intent(packageName: String, romPath: String, core: String): Intent {
+    fun intent(packageName: String, romPath: String, core: String, config: String? = null): Intent {
         @Suppress("DEPRECATION")
         val sdcard = Environment.getExternalStorageDirectory().absolutePath
         val dataDir = "/data/data/$packageName"
@@ -311,7 +366,7 @@ internal object RetroArchLaunch {
             component = ComponentName(packageName, ACTIVITY)
             putExtra("ROM", romPath)
             putExtra("LIBRETRO", "$dataDir/cores/${core}_libretro_android.so")
-            putExtra("CONFIGFILE", "$external/retroarch.cfg")
+            putExtra("CONFIGFILE", config ?: "$external/retroarch.cfg")
             putExtra("IME", "com.android.inputmethod.latin/.LatinIME")
             putExtra("DATADIR", dataDir)
             putExtra("SDCARD", sdcard)
@@ -338,7 +393,9 @@ internal object RetroArchLaunch {
         val path = pathFor(uri)
             ?: return "RetroArch can't open games from this folder. Choose your ROM folder on internal storage or an SD card."
         val raCore = coreOf(chosen) ?: retroArchCore(core, platform)
-        return send(activity, intent(pkg, path, raCore), "Sending $fileName to $pkg with $raCore", "RetroArch")
+        val config = if (remoteFix(activity)) remoteConfig(activity, uri, pkg) else null
+        return send(activity, intent(pkg, path, raCore, config),
+            "Sending $fileName to $pkg with $raCore" + if (config != null) " and $config" else "", "RetroArch")
     }
 
     private fun send(activity: Activity, intent: Intent, log: String, name: String): String? = try {
