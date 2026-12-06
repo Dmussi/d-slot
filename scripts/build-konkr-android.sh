@@ -11,14 +11,22 @@ if [ -z "$SLOT_KONKR_VERSION" ]; then
 fi
 export SLOT_KONKR_VERSION
 rustup target add aarch64-linux-android
-if [ ! -f android/app/src/main/jniLibs/arm64-v8a/libmgba_libretro.so ]; then
-  bash scripts/build-mgba-android.sh
-fi
-if [ ! -f android/app/src/main/jniLibs/arm64-v8a/libgpsp_libretro.so ]; then
-  bash scripts/build-gpsp-android.sh
-fi
-if [ ! -f android/app/src/main/jniLibs/arm64-v8a/libgambatte_libretro.so ]; then
-  bash scripts/build-gambatte-android.sh
+# SLOT_NO_CORES=1 (the Dmussi fork's APK): no built-in cores at all; every
+# system plays in RetroArch or a standalone emulator.
+CORES=(mgba_libretro gpsp_libretro gambatte_libretro)
+if [ "${SLOT_NO_CORES:-0}" = "1" ]; then
+  CORES=()
+  rm -f android/app/src/main/jniLibs/arm64-v8a/*_libretro.so
+else
+  if [ ! -f android/app/src/main/jniLibs/arm64-v8a/libmgba_libretro.so ]; then
+    bash scripts/build-mgba-android.sh
+  fi
+  if [ ! -f android/app/src/main/jniLibs/arm64-v8a/libgpsp_libretro.so ]; then
+    bash scripts/build-gpsp-android.sh
+  fi
+  if [ ! -f android/app/src/main/jniLibs/arm64-v8a/libgambatte_libretro.so ]; then
+    bash scripts/build-gambatte-android.sh
+  fi
 fi
 # Even local builds must use the exact upstream Slot keycaps, not the
 # generic Android font. The same exporter is verified by CI.
@@ -45,7 +53,7 @@ if [ "${SLOT_NATIVE_STRIP:-1}" = "1" ]; then
     echo "Could not locate Android NDK llvm-strip at $NDK_ROOT" >&2
     exit 1
   fi
-  for lib in slot_android mgba_libretro gpsp_libretro gambatte_libretro; do
+  for lib in slot_android "${CORES[@]}"; do
     native="android/app/src/main/jniLibs/arm64-v8a/lib${lib}.so"
     [ -s "$native" ] || { echo "Native library missing: $native" >&2; exit 1; }
     before="$(wc -c < "$native" | tr -d ' ')"

@@ -45,20 +45,59 @@ internal object RetroArchLaunch {
         Systems.NEOGEO to "Neo Geo",
         Systems.PCE to "PC Engine",
         Systems.PICO8 to "PICO-8",
+        Systems.NDS to "Nintendo DS",
+        Systems.N3DS to "Nintendo 3DS",
     )
+
+    /** Each system's emulator: slot.'s own cores, RetroArch, or a standalone app's id. */
+    const val BUILT_IN = "builtin"
+    const val RETROARCH = "retroarch"
+    private fun choiceKey(platform: String) = "emulator_$platform"
+
+    /**
+     * slot. plays the system itself: it has cores (not the Nintendo DS or
+     * 3DS) and this APK carries them (the fork's APK carries none, like
+     * ES-DE every system leaves for an emulator).
+     */
+    fun hasBuiltIn(context: Context, platform: String): Boolean {
+        val core = Systems.row(platform)?.cores?.firstOrNull() ?: return false
+        val dir = context.applicationInfo.nativeLibraryDir ?: return false
+        return java.io.File(dir, "lib${core}_libretro.so").isFile
+    }
+
+    /**
+     * The emulator a system's carts open in. Before the picker a system was
+     * RetroArch or not (a boolean); systems with no built-in cores default to
+     * their first installed standalone, else RetroArch.
+     */
+    fun choice(context: Context, platform: String?): String {
+        if (platform == null) return BUILT_IN
+        val stored = prefs(context).getString(choiceKey(platform), null)
+            ?: if (prefs(context).getBoolean(keyFor(platform), false)) RETROARCH else null
+        if (stored != null && (stored != BUILT_IN || hasBuiltIn(context, platform))) return stored
+        if (hasBuiltIn(context, platform)) return BUILT_IN
+        return Standalones.forPlatform(platform)
+            .firstOrNull { Standalones.installedPackage(context, it) != null }?.id ?: RETROARCH
+    }
+
+    fun setChoice(context: Context, platform: String, id: String) {
+        prefs(context).edit().putString(choiceKey(platform), id).remove(keyFor(platform)).apply()
+    }
+
+    /** What the window offers a system: (id, name), installed apps only. */
+    fun options(context: Context, platform: String): List<Pair<String, String>> = buildList {
+        if (hasBuiltIn(context, platform)) add(BUILT_IN to "Built-in")
+        add(RETROARCH to "RetroArch")
+        for (emulator in Standalones.forPlatform(platform)) {
+            if (Standalones.installedPackage(context, emulator) != null) add(emulator.id to emulator.name)
+        }
+    }
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    fun usesRetroArch(context: Context, platform: String?): Boolean =
-        platform != null && prefs(context).getBoolean(keyFor(platform), false)
-
-    fun setUsesRetroArch(context: Context, platform: String, on: Boolean) {
-        prefs(context).edit().putBoolean(keyFor(platform), on).apply()
-    }
-
-    fun anyRetroArch(context: Context): Boolean =
-        SYSTEM_NAMES.any { usesRetroArch(context, it.first) }
+    fun leavesSlot(context: Context, platform: String?): Boolean =
+        platform != null && choice(context, platform) != BUILT_IN
 
     /** RetroArch builds installed on this handheld, in [PACKAGES] order. */
     fun installed(context: Context): List<String> = PACKAGES.filter { name ->
@@ -152,20 +191,35 @@ internal object RetroArchLaunch {
         }
     }
 
-    /** Why a cart can't go to RetroArch, or null once it has been sent. */
+    /** Why a cart can't leave for its emulator, or null once it has been sent. */
     fun launch(activity: Activity, uri: Uri, fileName: String, platform: String, core: String): String? {
-        val pkg = chosenPackage(activity) ?: return "Install RetroArch, or choose Built-in in Library > Emulators."
+        val chosen = choice(activity, platform)
+        val standalone = Standalones.byId(chosen)
+        if (standalone != null) {
+            val pkg = Standalones.installedPackage(activity, standalone)
+                ?: return "Install ${standalone.name}, or choose another emulator in Library > Emulators."
+            val intent = Standalones.intent(standalone, pkg, uri, pathFor(uri))
+                ?: return "${standalone.name} can't open games from this folder. Choose your ROM folder on internal storage or an SD card."
+            return send(activity, intent, "Sending $fileName to ${standalone.name}", standalone.name)
+        }
+        val pkg = chosenPackage(activity) ?: return if (hasBuiltIn(activity, platform)) {
+            "Install RetroArch, or choose Built-in in Library > Emulators."
+        } else {
+            "Install an emulator for this system, then choose it in Library > Emulators."
+        }
         val path = pathFor(uri)
             ?: return "RetroArch can't open games from this folder. Choose your ROM folder on internal storage or an SD card."
         val raCore = retroArchCore(core, platform)
-        return try {
-            SlotLog.i("RetroArchLaunch", "Sending $fileName to $pkg with $raCore")
-            activity.startActivity(intent(pkg, path, raCore))
-            null
-        } catch (error: Exception) {
-            SlotLog.e("RetroArchLaunch", "Cannot start RetroArch", error)
-            "Couldn't open RetroArch."
-        }
+        return send(activity, intent(pkg, path, raCore), "Sending $fileName to $pkg with $raCore", "RetroArch")
+    }
+
+    private fun send(activity: Activity, intent: Intent, log: String, name: String): String? = try {
+        SlotLog.i("RetroArchLaunch", log)
+        activity.startActivity(intent)
+        null
+    } catch (error: Exception) {
+        SlotLog.e("RetroArchLaunch", "Cannot start $name", error)
+        "Couldn't open $name."
     }
 
     /** Library > Emulators: one row per system, Built-in or RetroArch. */
@@ -174,7 +228,7 @@ internal object RetroArchLaunch {
         val message = if (present.isEmpty()) {
             "RetroArch isn't installed. Systems set to RetroArch will ask for it."
         } else {
-            "RetroArch plays with its own settings, saves and states. The shelf stays slot.'s."
+            "RetroArch and other emulators play with their own settings, saves and states. The shelf stays slot.'s."
         }
         val dialog = SlotModalDialog(activity, "EMULATORS", message, onDismiss = onClose)
         if (present.size > 1) {
@@ -187,11 +241,11 @@ internal object RetroArchLaunch {
                 SecondScreen.setEnabled(activity, it == 1)
             }
         }
-        val values = listOf("Built-in", "RetroArch")
-        for ((platform, name) in SYSTEM_NAMES) {
-            val on = usesRetroArch(activity, platform)
-            dialog.addChoice(name.uppercase(Locale.ROOT), values, if (on) 1 else 0) {
-                setUsesRetroArch(activity, platform, it == 1)
+        for ((platform, name) in SYSTEM_NAMES.filter { Systems.row(it.first) != null }) {
+            val options = options(activity, platform)
+            val current = options.indexOfFirst { it.first == choice(activity, platform) }.coerceAtLeast(0)
+            dialog.addChoice(name.uppercase(Locale.ROOT), options.map { it.second }, current) {
+                setChoice(activity, platform, options[it].first)
             }
         }
         dialog.addButton("DONE") { dialog.dismiss() }

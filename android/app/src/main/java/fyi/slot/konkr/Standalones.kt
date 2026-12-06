@@ -1,0 +1,107 @@
+package fyi.slot.konkr
+
+import android.content.ClipData
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+
+/**
+ * Standalone Android emulators slot. can hand a cart to (Dmussi fork), one
+ * chosen per system in Library > Emulators. How each is started follows the
+ * launch rules Argosy and ES-DE use for the same apps.
+ *
+ * The cart goes as its own storage document, with read access granted for
+ * that one file, so these apps need no storage permission of their own;
+ * apps that only read real paths get one when the ROM folder has one.
+ */
+internal object Standalones {
+    /** How the cart reaches the emulator. */
+    enum class Rom {
+        /** The document as the intent's data (ACTION_VIEW style). */
+        DATA,
+        /** The document as a Uri extra under [Emulator.key]. */
+        URI_EXTRA,
+        /** The document's string form as a String extra under [Emulator.key]. */
+        URI_STRING_EXTRA,
+        /** A real path as a String extra under [Emulator.key]. */
+        PATH_EXTRA,
+    }
+
+    data class Emulator(
+        val id: String,
+        val name: String,
+        /** The app's builds, newest package first; the first installed wins. */
+        val packages: List<String>,
+        val platforms: Set<String>,
+        val activity: String,
+        val rom: Rom,
+        val key: String = "",
+        val action: String = Intent.ACTION_VIEW,
+        /** The app draws a game on both screens of a dual-screen handheld. */
+        val dualScreen: Boolean = false,
+    )
+
+    val ALL: List<Emulator> = listOf(
+        Emulator("melonds", "melonDS", listOf("me.magnum.melonds"), setOf(Systems.NDS),
+            "me.magnum.melonds.ui.emulator.EmulatorActivity", Rom.URI_EXTRA, "uri",
+            action = "me.magnum.melonds.LAUNCH_ROM", dualScreen = true),
+        Emulator("melondualds", "MelonDualDS", listOf("me.magnum.melondualds"), setOf(Systems.NDS),
+            "me.magnum.melonds.ui.emulator.EmulatorActivity", Rom.URI_EXTRA, "uri",
+            action = "me.magnum.melondualds.LAUNCH_ROM", dualScreen = true),
+        Emulator("drastic", "DraStic", listOf("com.dsemu.drastic"), setOf(Systems.NDS),
+            "com.dsemu.drastic.DraSticActivity", Rom.DATA),
+        Emulator("pizzaboyds", "Pizza Boy DS", listOf("com.pizzaemulators.pbds"), setOf(Systems.NDS),
+            "com.pizzaemulators.pbds.MainActivity", Rom.URI_STRING_EXTRA, "rom_uri",
+            action = Intent.ACTION_MAIN),
+        Emulator("azahar", "Azahar", listOf("org.azahar_emu.azahar", "io.github.lime3ds.android"),
+            setOf(Systems.N3DS), "org.citra.citra_emu.activities.EmulationActivity",
+            Rom.DATA, dualScreen = true),
+        Emulator("borked3ds", "Borked3DS", listOf("io.github.borked3ds.android"), setOf(Systems.N3DS),
+            "io.github.borked3ds.android.activities.EmulationActivity", Rom.DATA),
+        Emulator("citrammj", "Citra MMJ", listOf("org.citra.emu"), setOf(Systems.N3DS),
+            "org.citra.emu.ui.EmulationActivity", Rom.PATH_EXTRA, "GamePath"),
+        Emulator("pizzaboygba", "Pizza Boy GBA", listOf("it.dbtecno.pizzaboygbapro", "it.dbtecno.pizzaboygba"),
+            setOf(Systems.GBA), "MainActivity", Rom.URI_STRING_EXTRA, "rom_uri",
+            action = Intent.ACTION_MAIN),
+        Emulator("pizzaboygb", "Pizza Boy GB", listOf("it.dbtecno.pizzaboypro", "it.dbtecno.pizzaboy"),
+            setOf(Systems.GB, Systems.GBC), "MainActivity", Rom.URI_STRING_EXTRA, "rom_uri",
+            action = Intent.ACTION_MAIN),
+    )
+
+    fun byId(id: String?): Emulator? = ALL.firstOrNull { it.id == id }
+
+    fun forPlatform(platform: String): List<Emulator> = ALL.filter { platform in it.platforms }
+
+    /** The emulator's build installed here, or null. */
+    fun installedPackage(context: Context, emulator: Emulator): String? =
+        emulator.packages.firstOrNull { name ->
+            try {
+                context.packageManager.getPackageInfo(name, 0); true
+            } catch (_: PackageManager.NameNotFoundException) { false }
+        }
+
+    /** A relative activity ("MainActivity") lives in the build's own package. */
+    fun activityFor(emulator: Emulator, packageName: String): String =
+        if ('.' in emulator.activity) emulator.activity else "$packageName.${emulator.activity}"
+
+    /** Null when [Rom.PATH_EXTRA] needs a path the ROM folder doesn't have. */
+    fun intent(emulator: Emulator, packageName: String, rom: Uri, path: String?): Intent? {
+        if (emulator.rom == Rom.PATH_EXTRA && path == null) return null
+        return Intent(emulator.action).apply {
+            component = ComponentName(packageName, activityFor(emulator, packageName))
+            when (emulator.rom) {
+                Rom.DATA -> setDataAndType(rom, "application/octet-stream")
+                Rom.URI_EXTRA -> putExtra(emulator.key, rom)
+                Rom.URI_STRING_EXTRA -> putExtra(emulator.key, rom.toString())
+                Rom.PATH_EXTRA -> putExtra(emulator.key, path)
+            }
+            if (rom.scheme == "content") {
+                clipData = ClipData.newRawUri("rom", rom)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        }
+    }
+}

@@ -2,8 +2,8 @@ name: slot. fork APK (side by side)
 
 # Dmussi fork: builds an installable ARM64 APK that sits beside the official
 # slot. (package fyi.slot.konkr.diag) without the original repo's signing
-# key or its PokeDaisy source. PokeDaisy is left out: Game Boy carts use
-# Gambatte or mGBA.
+# key. It carries no built-in cores: like ES-DE, every system plays in the
+# player's RetroArch or a standalone emulator (Library > Emulators).
 #
 # Optional repository secrets for a stable signature, so each new APK
 # installs over the last: FORK_KEYSTORE_BASE64, FORK_KEYSTORE_PASSWORD,
@@ -93,50 +93,6 @@ jobs:
           PY
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --locked
-      # The libretro cores only change with their build scripts, patches and
-      # pinned revisions (all in these files): built again only then.
-      - name: Cores built before
-        id: cores
-        uses: actions/cache@v4
-        with:
-          path: |
-            android/app/src/main/jniLibs/arm64-v8a/*_libretro.so
-            android/app/src/main/assets/core-build-*.json
-            android/app/src/main/assets/licenses
-          key: fork-cores-v1-${{ hashFiles('scripts/build-mgba-android.sh', 'scripts/build-gpsp-android.sh', 'scripts/build-gambatte-android.sh', 'scripts/build-home-core-android.sh', 'scripts/build-pico8-core-android.sh', 'scripts/patch-*.py', 'cores/**') }}
-      - name: Validate core patch scripts
-        if: steps.cores.outputs.cache-hit != 'true'
-        run: python3 -m py_compile scripts/patch-mgba-speculative-audio.py scripts/patch-gpsp-speculative-audio.py scripts/patch-mgba-active-sram.py scripts/patch-mgba-sun.py scripts/patch-mgba-twb64.py scripts/patch-mgba-gb-direct-cable.py scripts/patch-mgba-link-peer-bios.py scripts/patch-gpsp-backend-diagnostic.py
-      - name: Build mGBA arm64 libretro core
-        if: steps.cores.outputs.cache-hit != 'true'
-        run: |
-          export ANDROID_NDK_HOME="$ANDROID_SDK_ROOT/ndk/27.2.12479018"
-          bash scripts/build-mgba-android.sh
-      - name: Test the Game Boy Link cable (host build of the same mGBA source)
-        if: steps.cores.outputs.cache-hit != 'true'
-        run: bash tools/gb-link-test/test.sh
-      - name: Build gpSP arm64 libretro core
-        if: steps.cores.outputs.cache-hit != 'true'
-        run: |
-          export ANDROID_NDK_HOME="$ANDROID_SDK_ROOT/ndk/27.2.12479018"
-          bash scripts/build-gpsp-android.sh
-      - name: Build Gambatte arm64 libretro core
-        if: steps.cores.outputs.cache-hit != 'true'
-        run: |
-          export ANDROID_NDK_HOME="$ANDROID_SDK_ROOT/ndk/27.2.12479018"
-          bash scripts/build-gambatte-android.sh
-      - name: Build NES, SNES, Mega Drive, Master System, Game Gear, Neo Geo Pocket, WonderSwan, Lynx, Pokemon mini, PICO-8, Neo Geo and PC Engine arm64 libretro cores
-        if: steps.cores.outputs.cache-hit != 'true'
-        run: |
-          export ANDROID_NDK_HOME="$ANDROID_SDK_ROOT/ndk/27.2.12479018"
-          for core in fceumm nestopia snes9x bsnes genesis_plus_gx picodrive gearsystem mednafen_ngp race mednafen_wswan handy mednafen_lynx pokemini fake08 fbneo geolith mednafen_pce_fast mednafen_pce; do
-            bash scripts/build-home-core-android.sh "$core"
-          done
-      - name: Build the PICO-8 arm64 libretro core (loads the player's own PICO-8)
-        if: steps.cores.outputs.cache-hit != 'true'
-        run: |
-          export ANDROID_NDK_HOME="$ANDROID_SDK_ROOT/ndk/27.2.12479018"
-          bash scripts/build-pico8-core-android.sh
       - name: Assemble the side-by-side APK
         env:
           FORK_KEYSTORE_BASE64: ${{ secrets.FORK_KEYSTORE_BASE64 }}
@@ -158,6 +114,7 @@ jobs:
             echo "::warning::No FORK_KEYSTORE_BASE64: this APK has a one-off debug key"
           fi
           export ANDROID_NDK_HOME="$ANDROID_SDK_ROOT/ndk/27.2.12479018"
+          export SLOT_NO_CORES=1
           bash scripts/build-konkr-android.sh
           APK=android/app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='fyi.slot.konkr.diag'"

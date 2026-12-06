@@ -2810,7 +2810,7 @@ class MainActivity : Activity() {
                 // to RetroArch leaves slot. here, before any save or state
                 // import, and runs with RetroArch's own settings and folders.
                 val platform = RetroArchLaunch.platformForExt(ext)
-                if (!splore && RetroArchLaunch.usesRetroArch(this@MainActivity, platform)) {
+                if (!splore && RetroArchLaunch.leavesSlot(this@MainActivity, platform)) {
                     val core = nativeCoreForUri(rawUri)
                     val sent = java.util.concurrent.CountDownLatch(1)
                     var problem: String? = null
@@ -2820,7 +2820,7 @@ class MainActivity : Activity() {
                     }
                     sent.await(10L, TimeUnit.SECONDS)
                     val why = problem
-                    if (why == null) nativeGameError(rawUri, "quiet:Played in RetroArch")
+                    if (why == null) nativeGameError(rawUri, "quiet:Played in another emulator")
                     else nativeGameError(rawUri, "say:$why")
                     return@execute
                 }
