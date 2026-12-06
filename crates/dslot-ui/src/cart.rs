@@ -760,11 +760,14 @@ fn label_frame(m: HomeMould, x: f32, y: f32, w: f32, h: f32) -> f32 {
             cut.max(round_box(x, y, w, h, 8.1))
         }
         HomeMould::N3ds => round_box(x, y, w, h, 7.4),
-        // The UMD's label is its disc: the shell is over everything
-        // outside the round window.
+        // The UMD's label is the printed ring of its disc: the shell is
+        // over everything outside the round window, and the disc's own
+        // plain hub over the middle, as on a real one.
         HomeMould::Psp => {
+            const HUB: f32 = 0.5;
             let d = (((2.0 * x - w) / w).powi(2) + ((2.0 * y - h) / h).powi(2)).sqrt();
-            ((d - 1.0) * w.min(h) / 2.0 + 0.5).clamp(0.0, 1.0)
+            let r = w.min(h) / 2.0;
+            ((d - 1.0) * r + 0.5).max((HUB - d) * r + 0.5).clamp(0.0, 1.0)
         }
         HomeMould::PokemonMini => {
             let t = (2.0 * x / w - 1.0).abs();

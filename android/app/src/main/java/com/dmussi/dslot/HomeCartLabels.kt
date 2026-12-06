@@ -495,8 +495,12 @@ internal object HomeCartLabels {
         var scaled: Bitmap? = null
         try {
             var image = source
-            if (media.type == "support-2D") {
-                val window = WINDOWS[shell(rom)] ?: return null
+            // A UMD's label is its round disc: whatever empty margin its
+            // scan has is cut away, so the disc sits in the middle of the
+            // shell's window.
+            val umd = shell(rom) == "psp" && media.type == "support-texture"
+            if (media.type == "support-2D" || umd) {
+                val window = if (umd) floatArrayOf(0f, 0f, 1f, 1f) else WINDOWS[shell(rom)] ?: return null
                 // The render's outline: its opaque bounding box.
                 var x0 = image.width; var y0 = image.height; var x1 = -1; var y1 = -1
                 val row = IntArray(image.width)
@@ -800,6 +804,24 @@ internal object HomeCartLabels {
 
     /** Once: the covers the disc systems' games wore as cases make way for
      *  the discs' own pictures, fetched again by the pass that follows. */
+    /** Once: the UMDs' labels, cut for the shell's old label panel, are
+     *  fetched again for the disc in its window. */
+    private fun retireUmdLabels(context: Context) {
+        val marker = File(File(context.filesDir, "Labels"), ".umd-v2")
+        if (marker.exists()) return
+        try {
+            val games = games(context)
+            if (games.isEmpty()) return  // no library yet: next time
+            for (rom in games) {
+                if (shell(rom) == "psp") CartLabelPaths.file(context.filesDir, rom.uri).delete()
+            }
+            marker.parentFile?.mkdirs()
+            marker.writeText("1")
+        } catch (error: Exception) {
+            Log.w(TAG, "UMD labels not retired", error)
+        }
+    }
+
     private fun retireCaseCovers(context: Context) {
         val marker = File(File(context.filesDir, "Labels"), ".discs-v2")
         if (marker.exists()) return
@@ -820,6 +842,7 @@ internal object HomeCartLabels {
              ownOnly: Boolean = false): Boolean {
         loadShells(context)
         retireCaseCovers(context)
+        retireUmdLabels(context)
         account = ScreenScraperAccount.login(context)
         val creds = credentials()
         val now = android.os.SystemClock.elapsedRealtime()
