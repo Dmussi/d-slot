@@ -350,6 +350,21 @@ pub extern "system" fn Java_com_dmussi_dslot_MainActivity_nativeSearchIndex(
         .map_or(std::ptr::null_mut(),|value|value.into_raw())
 }
 
+/// A system's console picture (assets/consoles) for the second screen's
+/// system page, by its shelf key ("PSX"); lettered in dark ink for a light
+/// ground. Null for a system with no picture.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_dmussi_dslot_MainActivity_nativeConsolePng(
+    mut env: JNIEnv<'_>, _this: JObject<'_>, dir: JString<'_>, light: jboolean,
+) -> jni::sys::jbyteArray {
+    let name: Option<String> = env.get_string(&dir).ok().map(|s| s.to_string_lossy().into_owned());
+    name.and_then(|name| Platform::parse(&name))
+        .and_then(|p| if light != 0 { dslot_ui::consoles::console_ink_png(p) }
+            else { dslot_ui::consoles::console_png(p) })
+        .and_then(|png| env.byte_array_from_slice(png).ok())
+        .map_or(std::ptr::null_mut(), |array| array.into_raw())
+}
+
 /// Search chose a game: queued for the renderer, which moves the shelf.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_dmussi_dslot_MainActivity_nativeSelectCart(

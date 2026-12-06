@@ -151,6 +151,21 @@ internal object EsdeMedia {
         return null
     }
 
+    /** Where ES-DE themes keep a picture per system, under themes/: the
+     *  player's own copy of Colorful Pop (D-Slot ships none of its art). */
+    private val SYSTEM_ART = listOf("colorful-pop-es-de/_inc/systems/images")
+
+    /** A system's picture from an ES-DE theme the player has installed,
+     *  when the ES-DE folder itself (not only its media) was chosen. */
+    fun systemPicture(context: Context, platform: String): ByteArray? {
+        val tree = tree(context) ?: return null
+        val top = DocumentsContract.getTreeDocumentId(tree)
+        for (art in SYSTEM_ART) for (system in SYSTEMS[platform].orEmpty()) {
+            read(context, tree, "$top/themes/$art/$system.webp", 8 * 1024 * 1024)?.let { return it }
+        }
+        return null
+    }
+
     /** A page's picture from ES-DE's media, saved where SecondScreenArt keeps it. */
     fun picture(context: Context, kind: SecondScreenArt.Kind, platform: String, game: String): ByteArray? =
         picture(context, platform, game, FOLDERS[kind].orEmpty())

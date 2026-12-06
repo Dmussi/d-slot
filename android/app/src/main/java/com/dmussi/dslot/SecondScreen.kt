@@ -30,6 +30,8 @@ import java.io.File
 internal class SecondScreen(
     private val activity: Activity,
     private val selected: () -> String?,
+    /** A system's console picture (PNG) by its shelf key, or null. */
+    private val console: (String) -> ByteArray?,
 ) : DisplayManager.DisplayListener {
     private val displays = activity.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
     private val handler = Handler(Looper.getMainLooper())
@@ -86,7 +88,7 @@ internal class SecondScreen(
         }
         val display = secondDisplay() ?: return
         panel = try {
-            Panel(activity, display) { cart ->
+            Panel(activity, display, console) { cart ->
                 // The picture goes first (Android draws a presentation above
                 // any activity on its display: the guide opened under it,
                 // hidden), and stays away while the guide is up.
@@ -135,7 +137,8 @@ internal class SecondScreen(
         val line = try { selected() } catch (_: Throwable) { null }
         if (line == shown) return
         shown = line
-        view.show(Selection.parse(line))
+        val shelf = SystemSelection.parse(line)
+        if (shelf != null) view.showSystem(shelf) else view.show(Selection.parse(line))
     }
 
     override fun onDisplayAdded(displayId: Int) { if (running) attach() }
@@ -163,6 +166,19 @@ internal class SecondScreen(
         }
     }
 
+    /** The shelves page's highlighted shelf, as dslot-android publishes it:
+     *  "@system", its name, its key ("PSX"; none for Recents and
+     *  Favorites), its games, and what it is. */
+    data class SystemSelection(val name: String, val dir: String, val games: Int, val kind: String) {
+        companion object {
+            fun parse(line: String?): SystemSelection? {
+                val parts = line?.split('\t') ?: return null
+                if (parts.size != 5 || parts[0] != "@system") return null
+                return SystemSelection(parts[1], parts[2], parts[3].toIntOrNull() ?: 0, parts[4])
+            }
+        }
+    }
+
     /** The pages a swipe on the second screen turns, in order. */
     enum class Page(val title: String, val art: SecondScreenArt.Kind?) {
         LABEL("LABEL", null),
@@ -179,8 +195,14 @@ internal class SecondScreen(
     }
 
     private class Panel(
-        owner: Activity, display: Display, private val openGuide: (Selection) -> Unit,
+        owner: Activity, display: Display, private val console: (String) -> ByteArray?,
+        private val openGuide: (Selection) -> Unit,
     ) : Presentation(owner, display) {
+        /** The shelves page's system: its picture beside its facts. */
+        private lateinit var systemRow: LinearLayout
+        private lateinit var systemPicture: ImageView
+        private lateinit var systemFacts: TextView
+        private var shelf: SystemSelection? = null
         private lateinit var picture: ImageView
         private lateinit var facts: TextView
         private lateinit var factsScroll: android.widget.ScrollView
@@ -218,11 +240,38 @@ internal class SecondScreen(
                 addView(facts)
                 visibility = View.GONE
             }
+            systemPicture = ImageView(context).apply {
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                adjustViewBounds = true
+            }
+            systemFacts = TextView(context).apply {
+                typeface = font; textSize = 15f; setTextColor(DSlotUi.ink)
+                setLineSpacing(0f, 1.15f)
+            }
+            // Side by side on a wide screen, one above the other on a tall one.
+            val wide = context.resources.displayMetrics.let { it.widthPixels >= it.heightPixels }
+            systemRow = LinearLayout(context).apply {
+                orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+                visibility = View.GONE
+                val scroll = android.widget.ScrollView(context).apply { addView(systemFacts) }
+                if (wide) {
+                    addView(systemPicture, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
+                    addView(scroll, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.2f)
+                        .apply { leftMargin = pad })
+                } else {
+                    addView(systemPicture, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+                    addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1.2f)
+                        .apply { topMargin = pad / 2 })
+                }
+            }
             val stage = android.widget.FrameLayout(context).apply {
                 addView(picture, android.widget.FrameLayout.LayoutParams(
                     android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
                     android.widget.FrameLayout.LayoutParams.MATCH_PARENT))
                 addView(factsScroll, android.widget.FrameLayout.LayoutParams(
+                    android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                    android.widget.FrameLayout.LayoutParams.MATCH_PARENT))
+                addView(systemRow, android.widget.FrameLayout.LayoutParams(
                     android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
                     android.widget.FrameLayout.LayoutParams.MATCH_PARENT))
             }
@@ -262,6 +311,8 @@ internal class SecondScreen(
             var downX = 0f
             var downY = 0f
             val swipe = View.OnTouchListener { _, event ->
+                // The system page has no pages to turn; its text scrolls.
+                if (shelf != null) return@OnTouchListener false
                 when (event.actionMasked) {
                     android.view.MotionEvent.ACTION_DOWN -> { downX = event.x; downY = event.y }
                     android.view.MotionEvent.ACTION_UP -> {
@@ -298,8 +349,59 @@ internal class SecondScreen(
 
 
         fun show(selection: Selection?) {
+            shelf = null
             cart = selection
             if (::picture.isInitialized) render()
+        }
+
+        fun showSystem(selection: SystemSelection) {
+            shelf = selection
+            cart = null
+            if (::picture.isInitialized) render()
+        }
+
+        /** The shelves page's highlighted shelf: its console (or the
+         *  picture of an ES-DE theme the player installed) beside its
+         *  numbers and what the system is. */
+        private fun renderSystem(current: SystemSelection, mine: Int) {
+            picture.visibility = View.GONE
+            factsScroll.visibility = View.GONE
+            hint.visibility = View.GONE
+            systemRow.visibility = View.VISIBLE
+            val facts = SystemFacts.of(current.dir)
+            title.text = current.name
+            system.text = SystemFacts.headline(facts).uppercase(java.util.Locale.ROOT)
+            dots.text = when (current.kind) {
+                "recents" -> "RECENTLY PLAYED"
+                "favorites" -> "FAVORITES"
+                else -> "SYSTEM"
+            }
+            systemPicture.setImageDrawable(null)
+            systemPicture.visibility = if (current.dir.isEmpty()) View.GONE else View.VISIBLE
+            systemFacts.text = if (current.games == 1) "1 game" else "${current.games} games"
+            if (current.dir.isEmpty()) return
+            val app = context.applicationContext
+            try {
+                loader.execute {
+                    // Let the highlight settle on a shelf first.
+                    try { Thread.sleep(150L) } catch (_: InterruptedException) { return@execute }
+                    if (mine != token) return@execute
+                    val bytes = try {
+                        EsdeMedia.systemPicture(app, current.dir) ?: console(current.dir)
+                    } catch (_: Throwable) { null }
+                    val bitmap = bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+                    val played = systemPlayed(app, current.dir)
+                    val format = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM)
+                    val text = SystemFacts.text(facts, current.games, played) { at ->
+                        format.format(java.util.Date(at))
+                    }
+                    main.post {
+                        if (mine != token) return@post
+                        systemPicture.setImageBitmap(bitmap)
+                        systemFacts.text = text
+                    }
+                }
+            } catch (_: java.util.concurrent.RejectedExecutionException) { }
         }
 
         private fun turn(step: Int) {
@@ -309,8 +411,10 @@ internal class SecondScreen(
         }
 
         private fun render() {
-            val current = cart
             val mine = ++token
+            shelf?.let { renderSystem(it, mine); return }
+            systemRow.visibility = View.GONE
+            val current = cart
             dots.text = Page.values().joinToString("  ") { if (it == page) "●" else "○" } + "\n" + page.title
             if (current == null) {
                 picture.setImageDrawable(null)
@@ -404,6 +508,32 @@ internal class SecondScreen(
                 java.text.DateFormat.SHORT)
             PlayStats.lines(PlayStats.get(context.filesDir, GameKeys.name(uri))) { at ->
                 format.format(java.util.Date(at))
+            }
+        } catch (_: Exception) { null }
+
+        /** A shelf's play record: its games in the library file, each
+         *  one's PlayStats (off the UI thread: it reads files). Kept until
+         *  the library or the play record changes. */
+        @Volatile private var playedCache: Triple<String, Long, SystemFacts.Played>? = null
+
+        internal fun systemPlayed(context: Context, dir: String): SystemFacts.Played? = try {
+            val file = File(context.filesDir, "rom-library-cache-v1.json")
+            val stamp = file.lastModified() xor File(context.filesDir, "play-stats.json").lastModified()
+            val kept = playedCache
+            if (kept != null && kept.first == dir && kept.second == stamp) kept.third
+            else if (!file.isFile || file.length() !in 1..(32L * 1024 * 1024)) null
+            else {
+                val rows = org.json.JSONObject(file.readText(Charsets.UTF_8)).optJSONArray("games")
+                var sum = SystemFacts.Played()
+                if (rows != null) for (i in 0 until rows.length().coerceAtMost(RomLibrary.MAX_ROMS)) {
+                    val row = rows.optJSONObject(i) ?: continue
+                    val uri = row.optString("uri")
+                    if (row.optString("platform") != dir || uri.isBlank()) continue
+                    val name = row.optString("title").ifBlank { SecondScreenArt.gameName(uri) }
+                    sum = SystemFacts.add(sum, name, PlayStats.get(context.filesDir, GameKeys.name(uri)))
+                }
+                playedCache = Triple(dir, stamp, sum)
+                sum
             }
         } catch (_: Exception) { null }
 

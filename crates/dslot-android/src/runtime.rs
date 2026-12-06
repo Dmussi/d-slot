@@ -664,6 +664,19 @@ fn selected_cart_line(platform: &str, title: &str, uri: &str, dir: &str) -> Stri
     format!("{}\t{}\t{}\t{}", clean(platform), clean(title), clean(uri), clean(dir))
 }
 
+/// The shelves page's highlighted shelf for the second display: five
+/// fields, the first "@system" (a cart's line has four).
+fn selected_system_line(name: &str, dir: &str, games: usize, kind: &str) -> String {
+    format!("@system\t{name}\t{dir}\t{games}\t{kind}")
+}
+
+#[cfg(test)]
+#[test]
+fn selected_system_line_is_told_from_a_cart() {
+    let line = selected_system_line("PlayStation", "PSX", 12, "system");
+    assert_eq!(line.split('\t').collect::<Vec<_>>(), ["@system", "PlayStation", "PSX", "12", "system"]);
+}
+
 #[cfg(test)]
 #[test]
 fn selected_cart_line_keeps_three_fields() {
@@ -4760,6 +4773,18 @@ impl Engine {
                 .get(self.shelves[self.active].index)
                 .map(|cart| selected_cart_line(cart.platform.name(), cart.navigation_title(),
                     &cart.rom.to_string_lossy(), cart.platform.dir_name()))
+        } else if let (ShelfOverlay::Shelves { rack }, false, false) = (self.overlay, self.inserted, self.awaiting_game) {
+            // The shelves page: the highlighted shelf, for the second
+            // screen's system page.
+            let games = self.shelves.get(rack).map_or(0, |shelf| shelf.carts.len());
+            Some(match rack {
+                RECENTS_RACK => selected_system_line("Recents", "", games, "recents"),
+                FAVORITES_RACK => selected_system_line("Favorites", "", games, "favorites"),
+                _ => match Platform::ALL.get(rack) {
+                    Some(p) => selected_system_line(p.name(), p.dir_name(), games, "system"),
+                    None => selected_system_line("", "", games, "system"),
+                },
+            })
         } else { None };
         let mut shown = SELECTED_CART.lock().unwrap_or_else(|e|e.into_inner());
         if *shown != selected { *shown = selected; }
