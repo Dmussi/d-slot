@@ -2969,7 +2969,12 @@ class MainActivity : Activity() {
         externalPlay = null
         val played = SystemClock.elapsedRealtime() - since
         val dir = filesDir
-        playStats { PlayStats.update(dir, GameKeys.name(rawUri)) { PlayStats.ended(it, played) } }
+        // The day it ended on too, for the profile's week and streak.
+        val now = System.currentTimeMillis()
+        playStats {
+            PlayStats.update(dir, GameKeys.name(rawUri)) { PlayStats.ended(it, played) }
+            PlayDays.add(dir, played, now, java.time.ZoneId.systemDefault())
+        }
     }
 
     private fun playStats(work: () -> Unit) {

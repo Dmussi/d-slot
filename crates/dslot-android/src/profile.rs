@@ -2,15 +2,17 @@
 //! what they played and for how long, where each game stands in their
 //! backlog, and their RetroAchievements account. Every number comes from
 //! small JSON files in D-Slot's own folder, written by the Android side:
-//! PlayStats.kt's play-stats.json, Backlog.kt's backlog.json, Profile.kt's
-//! profile.json and RetroAchievements.kt's ra-profile.json. Pure: the
-//! runtime gives the folder, the library's titles and the time.
+//! PlayStats.kt's play-stats.json, PlayDays.kt's play-days.json,
+//! Backlog.kt's backlog.json, Profile.kt's profile.json and
+//! RetroAchievements.kt's ra-profile.json. Pure: the runtime gives the
+//! folder, the library's titles, the time and the day.
 use dslot_store::Platform;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::Path;
 
 pub const STATS_FILE: &str = "play-stats.json";
+pub const DAYS_FILE: &str = "play-days.json";
 pub const BACKLOG_FILE: &str = "backlog.json";
 pub const CARD_FILE: &str = "profile.json";
 pub const RA_FILE: &str = "ra-profile.json";
@@ -93,6 +95,8 @@ pub struct Ra {
 #[derive(Default, Clone, Debug, PartialEq)]
 pub struct Files {
     pub stats: BTreeMap<String, Stat>,
+    /// The play time of each day, by its name: "2026-12-06" (PlayDays.kt).
+    pub days: BTreeMap<String, u64>,
     pub backlog: BTreeMap<String, String>,
     pub card: Card,
     pub ra: Option<Ra>,
@@ -105,6 +109,7 @@ fn read<T: for<'a> Deserialize<'a>>(root: &Path, file: &str) -> Option<T> {
 pub fn load(root: &Path) -> Files {
     Files {
         stats: read(root, STATS_FILE).unwrap_or_default(),
+        days: read(root, DAYS_FILE).unwrap_or_default(),
         backlog: read(root, BACKLOG_FILE).unwrap_or_default(),
         card: read(root, CARD_FILE).unwrap_or_default(),
         ra: read::<Ra>(root, RA_FILE).filter(|ra| !ra.user.trim().is_empty()),
@@ -113,7 +118,7 @@ pub fn load(root: &Path) -> Files {
 
 /// When the files last changed, to read them again only then.
 pub fn stamp(root: &Path) -> u128 {
-    [STATS_FILE, BACKLOG_FILE, CARD_FILE, RA_FILE].iter().map(|file| {
+    [STATS_FILE, DAYS_FILE, BACKLOG_FILE, CARD_FILE, RA_FILE].iter().map(|file| {
         std::fs::metadata(root.join(file)).and_then(|m| m.modified()).ok()
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
             .map_or(0, |d| d.as_millis())
@@ -185,6 +190,93 @@ pub fn grouped(n: u64) -> String {
         out.push(c);
     }
     out
+}
+
+const DAY_MS: i64 = 86_400_000;
+
+/// A day's name as PlayDays.kt writes it ("2026-12-06") in days since
+/// 1970-01-01, so that the next day is one more; None for anything else.
+pub fn day_number(name: &str) -> Option<i64> {
+    let mut parts = name.split('-');
+    let (y, m, d) = (parts.next()?, parts.next()?, parts.next()?);
+    if parts.next().is_some() || y.len() != 4 || m.len() != 2 || d.len() != 2 { return None; }
+    let (y, m, d) = (y.parse::<i64>().ok()?, m.parse::<i64>().ok()?, d.parse::<i64>().ok()?);
+    if !(1..=12).contains(&m) || !(1..=31).contains(&d) { return None; }
+    // The civil calendar from March, when the leap day is the year's last.
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let year = y.rem_euclid(400);
+    let day = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
+    Some(era * 146_097 + year * 365 + year / 4 - year / 100 + day - 719_468)
+}
+
+/// Today on the handheld's own calendar, in days since 1970-01-01.
+///
+/// The days in play-days.json are named by the Android side in the
+/// handheld's time zone, so "today" here has to be the same calendar's or
+/// a streak would break (or a day count twice) for the hours the zone is
+/// away from UTC. No time-zone crate is needed for that: the C library
+/// D-Slot already links knows the system's zone, the one Android's
+/// ZoneId.systemDefault() gives PlayDays.kt, and says how far it is from
+/// UTC at this moment. Should it not answer, the day is UTC's, and
+/// streaks() below still lands on the right one in the common case.
+pub fn local_day(now: i64) -> i64 {
+    let secs = now.div_euclid(1000);
+    let at = secs as libc::time_t;
+    // SAFETY: localtime_r only reads `at` and fills `tm`, both ours.
+    let offset = unsafe {
+        let mut tm: libc::tm = std::mem::zeroed();
+        if libc::localtime_r(&at, &mut tm).is_null() { 0 } else { tm.tm_gmtoff as i64 }
+    };
+    // No zone is more than a day from UTC.
+    (secs + offset.clamp(-86_400, 86_400)).div_euclid(86_400)
+}
+
+/// The play of the last days, from play-days.json.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Streaks {
+    /// Played in the seven days up to today.
+    pub week: u64,
+    /// Days in a row with any play, up to today, or up to yesterday while
+    /// today has none yet (the streak isn't lost until the day is over).
+    pub current: u32,
+    /// The longest such run the file remembers.
+    pub best: u32,
+}
+
+/// The week and the streaks on day `clock` (local_day). None until a day
+/// has been recorded.
+///
+/// A day named in the file as tomorrow moves today on to it: the Android
+/// side wrote it under its own calendar a moment ago, so it is the better
+/// witness when the two disagree by the one day a time zone can make
+/// (local_day fell back to UTC, or the zone changed). A day further ahead
+/// is a clock that was once wrong, and is not believed.
+pub fn streaks(days: &BTreeMap<String, u64>, clock: i64) -> Option<Streaks> {
+    let played: std::collections::BTreeSet<(i64, u64)> = days.iter()
+        .filter(|(_, ms)| **ms > 0).filter_map(|(name, ms)| Some((day_number(name)?, *ms))).collect();
+    if played.is_empty() { return None; }
+    let on = |day: i64| played.range((day, 0)..(day + 1, 0)).next().map(|(_, ms)| *ms);
+    let today = if on(clock + 1).is_some() { clock + 1 } else { clock };
+    let week = (today - 6..=today).filter_map(on).sum();
+    let mut current = 0;
+    let mut day = if on(today).is_some() { today } else { today - 1 };
+    while on(day).is_some() {
+        current += 1;
+        day -= 1;
+    }
+    let (mut best, mut run, mut last) = (0u32, 0u32, i64::MIN);
+    for (day, _) in &played {
+        run = if *day == last + 1 { run + 1 } else { 1 };
+        best = best.max(run);
+        last = *day;
+    }
+    Some(Streaks { week, current, best })
+}
+
+/// "1 day", "12 days".
+fn days_words(days: u32) -> String {
+    if days == 1 { "1 day".into() } else { format!("{} days", grouped(u64::from(days))) }
 }
 
 /// A game's system, from its portable name ("gba/pokemon emerald.gba").
@@ -266,8 +358,9 @@ pub fn set_status(root: &Path, key: &str, status: &str) -> std::io::Result<BTree
 }
 
 /// The page for these files. `title` is the library's name for a game's
-/// portable name, when it still has it; `now` in ms since 1970.
-pub fn page(files: &Files, title: &dyn Fn(&str) -> Option<String>, now: i64) -> Page {
+/// portable name, when it still has it; `now` in ms since 1970 and
+/// `today` the handheld's own day (local_day).
+pub fn page(files: &Files, title: &dyn Fn(&str) -> Option<String>, now: i64, today: i64) -> Page {
     let name_of = |key: &str| title(key).filter(|t| !t.trim().is_empty()).unwrap_or_else(|| stem_of(key));
     let played: Vec<(&String, &Stat)> = files.stats.iter().filter(|(_, s)| s.count > 0).collect();
     let total: u64 = played.iter().map(|(_, s)| s.ms).sum();
@@ -299,6 +392,19 @@ pub fn page(files: &Files, title: &dyn Fn(&str) -> Option<String>, now: i64) -> 
     let mut by = Section { title: "BY SYSTEM".into(), rows: Vec::new(), note: None };
     for (system, ms) in systems.iter().take(3) {
         by.rows.push(Row { left: (*system).into(), right: short(*ms) });
+    }
+
+    // The last seven days and the streak, from the days kept since this
+    // was added; before the first of them there is nothing true to say.
+    let mut week = Section { title: "THIS WEEK".into(), rows: Vec::new(), note: None };
+    match streaks(&files.days, today) {
+        None => week.note = Some("Starts counting from today.".into()),
+        Some(streaks) => {
+            let time = if streaks.week == 0 { "None".into() } else { short(streaks.week) };
+            week.rows.push(Row { left: "Play time".into(), right: time });
+            week.rows.push(Row { left: "Streak".into(), right: days_words(streaks.current) });
+            week.rows.push(Row { left: "Best streak".into(), right: days_words(streaks.best) });
+        }
     }
 
     let mut most: Vec<&(&String, &Stat)> = played.iter().filter(|(_, s)| s.ms > 0).collect();
@@ -351,7 +457,7 @@ pub fn page(files: &Files, title: &dyn Fn(&str) -> Option<String>, now: i64) -> 
     }
 
     let name = files.card.name.trim();
-    let mut columns: [Vec<Section>; 3] = [vec![time, by, ra], vec![top, last], vec![backlog, now_playing]];
+    let mut columns: [Vec<Section>; 3] = [vec![time, by, ra], vec![week, top, last], vec![backlog, now_playing]];
     for column in &mut columns { column.retain(|s| !s.rows.is_empty() || s.note.is_some()); }
     Page { name: if name.is_empty() { "PLAYER".into() } else { name.into() }, line, columns }
 }
@@ -384,7 +490,7 @@ mod tests {
     fn the_page_adds_up_the_play() {
         let f = files();
         let known = |key: &str| (key == "gba/pokemon emerald (usa).gba").then(|| "Pokemon Emerald".to_string());
-        let page = page(&f, &known, 10 * DAY + 1000);
+        let page = page(&f, &known, 10 * DAY + 1000, 10);
         assert_eq!(page.name, "PLAYER");
         assert_eq!(page.line, "Plays Game Boy Advance the most");
         let time = section(&page, "PLAY TIME");
@@ -406,7 +512,7 @@ mod tests {
     #[test]
     fn the_backlog_counts_each_status_and_lists_what_is_played_now() {
         let f = files();
-        let page = page(&f, &|_| None, 10 * DAY);
+        let page = page(&f, &|_| None, 10 * DAY, 10);
         let backlog = section(&page, "BACKLOG");
         assert_eq!(backlog.rows.iter().map(|r| (r.left.as_str(), r.right.as_str())).collect::<Vec<_>>(),
             [("Playing", "1"), ("Backlog", "1"), ("Beaten", "0"), ("Completed", "1"), ("Dropped", "0")]);
@@ -476,9 +582,92 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    fn days(played: &[(&str, u64)]) -> BTreeMap<String, u64> {
+        played.iter().map(|(day, ms)| (day.to_string(), *ms)).collect()
+    }
+
+    #[test]
+    fn a_days_name_is_its_number() {
+        assert_eq!(day_number("1970-01-01"), Some(0));
+        assert_eq!(day_number("1969-12-31"), Some(-1));
+        // 2026-12-06 12:00 UTC is 1,796,558,400 s.
+        assert_eq!(day_number("2026-12-06"), Some(1_796_558_400 / 86_400));
+        // Over a month's end, a leap day and a year's end, each day is one more.
+        for (a, b) in [("2026-11-30", "2026-12-01"), ("2028-02-28", "2028-02-29"), ("2028-02-29", "2028-03-01"),
+            ("2027-02-28", "2027-03-01"), ("2026-12-31", "2027-01-01"), ("2000-02-29", "2000-03-01")] {
+            assert_eq!(day_number(a).unwrap() + 1, day_number(b).unwrap(), "{a} {b}");
+        }
+        for bad in ["", "today", "2026-12", "2026-13-01", "2026-12-00", "20261206", "2026-12-06-01", "2026-1-6", "x026-12-06"] {
+            assert_eq!(day_number(bad), None, "{bad}");
+        }
+        // The handheld's day is UTC's or a neighbour of it, whatever its zone.
+        let now = 1_796_558_400_000i64;
+        assert!((local_day(now) - now / DAY).abs() <= 1);
+        assert!((local_day(-1) - -1).abs() <= 1);
+    }
+
+    #[test]
+    fn the_week_and_the_streaks_come_from_the_days() {
+        let hour = 3_600_000u64;
+        let today = day_number("2026-12-06").unwrap();
+        // Nothing recorded yet: nothing to say.
+        assert_eq!(streaks(&BTreeMap::new(), today), None);
+        assert_eq!(streaks(&days(&[("yesterday", hour), ("2026-12-06", 0)]), today), None);
+        let played = days(&[("2026-11-20", hour), ("2026-11-21", hour), ("2026-11-22", hour), ("2026-11-23", hour),
+            ("2026-11-29", 8 * hour), ("2026-11-30", hour), ("2026-12-04", 2 * hour), ("2026-12-05", hour), ("2026-12-06", 3 * hour)]);
+        // Seven days up to today: 30 November is in, the 29th is not.
+        assert_eq!(streaks(&played, today), Some(Streaks { week: 7 * hour, current: 3, best: 4 }));
+        // Tomorrow, before any play, the streak still stands; the day after it is lost.
+        assert_eq!(streaks(&played, today + 1), Some(Streaks { week: 6 * hour, current: 3, best: 4 }));
+        assert_eq!(streaks(&played, today + 2), Some(Streaks { week: 6 * hour, current: 0, best: 4 }));
+        assert_eq!(streaks(&played, today + 30), Some(Streaks { week: 0, current: 0, best: 4 }));
+        // The current run is the best when it is the longest.
+        let run = days(&[("2026-12-01", hour), ("2026-12-05", hour), ("2026-12-06", hour)]);
+        assert_eq!(streaks(&run, today), Some(Streaks { week: 3 * hour, current: 2, best: 2 }));
+        assert_eq!(streaks(&days(&[("2026-12-06", 5)]), today), Some(Streaks { week: 5, current: 1, best: 1 }));
+    }
+
+    #[test]
+    fn a_day_the_file_calls_tomorrow_is_today() {
+        let hour = 3_600_000u64;
+        let clock = day_number("2026-12-06").unwrap();
+        // The clock's day is UTC's while the handheld, east of it, is
+        // already on the 7th and played then: that play is today's.
+        let east = days(&[("2026-12-05", hour), ("2026-12-06", hour), ("2026-12-07", hour)]);
+        assert_eq!(streaks(&east, clock), Some(Streaks { week: 3 * hour, current: 3, best: 3 }));
+        // West of UTC the clock runs a day ahead of the file: yesterday's
+        // play keeps the streak, as it would with today not yet played.
+        let west = days(&[("2026-12-04", hour), ("2026-12-05", hour)]);
+        assert_eq!(streaks(&west, clock).map(|s| s.current), Some(2));
+        // A day far ahead (the clock was wrong once) is not believed.
+        let wrong = days(&[("2026-12-06", hour), ("2027-03-01", hour)]);
+        assert_eq!(streaks(&wrong, clock), Some(Streaks { week: hour, current: 1, best: 1 }));
+    }
+
+    #[test]
+    fn the_page_says_the_week_or_that_it_starts_now() {
+        let mut f = files();
+        let today = day_number("2026-12-06").unwrap();
+        let before = page(&f, &|_| None, 10 * DAY, today);
+        let week = section(&before, "THIS WEEK");
+        assert_eq!((week.rows.len(), week.note.as_deref()), (0, Some("Starts counting from today.")));
+        // It comes first in the middle column.
+        assert_eq!(before.columns[1][0].title, "THIS WEEK");
+        f.days = days(&[("2026-12-05", 3_600_000), ("2026-12-06", 5_400_000)]);
+        let after = page(&f, &|_| None, 10 * DAY, today);
+        assert_eq!(section(&after, "THIS WEEK").rows.iter().map(|r| (r.left.as_str(), r.right.as_str())).collect::<Vec<_>>(),
+            [("Play time", "2h 30m"), ("Streak", "2 days"), ("Best streak", "2 days")]);
+        // A week away: no play, no streak, the best remembered.
+        let later = page(&f, &|_| None, 10 * DAY, today + 9);
+        assert_eq!(section(&later, "THIS WEEK").rows.iter().map(|r| r.right.as_str()).collect::<Vec<_>>(),
+            ["None", "0 days", "2 days"]);
+        f.days = days(&[("2026-12-06", 60_000)]);
+        assert_eq!(section(&page(&f, &|_| None, 10 * DAY, today), "THIS WEEK").rows[1].right, "1 day");
+    }
+
     #[test]
     fn an_empty_profile_says_what_to_do() {
-        let page = page(&Files::default(), &|_| None, 0);
+        let page = page(&Files::default(), &|_| None, 0, 0);
         assert_eq!(page.line, "Press A to set up your profile");
         assert!(section(&page, "PLAY TIME").note.is_some() && section(&page, "BACKLOG").note.is_some());
         assert!(page.columns.iter().flatten().all(|s| s.title != "BY SYSTEM" && s.title != "PLAYING NOW"));
@@ -490,7 +679,7 @@ mod tests {
         f.card = Card { name: " Diego ".into(), favourite: "SNES".into() };
         f.ra = Some(Ra { user: "dmussi".into(), points: 12_345, rank: 4021, mastered: 2, beaten: 7, games: 30, earned: 412,
             recent: vec![RaUnlock { title: "First Steps".into(), game: "Super Metroid".into(), points: 5 }], ..Ra::default() });
-        let page = page(&f, &|_| None, 0);
+        let page = page(&f, &|_| None, 0, 0);
         assert_eq!((page.name.as_str(), page.line.as_str()), ("Diego", "Favourite system: Super Nintendo"));
         let ra = section(&page, "RETROACHIEVEMENTS");
         assert_eq!(ra.rows[0], Row { left: "dmussi".into(), right: "12,345 pts".into() });
@@ -505,12 +694,15 @@ mod tests {
         assert_eq!(load(&dir), Files::default());
         std::fs::write(dir.join(STATS_FILE), r#"{"gba/a.gba":{"last":5,"count":2,"ms":120000}}"#).unwrap();
         std::fs::write(dir.join(BACKLOG_FILE), r#"{"gba/a.gba":"beaten"}"#).unwrap();
+        std::fs::write(dir.join(DAYS_FILE), r#"{"2026-12-05":90000,"2026-12-06":7200000}"#).unwrap();
         std::fs::write(dir.join(CARD_FILE), r#"{"name":"Di","favourite":"GBA"}"#).unwrap();
         std::fs::write(dir.join(RA_FILE), r#"{"user":"di","points":10,"progress":[{"id":1}],"recent":[{"title":"t","game":"g","points":1}]}"#).unwrap();
         let f = load(&dir);
         assert_eq!(f.stats["gba/a.gba"], Stat { last: 5, count: 2, ms: 120_000 });
         assert_eq!((f.backlog["gba/a.gba"].as_str(), f.card.name.as_str()), ("beaten", "Di"));
         assert_eq!(f.ra.as_ref().map(|ra| (ra.user.as_str(), ra.recent.len())), Some(("di", 1)));
+        assert_eq!(f.days.iter().map(|(day, ms)| (day.as_str(), *ms)).collect::<Vec<_>>(),
+            [("2026-12-05", 90_000), ("2026-12-06", 7_200_000)]);
         assert_ne!(stamp(&dir), 0);
         // A broken file is an empty one, not a crash.
         std::fs::write(dir.join(STATS_FILE), "{").unwrap();

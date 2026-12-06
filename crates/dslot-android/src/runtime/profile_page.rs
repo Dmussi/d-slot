@@ -198,6 +198,13 @@ fn edit_rect(width: f32) -> [f32; 4] {
     [width - SIDE - 150.0, 44.0, 150.0, 26.0]
 }
 
+/// The files' stamp and the day: past midnight "today" and the streak
+/// are another day's, though no file changed.
+fn files_stamp(root: &std::path::Path) -> u128 {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
+    crate::profile::stamp(root).wrapping_add(crate::profile::local_day(now) as u128)
+}
+
 /// A menu face's blank margin at each side, as a part of its height.
 const PAD: f32 = dslot_ui::MENU_PAD as f32 / 40.0;
 
@@ -322,7 +329,7 @@ impl Engine {
             Ok(backlog) => {
                 self.profile_page.files.backlog = backlog;
                 // The page is already as the file is: no need to read it back.
-                self.profile_page.stamp = crate::profile::stamp(&root);
+                self.profile_page.stamp = files_stamp(&root);
                 self.rebuild_profile();
             }
             Err(e) => eprintln!("backlog: {e}"),
@@ -407,7 +414,7 @@ impl Engine {
             if due {
                 self.profile_page.looked = Some(Instant::now());
                 let root = PATHS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|(root, _)| root.clone());
-                let stamp = root.as_deref().map_or(1, crate::profile::stamp);
+                let stamp = root.as_deref().map_or(1, files_stamp);
                 if self.profile_page.page.is_none() || stamp != self.profile_page.stamp {
                     self.profile_page.stamp = stamp;
                     self.profile_page.files = root.as_deref().map(crate::profile::load).unwrap_or_default();
@@ -497,7 +504,7 @@ impl Engine {
         }
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_millis() as i64);
-        let page = crate::profile::page(files, &|key| titles.get(key).cloned(), now);
+        let page = crate::profile::page(files, &|key| titles.get(key).cloned(), now, crate::profile::local_day(now));
         (page, titles)
     }
 
@@ -759,10 +766,10 @@ mod tests {
     fn the_backlog_rows_are_where_the_card_is() {
         let mut files = crate::profile::Files::default();
         // Only its note: nothing to choose.
-        let empty = crate::profile::page(&files, &|_| None, 0);
+        let empty = crate::profile::page(&files, &|_| None, 0, 0);
         assert!(backlog_rows(&empty, 640.0).is_empty());
         files.backlog.insert("gba/a.gba".into(), "playing".into());
-        let page = crate::profile::page(&files, &|_| None, 0);
+        let page = crate::profile::page(&files, &|_| None, 0, 0);
         for width in [640.0f32, 853.0] {
             let rows = backlog_rows(&page, width);
             assert_eq!(rows.len(), crate::profile::STATUSES.len());
@@ -802,7 +809,7 @@ mod tests {
         *PATHS.lock().unwrap() = Some((root.clone(), root.clone()));
         let _surface = dslot_gfx::TestEgl::new();
         for (case, full) in [("full", true), ("empty", false)] {
-            for file in [crate::profile::STATS_FILE, crate::profile::BACKLOG_FILE, crate::profile::CARD_FILE, crate::profile::RA_FILE] {
+            for file in [crate::profile::STATS_FILE, crate::profile::DAYS_FILE, crate::profile::BACKLOG_FILE, crate::profile::CARD_FILE, crate::profile::RA_FILE] {
                 let _ = std::fs::remove_file(root.join(file));
             }
             if full {
@@ -824,6 +831,24 @@ mod tests {
                     "nes/mega man 2.nes":"backlog","snes/chrono trigger.sfc":"backlog","snes/earthbound.sfc":"backlog",
                     "md/gunstar heroes.md":"backlog","md/streets of rage 2.md":"backlog","sms/wonder boy iii.sms":"backlog",
                     "gg/shinobi.gg":"backlog","homebrew/a game from nowhere.bin":"backlog"}"#).unwrap();
+                // Played today and the three days before, and a longer run a
+                // while ago; the names found by their numbers.
+                let today = crate::profile::local_day(now);
+                let name = |day: i64| {
+                    let z = day + 719_468;
+                    let (era, doe) = (z.div_euclid(146_097), z.rem_euclid(146_097));
+                    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+                    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+                    let mp = (5 * doy + 2) / 153;
+                    let (d, m) = (doy - (153 * mp + 2) / 5 + 1, if mp < 10 { mp + 3 } else { mp - 9 });
+                    let name = format!("{:04}-{m:02}-{d:02}", yoe + era * 400 + i64::from(m <= 2));
+                    assert_eq!(crate::profile::day_number(&name), Some(day));
+                    name
+                };
+                let played: Vec<String> = [(0, 5_400_000), (1, 9_000_000), (2, 1_800_000), (3, 12_600_000),
+                    (20, 60_000), (21, 60_000), (22, 60_000), (23, 60_000), (24, 60_000), (25, 60_000), (26, 60_000)]
+                    .iter().map(|(back, ms)| format!(r#""{}":{ms}"#, name(today - back))).collect();
+                std::fs::write(root.join(crate::profile::DAYS_FILE), format!("{{{}}}", played.join(","))).unwrap();
                 std::fs::write(root.join(crate::profile::CARD_FILE), r#"{"name":"Diego","favourite":"GBA"}"#).unwrap();
                 std::fs::write(root.join(crate::profile::RA_FILE), r#"{"user":"Dmussi","points":12345,"rank":4021,
                     "mastered":3,"beaten":11,"games":48,"earned":612,"recent":[
