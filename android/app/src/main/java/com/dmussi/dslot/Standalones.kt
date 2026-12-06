@@ -58,7 +58,7 @@ internal object Standalones {
         Emulator("melondsnightly", "melonDS Nightly", listOf("me.magnum.melonds.nightly"), setOf(Systems.NDS),
             "me.magnum.melonds.ui.emulator.EmulatorActivity", Rom.URI_EXTRA, "uri",
             action = "me.magnum.melonds.nightly.LAUNCH_ROM", dualScreen = true),
-        Emulator("melondualds", "MelonDualDS", listOf("me.magnum.melondualds"), setOf(Systems.NDS),
+        Emulator("melondualds", "WatermelonDS (MelonDualDS)", listOf("me.magnum.melondualds"), setOf(Systems.NDS),
             "me.magnum.melonds.ui.emulator.EmulatorActivity", Rom.URI_EXTRA, "uri",
             action = "me.magnum.melondualds.LAUNCH_ROM", dualScreen = true),
         Emulator("drastic", "DraStic", listOf("com.dsemu.drastic"), setOf(Systems.NDS),
@@ -114,6 +114,15 @@ internal object Standalones {
             } catch (_: PackageManager.NameNotFoundException) { false }
         }
 
+    /** True when the app `packageName` has this emulator's game screen: a
+     *  fork under another id, which starts the way the emulator does. */
+    fun hasActivity(context: Context, emulator: Emulator, packageName: String): Boolean = try {
+        context.packageManager.getActivityInfo(
+            ComponentName(packageName, activityFor(emulator, packageName)), 0)
+        // A relative name ("MainActivity") is in every app: no proof.
+        '.' in emulator.activity
+    } catch (_: Exception) { false }
+
     /** A relative activity ("MainActivity") lives in the build's own package. */
     fun activityFor(emulator: Emulator, packageName: String): String =
         if ('.' in emulator.activity) emulator.activity else "$packageName.${emulator.activity}"
@@ -121,7 +130,12 @@ internal object Standalones {
     /** Null when [Rom.PATH_EXTRA] needs a path the ROM folder doesn't have. */
     fun intent(emulator: Emulator, packageName: String, rom: Uri, path: String?): Intent? {
         if (emulator.rom == Rom.PATH_EXTRA && path == null) return null
-        return Intent(emulator.action).apply {
+        // An action named after the emulator's own id (melonDS's
+        // LAUNCH_ROM) is named after the fork's id in a fork.
+        val action = emulator.packages.firstOrNull { emulator.action.startsWith("$it.") }
+            ?.takeIf { packageName !in emulator.packages }
+            ?.let { packageName + emulator.action.removePrefix(it) } ?: emulator.action
+        return Intent(action).apply {
             component = ComponentName(packageName, activityFor(emulator, packageName))
             when (emulator.rom) {
                 Rom.DATA -> setDataAndType(rom, "application/octet-stream")

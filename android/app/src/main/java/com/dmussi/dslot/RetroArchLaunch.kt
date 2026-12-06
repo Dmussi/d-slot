@@ -472,7 +472,12 @@ internal object RetroArchLaunch {
             val name = appLabel(activity, custom)
             if (!installedApp(activity, custom))
                 return "$name isn't installed. Choose another emulator in Library > Emulators."
-            val intent = customIntent(activity, custom, uri)
+            // A fork of an emulator D-Slot knows (Azahar's, melonDS's) is
+            // started the way that emulator is; any other app is handed
+            // the game as a document to open.
+            val like = Standalones.forPlatform(platform).firstOrNull { Standalones.hasActivity(activity, it, custom) }
+            val intent = like?.let { Standalones.intent(it, custom, uri, pathFor(uri)) }
+                ?: customIntent(activity, custom, uri)
                 ?: return "$name doesn't open games sent to it. Choose another emulator for this game."
             return send(activity, intent, "Sending $fileName to $custom", name)
         }
