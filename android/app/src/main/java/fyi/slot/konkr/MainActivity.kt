@@ -83,6 +83,8 @@ class MainActivity : Activity() {
         /** The shelf's insert animation (slot-android's INSERT_S, 0.73 s) and
          *  a frame or two: a game for another emulator leaves after it. */
         private const val EXTERNAL_INSERT_MS = 780L
+        /** LAUNCH WITH over the shelf (runtime.rs LAUNCH_WITH_ACTION). */
+        private const val LAUNCH_WITH_ACTION = 100
         // Same bits as slot_retro::sensors.
         private const val SENSOR_ACCELEROMETER = 1
         private const val SENSOR_GYROSCOPE = 2
@@ -1351,6 +1353,7 @@ class MainActivity : Activity() {
                 }
                 16 -> requestLinkWifi()
                 17 -> toggleShareGbaSaves()
+                LAUNCH_WITH_ACTION -> openLaunchWith()
                 90 -> try {
                     RetroArchLaunch.openWindow(this@MainActivity) { nativeExternalReturn() }
                 } catch (error: Exception) {
@@ -1519,6 +1522,37 @@ class MainActivity : Activity() {
     /** The cart's launch request, taken on the main thread: at the 100 ms
      *  pulse, and at once when the GL thread sees one waiting after its
      *  frame (3.2 perf, launchSoon). Saves to copy go first, as before. */
+    /**
+     * LAUNCH WITH (START on the shelf, UI action 100): the selected cart's
+     * own emulator. Its portable key is read off the UI thread; the window
+     * sends ExternalReturn when it closes, and so does every way it can't open.
+     */
+    private fun openLaunchWith() {
+        val parts = nativeSelectedCart()?.split('\t')
+        if (parts == null || parts.size < 4 || parts[2].isEmpty()) {
+            nativeExternalReturn()
+            return
+        }
+        val title = parts[1]
+        val uri = parts[2]
+        val platform = parts[3]
+        Thread({
+            val key = try { GameKeys.key(uri) } catch (error: Exception) { null }
+            runOnUiThread {
+                if (isDestroyed || isFinishing || key == null) {
+                    nativeExternalReturn()
+                    return@runOnUiThread
+                }
+                try {
+                    RetroArchLaunch.openLaunchWith(this@MainActivity, platform, title, key) { nativeExternalReturn() }
+                } catch (error: Exception) {
+                    nativeExternalReturn()
+                    SlotLog.e(TAG, "Cannot open Launch With", error)
+                }
+            }
+        }, "slot-launch-with").start()
+    }
+
     private fun pollLaunch() {
         drainPendingSaveFlush()
         val request = nativePollLaunchUri()
@@ -2865,7 +2899,9 @@ class MainActivity : Activity() {
                 // to RetroArch leaves slot. here, before any save or state
                 // import, and runs with RetroArch's own settings and folders.
                 val platform = RetroArchLaunch.platformForExt(ext)
-                if (!splore && RetroArchLaunch.leavesSlot(this@MainActivity, platform)) {
+                // The game's own emulator (LAUNCH WITH), by its portable key.
+                val launchKey = if (splore) null else GameKeys.key(rawUri)
+                if (!splore && RetroArchLaunch.leavesSlot(this@MainActivity, platform, launchKey)) {
                     val core = nativeCoreForUri(rawUri)
                     // The cart seats first: the insert animation plays out
                     // on the shelf before the emulator covers the screen.
@@ -2879,14 +2915,14 @@ class MainActivity : Activity() {
                     val game = SecondScreenArt.gameName(rawUri)
                     val guideBeside = SecondScreen.guideWanted(this@MainActivity) &&
                         SecondScreen.available(this@MainActivity) &&
-                        !RetroArchLaunch.drawsBothScreens(this@MainActivity, platform!!) &&
+                        !RetroArchLaunch.drawsBothScreens(this@MainActivity, platform!!, launchKey) &&
                         !GuideActivity.isOpenFor(game)
                     val system = RetroArchLaunch.SYSTEM_NAMES.firstOrNull { it.first == platform }?.second.orEmpty()
                     val sent = java.util.concurrent.CountDownLatch(1)
                     var problem: String? = null
                     runOnUiThread {
                         if (guideBeside) GuideActivity.open(this@MainActivity, game, system, besideGame = true)
-                        problem = RetroArchLaunch.launch(this@MainActivity, source, name, platform!!, core)
+                        problem = RetroArchLaunch.launch(this@MainActivity, source, name, platform!!, core, launchKey)
                         // The cart stays in while the game plays elsewhere,
                         // and ejects on the shelf when D-Slot comes back.
                         if (problem == null) {

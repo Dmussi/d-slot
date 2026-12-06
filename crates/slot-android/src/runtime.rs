@@ -1589,6 +1589,9 @@ const FRONTEND_SETTINGS_ROWS: [usize; 4] = [81, ARTWORK_ROW, 125, 146];
 /// media folder, the ScreenScraper account and the second screen.
 const ARTWORK_ROW: usize = 191;
 const ARTWORK_ACTION: i32 = 92;
+/// LAUNCH WITH: the selected cart's own emulator or RetroArch core, a
+/// window over the shelf (MainActivity's UI action 100).
+const LAUNCH_WITH_ACTION: i32 = 100;
 fn settings_rows() -> &'static [usize] {
     settings_rows_for(built_in_cores(), rg_rotate())
 }
@@ -5792,10 +5795,10 @@ impl Engine {
                             self.toggle_favorite();
                             return;
                         }
-                        // D-Slot: SELECT opens the menu. START picks the cart's
-                        // built-in core (SELECT's job in slot.) when this APK has
-                        // cores to pick from; without them it opens the menu too.
-                        108 if !self.inserted && built_in_cores()
+                        // D-Slot: SELECT opens the menu. START picks how the cart
+                        // plays (SELECT's job in slot.): its built-in core when
+                        // this APK has cores, else its emulator (LAUNCH WITH).
+                        108 if !self.inserted
                             && !self.shelves[self.active].carts.is_empty() => {
                             self.open_core_picker();
                             return;
@@ -5948,6 +5951,17 @@ impl Engine {
     /// the middle cart up, touch.rs).
     pub(super) fn open_core_picker(&mut self) {
         let Some(selected) = self.shelves[self.active].carts.get(self.shelves[self.active].index) else { return };
+        // D-Slot's APK has no built-in cores to seat: the cart asks how this
+        // game launches instead (MainActivity's LAUNCH WITH window, which
+        // sends ExternalReturn when it closes).
+        if !built_in_cores() {
+            if !self.external_pending && !slot_ui::is_test_cart(selected) {
+                self.shelves[self.active].release_hold();
+                UI_ACTION.lock().unwrap_or_else(|e| e.into_inner()).push_back(LAUNCH_WITH_ACTION);
+                self.external_pending = true;
+            }
+            return;
+        }
         // No built-in cores (D-Slot's APK): nothing to pick, the cart
         // shakes (a swipe up on a touchscreen came here too).
         if !slot_ui::cart_opens(selected) || !built_in_cores() {

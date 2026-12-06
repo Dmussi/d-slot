@@ -52,6 +52,38 @@ class RetroArchLaunchTest {
         assertEquals(listOf("azahar", "borked3ds", "citrammj"), Standalones.forPlatform(Systems.N3DS).map { it.id })
     }
 
+    @Test fun retroArchCoresAreChosenByName() {
+        assertEquals("retroarch:mgba", RetroArchLaunch.retroArchWith("mgba"))
+        assertEquals("mesen-s", RetroArchLaunch.coreOf("retroarch:mesen-s"))
+        assertNull(RetroArchLaunch.coreOf("retroarch"))
+        assertNull(RetroArchLaunch.coreOf("melonds"))
+        assertEquals(true, RetroArchLaunch.isRetroArch("retroarch"))
+        assertEquals(true, RetroArchLaunch.isRetroArch("retroarch:gpsp"))
+        assertEquals(false, RetroArchLaunch.isRetroArch("pizzaboygba"))
+        assertEquals("RetroArch: gpSP", RetroArchLaunch.nameOf(Systems.GBA, "retroarch:gpsp"))
+        assertEquals("RetroArch: mGBA", RetroArchLaunch.nameOf(Systems.GBA, "retroarch"))
+        assertEquals("RetroArch", RetroArchLaunch.nameOf(Systems.N3DS, "retroarch"))
+        assertEquals("melonDS", RetroArchLaunch.nameOf(Systems.NDS, "melonds"))
+    }
+
+    @Test fun theWindowOffersEachCoreAndFindsOldChoices() {
+        val gba = RetroArchLaunch.retroArchOptions(Systems.GBA)
+        assertEquals(listOf("retroarch:mgba", "retroarch:gpsp", "retroarch:vbam", "retroarch:vba_next"), gba.map { it.first })
+        assertEquals(listOf("retroarch" to "RetroArch"), RetroArchLaunch.retroArchOptions(Systems.N3DS))
+        // Plain RetroArch, stored before cores could be chosen: the system's own core.
+        assertEquals(0, RetroArchLaunch.optionIndex(gba, Systems.GBA, "retroarch"))
+        val gb = RetroArchLaunch.retroArchOptions(Systems.GB)
+        assertEquals(1, RetroArchLaunch.optionIndex(gb, Systems.GB, "retroarch"))
+        assertEquals(2, RetroArchLaunch.optionIndex(gb, Systems.GB, "retroarch:sameboy"))
+        assertEquals(-1, RetroArchLaunch.optionIndex(gb, Systems.GB, "melonds"))
+        // Every system offers RetroArch, its own core among them.
+        for (platform in Systems.PLATFORMS) {
+            val cores = RetroArchLaunch.retroArchCores(platform).map { it.first }
+            assertEquals(platform, true, cores.isNotEmpty())
+            assertEquals(platform, cores.size, cores.toSet().size)
+        }
+    }
+
     @Test fun everyShelfIsListedInTheWindow() {
         val listed = RetroArchLaunch.SYSTEM_NAMES.map { it.first }.toSet()
         assertEquals(emptySet<String>(), Systems.PLATFORMS.toSet() - listed)

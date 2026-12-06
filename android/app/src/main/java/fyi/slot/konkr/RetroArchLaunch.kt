@@ -49,10 +49,97 @@ internal object RetroArchLaunch {
         Systems.N3DS to "Nintendo 3DS",
     )
 
-    /** Each system's emulator: slot.'s own cores, RetroArch, or a standalone app's id. */
+    /** Each system's emulator: slot.'s own cores, RetroArch, or a standalone app's id.
+     *  RetroArch with a core of the player's choosing is "retroarch:<core>". */
     const val BUILT_IN = "builtin"
     const val RETROARCH = "retroarch"
+    private const val RETROARCH_CORE = "retroarch:"
     private fun choiceKey(platform: String) = "emulator_$platform"
+
+    /**
+     * RetroArch's cores each system can be played with, by their libretro
+     * names (cores/<name>_libretro_android.so, as RetroArch's own downloader
+     * names them), and the names RetroArch shows. A core the player hasn't
+     * downloaded in RetroArch can't be seen from here: RetroArch says so.
+     */
+    val RETROARCH_CORES: Map<String, List<Pair<String, String>>> = mapOf(
+        Systems.GBA to listOf("mgba" to "mGBA", "gpsp" to "gpSP", "vbam" to "VBA-M", "vba_next" to "VBA Next"),
+        Systems.GB to listOf("gambatte" to "Gambatte", "mgba" to "mGBA", "sameboy" to "SameBoy",
+            "gearboy" to "Gearboy", "tgbdual" to "TGB Dual"),
+        Systems.GBC to listOf("gambatte" to "Gambatte", "mgba" to "mGBA", "sameboy" to "SameBoy",
+            "gearboy" to "Gearboy", "tgbdual" to "TGB Dual"),
+        Systems.NES to listOf("fceumm" to "FCEUmm", "nestopia" to "Nestopia", "mesen" to "Mesen",
+            "quicknes" to "QuickNES"),
+        Systems.SNES to listOf("snes9x" to "Snes9x", "snes9x2010" to "Snes9x 2010", "bsnes" to "bsnes",
+            "mesen-s" to "Mesen-S"),
+        Systems.MD to listOf("genesis_plus_gx" to "Genesis Plus GX", "genesis_plus_gx_wide" to "Genesis Plus GX Wide",
+            "picodrive" to "PicoDrive"),
+        Systems.SMS to listOf("genesis_plus_gx" to "Genesis Plus GX", "gearsystem" to "Gearsystem",
+            "picodrive" to "PicoDrive", "smsplus" to "SMS Plus GX"),
+        Systems.GG to listOf("genesis_plus_gx" to "Genesis Plus GX", "gearsystem" to "Gearsystem",
+            "smsplus" to "SMS Plus GX"),
+        Systems.NGP to listOf("mednafen_ngp" to "Beetle NeoPop", "race" to "RACE"),
+        Systems.WS to listOf("mednafen_wswan" to "Beetle Cygne"),
+        Systems.LYNX to listOf("handy" to "Handy", "mednafen_lynx" to "Beetle Lynx"),
+        Systems.POKEMINI to listOf("pokemini" to "PokeMini"),
+        Systems.NEOGEO to listOf("fbneo" to "FinalBurn Neo", "geolith" to "Geolith"),
+        Systems.PCE to listOf("mednafen_pce_fast" to "Beetle PCE Fast", "mednafen_pce" to "Beetle PCE",
+            "mednafen_supergrafx" to "Beetle SuperGrafx"),
+        Systems.PICO8 to listOf("fake08" to "fake-08", "retro8" to "Retro8"),
+        Systems.NDS to listOf("melonds" to "melonDS", "melondsds" to "melonDS DS", "desmume" to "DeSmuME",
+            "desmume2015" to "DeSmuME 2015"),
+        Systems.N3DS to listOf("citra" to "Citra"),
+    )
+
+    /** RetroArch's cores for a system, (libretro name, shown name). */
+    fun retroArchCores(platform: String): List<Pair<String, String>> = RETROARCH_CORES[platform].orEmpty()
+
+    /** The id of RetroArch with one core. */
+    fun retroArchWith(core: String): String = RETROARCH_CORE + core
+
+    /** The core an id names ("retroarch:mgba" names mgba), else null. */
+    fun coreOf(id: String?): String? =
+        id?.takeIf { it.startsWith(RETROARCH_CORE) }?.substring(RETROARCH_CORE.length)?.takeIf { it.isNotEmpty() }
+
+    fun isRetroArch(id: String?): Boolean = id == RETROARCH || coreOf(id) != null
+
+    /** The name of a core in RetroArch's list, else the libretro name. */
+    fun coreName(platform: String, core: String): String =
+        retroArchCores(platform).firstOrNull { it.first == core }?.second
+            ?: RETROARCH_CORES.values.flatten().firstOrNull { it.first == core }?.second ?: core
+
+    /**
+     * What an id is called in the windows: "RetroArch: mGBA" for RetroArch
+     * with a core, the app's name for a standalone.
+     */
+    fun nameOf(platform: String, id: String): String = when {
+        id == BUILT_IN -> "Built-in"
+        id == RETROARCH -> if (retroArchCores(platform).size > 1)
+            "RetroArch: " + coreName(platform, retroArchCore("", platform)) else "RetroArch"
+        coreOf(id) != null -> "RetroArch: " + coreName(platform, coreOf(id)!!)
+        else -> Standalones.byId(id)?.name ?: id
+    }
+
+    /** The window's entries for RetroArch: one per core where a system has
+     *  several, else RetroArch with the system's core. */
+    fun retroArchOptions(platform: String): List<Pair<String, String>> {
+        val cores = retroArchCores(platform)
+        if (cores.size <= 1) return listOf(RETROARCH to "RetroArch")
+        return cores.map { (core, name) -> retroArchWith(core) to "RetroArch: $name" }
+    }
+
+    /** The window's entry for a stored id: plain RetroArch (before cores
+     *  could be chosen) is RetroArch with the system's own core. */
+    fun optionIndex(options: List<Pair<String, String>>, platform: String, id: String): Int {
+        val exact = options.indexOfFirst { it.first == id }
+        if (exact >= 0) return exact
+        if (id == RETROARCH) {
+            val core = options.indexOfFirst { it.first == retroArchWith(retroArchCore("", platform)) }
+            if (core >= 0) return core
+            return options.indexOfFirst { isRetroArch(it.first) }
+        }
+        return -1
+    }
 
     /**
      * slot. plays the system itself: it has cores (not the Nintendo DS or
@@ -87,10 +174,41 @@ internal object RetroArchLaunch {
     /** What the window offers a system: (id, name), installed apps only. */
     fun options(context: Context, platform: String): List<Pair<String, String>> = buildList {
         if (hasBuiltIn(context, platform)) add(BUILT_IN to "Built-in")
-        add(RETROARCH to "RetroArch")
+        addAll(retroArchOptions(platform))
         for (emulator in Standalones.forPlatform(platform)) {
             if (Standalones.installedPackage(context, emulator) != null) add(emulator.id to emulator.name)
         }
+    }
+
+    /** LAUNCH WITH: one game's own emulator, by its portable key
+     *  (GameKeys.key, as labels and Cart Studio shells are kept). */
+    private const val GAME_PREFS = "slot_launch_with"
+    private fun gameKey(key: String) = "game_$key"
+
+    fun gameChoice(context: Context, key: String): String? =
+        context.getSharedPreferences(GAME_PREFS, Context.MODE_PRIVATE).getString(gameKey(key), null)
+
+    /** Null puts the game back on its system's emulator. */
+    fun setGameChoice(context: Context, key: String, id: String?) {
+        val edit = context.getSharedPreferences(GAME_PREFS, Context.MODE_PRIVATE).edit()
+        if (id == null) edit.remove(gameKey(key)) else edit.putString(gameKey(key), id)
+        edit.apply()
+    }
+
+    /** A game's own choice still plays here: built-in cores in this APK,
+     *  RetroArch (it says itself when it's missing), an installed app. */
+    private fun playable(context: Context, platform: String, id: String): Boolean = when {
+        id == BUILT_IN -> hasBuiltIn(context, platform)
+        isRetroArch(id) -> true
+        else -> Standalones.byId(id)?.let { Standalones.installedPackage(context, it) != null } == true
+    }
+
+    /** The emulator a game opens in: its own (LAUNCH WITH), else its system's. */
+    fun choiceFor(context: Context, platform: String?, key: String?): String {
+        if (platform == null) return BUILT_IN
+        val own = key?.let { gameChoice(context, it) }
+        if (own != null && playable(context, platform, own)) return own
+        return choice(context, platform)
     }
 
     private fun prefs(context: Context) =
@@ -98,11 +216,11 @@ internal object RetroArchLaunch {
 
     /** The system's emulator draws a game on both screens (DS, 3DS, or a
      *  standalone app made for two), leaving none for a guide. */
-    fun drawsBothScreens(context: Context, platform: String): Boolean =
-        platform in Systems.EXTERNAL_ONLY || Standalones.byId(choice(context, platform))?.dualScreen == true
+    fun drawsBothScreens(context: Context, platform: String, key: String? = null): Boolean =
+        platform in Systems.EXTERNAL_ONLY || Standalones.byId(choiceFor(context, platform, key))?.dualScreen == true
 
-    fun leavesSlot(context: Context, platform: String?): Boolean =
-        platform != null && choice(context, platform) != BUILT_IN
+    fun leavesSlot(context: Context, platform: String?, key: String? = null): Boolean =
+        platform != null && choiceFor(context, platform, key) != BUILT_IN
 
     /** RetroArch builds installed on this handheld, in [PACKAGES] order. */
     fun installed(context: Context): List<String> = PACKAGES.filter { name ->
@@ -197,8 +315,9 @@ internal object RetroArchLaunch {
     }
 
     /** Why a cart can't leave for its emulator, or null once it has been sent. */
-    fun launch(activity: Activity, uri: Uri, fileName: String, platform: String, core: String): String? {
-        val chosen = choice(activity, platform)
+    fun launch(activity: Activity, uri: Uri, fileName: String, platform: String, core: String,
+               key: String? = null): String? {
+        val chosen = choiceFor(activity, platform, key)
         val standalone = Standalones.byId(chosen)
         if (standalone != null) {
             val pkg = Standalones.installedPackage(activity, standalone)
@@ -214,7 +333,7 @@ internal object RetroArchLaunch {
         }
         val path = pathFor(uri)
             ?: return "RetroArch can't open games from this folder. Choose your ROM folder on internal storage or an SD card."
-        val raCore = retroArchCore(core, platform)
+        val raCore = coreOf(chosen) ?: retroArchCore(core, platform)
         return send(activity, intent(pkg, path, raCore), "Sending $fileName to $pkg with $raCore", "RetroArch")
     }
 
@@ -243,7 +362,7 @@ internal object RetroArchLaunch {
         }
         for ((platform, name) in SYSTEM_NAMES.filter { Systems.row(it.first) != null }) {
             val options = options(activity, platform)
-            val current = options.indexOfFirst { it.first == choice(activity, platform) }.coerceAtLeast(0)
+            val current = optionIndex(options, platform, choice(activity, platform)).coerceAtLeast(0)
             dialog.addChoice(name.uppercase(Locale.ROOT), options.map { it.second }, current) {
                 setChoice(activity, platform, options[it].first)
             }
@@ -251,5 +370,35 @@ internal object RetroArchLaunch {
         dialog.addButton("DONE") { dialog.dismiss() }
         dialog.show()
         dialog.focusFirst()
+    }
+
+    /**
+     * LAUNCH WITH (START on the shelf): how one game opens. System default
+     * follows Library > Emulators; any other row is this game's own, kept
+     * by its portable key, so it survives rescans and other handhelds.
+     */
+    fun openLaunchWith(activity: Activity, platform: String, title: String, key: String, onClose: () -> Unit) {
+        val system = SYSTEM_NAMES.firstOrNull { it.first == platform }?.second ?: platform
+        val options = options(activity, platform)
+        val own = gameChoice(activity, key)
+        val current = own?.let { optionIndex(options, platform, it) }?.takeIf { it >= 0 }
+        val dialog = SlotModalDialog(activity, "LAUNCH WITH",
+            "$title\nHow this game opens. System default is the $system emulator in Library > Emulators.",
+            onDismiss = onClose)
+        fun mark(chosen: Boolean) = if (chosen) "  (chosen)" else ""
+        val rows = ArrayList<android.widget.TextView>()
+        rows.add(dialog.addRow("System default: ${nameOf(platform, choice(activity, platform))}" + mark(current == null)) {
+            setGameChoice(activity, key, null)
+            dialog.dismiss()
+        })
+        options.forEachIndexed { i, (id, name) ->
+            rows.add(dialog.addRow(name + mark(current == i)) {
+                setGameChoice(activity, key, id)
+                dialog.dismiss()
+            })
+        }
+        dialog.show()
+        // The game's present choice is the row focused first.
+        rows.getOrNull(if (current == null) 0 else current + 1)?.let { row -> row.post { row.requestFocus() } }
     }
 }
