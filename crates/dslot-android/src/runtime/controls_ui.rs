@@ -301,7 +301,7 @@ impl Engine {
                     set_message("Controls reset to default.".into());
                 }
                 97 => self.overlay = ShelfOverlay::Settings { row: settings_row(125) },
-                108 => self.overlay = ShelfOverlay::None,
+                108 | 109 => self.close_menu(),
                 _ => {}
             },
             ShelfOverlay::ControlsPort { port, row } => {
@@ -351,7 +351,7 @@ impl Engine {
                         set_message(format!("Port {} reset to default.", port + 1));
                     },
                     (97, _) => self.overlay = ShelfOverlay::ControlsSettings { row: port },
-                    (108, _) => self.overlay = ShelfOverlay::None,
+                    (108 | 109, _) => self.close_menu(),
                     _ => {}
                 }
             }
@@ -383,7 +383,7 @@ impl Engine {
                         set_message("Hotkeys reset to default.".into());
                     }
                     (97, _) => self.overlay = ShelfOverlay::ControlsSettings { row: PORTS },
-                    (108, _) => self.overlay = ShelfOverlay::None,
+                    (108 | 109, _) => self.close_menu(),
                     _ => {}
                 }
             }

@@ -1075,6 +1075,9 @@ struct Engine {
     requested_uri: Option<String>,
     external_pending: bool,
     overlay: ShelfOverlay,
+    /// Where SELECT opened the main menu: None the shelf, Some(rack) the
+    /// shelves page on that tile. Closing the menu goes back there.
+    menu_origin: Option<usize>,
     studio: Option<cart_studio::Studio>,
     cart_library: Option<cart_library::CartLibrary>,
     /// Library > RomM's page, kept between visits (the server's list).
@@ -1670,6 +1673,7 @@ impl Engine {
             triggers: Default::default(),
             touch: None,
             shelves_grid: Default::default(),
+            menu_origin: None,
             studio_flight: None,
             studio_when_settled: false,
             gba_video: false,
@@ -2502,7 +2506,7 @@ impl Engine {
                                         },
                                     };
                                 }
-                                97 | 108 | 109 => self.overlay = ShelfOverlay::None,
+                                97 | 108 | 109 => self.close_menu(),
                                 _ => {}
                             },
                             ShelfOverlay::Library { row } => match code {
@@ -2536,7 +2540,7 @@ impl Engine {
                                     else { self.external_pending = true; }
                                 },
                                 97 => self.overlay = ShelfOverlay::Menu { row: main_menu_row(1) },
-                                108 => self.overlay = ShelfOverlay::None,
+                                108 | 109 => self.close_menu(),
                                 _ => {}
                             },
                             ShelfOverlay::SavesStates { row } => match code {
@@ -2555,7 +2559,7 @@ impl Engine {
                                     self.external_pending = true;
                                 }
                                 97 => self.overlay = ShelfOverlay::Library { row: library_row(LIBRARY_SAVES) },
-                                108 => self.overlay = ShelfOverlay::None,
+                                108 | 109 => self.close_menu(),
                                 _ => {}
                             },
                             ShelfOverlay::ControlsSettings { .. } | ShelfOverlay::ControlsPort { .. }
@@ -2582,7 +2586,7 @@ impl Engine {
                                     _ => return,
                                 },
                                 97 => self.overlay = ShelfOverlay::Menu { row: main_menu_row(25) },
-                                108 => self.overlay = ShelfOverlay::None,
+                                108 | 109 => self.close_menu(),
                                 _ => {}
                             },
                             ShelfOverlay::GeneralSettings { row } => match code {
@@ -2593,7 +2597,7 @@ impl Engine {
                                     self.cycle_general_row(row,code!=21,code==96);
                                 },
                                 97 => self.overlay = ShelfOverlay::Settings { row: settings_row(81) },
-                                108 => self.overlay = ShelfOverlay::None,
+                                108 | 109 => self.close_menu(),
                                 _ => {}
                             },
                             ShelfOverlay::WallpaperSettings { row } => {
@@ -2607,7 +2611,7 @@ impl Engine {
                                     },
                                     21 | 22 | 96 => self.cycle_wallpaper_row(row, code != 21, code == 96),
                                     97 => self.overlay = ShelfOverlay::GeneralSettings { row: INTERFACE_WALLPAPER_ROW },
-                                    108 => self.overlay = ShelfOverlay::None,
+                                    108 | 109 => self.close_menu(),
                                     _ => {}
                                 }
                             },
@@ -2621,7 +2625,7 @@ impl Engine {
                                     }
                                 },
                                 97 => self.overlay = ShelfOverlay::GeneralSettings { row: INTERFACE_STATUS_ROW },
-                                108 => self.overlay = ShelfOverlay::None,
+                                108 | 109 => self.close_menu(),
                                 _ => {}
                             },
                             ShelfOverlay::RotateSettings { row } => match code {
@@ -2638,7 +2642,7 @@ impl Engine {
                                     None => {}
                                 },
                                 97 => self.overlay = ShelfOverlay::Settings { row: settings_row(146) },
-                                108 => self.overlay = ShelfOverlay::None,
+                                108 | 109 => self.close_menu(),
                                 _ => {}
                             },
                             ShelfOverlay::About { row } => match code {
@@ -2658,7 +2662,7 @@ impl Engine {
                                 99 => UI_ACTION.lock().unwrap_or_else(|e| e.into_inner())
                                     .push_back(EXPORT_LOGS_ACTION),
                                 97 => self.overlay = ShelfOverlay::Menu { row: main_menu_row(31) },
-                                108 => self.overlay = ShelfOverlay::None,
+                                108 | 109 => self.close_menu(),
                                 _ => {}
                             },
                             ShelfOverlay::None => {}
@@ -2695,7 +2699,7 @@ impl Engine {
                         }
                         108 | 109 if !self.inserted => {
                             self.shelves[self.active].release_hold();
-                            self.overlay = ShelfOverlay::Menu { row: 0 };
+                            self.open_main_menu(None);
                             return;
                         }
                         102 | 103 if !self.inserted => {
@@ -2815,6 +2819,34 @@ impl Engine {
     /// START (or a finger pushing the middle cart up, touch.rs): the cart
     /// asks how this game launches (MainActivity's LAUNCH WITH window,
     /// which sends ExternalReturn when it closes).
+    /// SELECT's main menu, from the shelf (None) or from the shelves page
+    /// on tile `rack`. With no games yet it opens on Library, where the
+    /// shelf's hints say to go.
+    pub(super) fn open_main_menu(&mut self, from_shelves: Option<usize>) {
+        self.menu_origin = from_shelves;
+        self.menu_held = None;
+        let row = if self.shelves.iter().all(|s| s.carts.is_empty()) { main_menu_row(1) } else { 0 };
+        self.overlay = ShelfOverlay::Menu { row };
+    }
+
+    /// Where closing the menu goes: the screen SELECT opened it from.
+    pub(super) fn menu_origin_overlay(&self) -> ShelfOverlay {
+        match self.menu_origin {
+            Some(rack) if !self.settings.shelves_off
+                && self.shelves.get(rack).is_some_and(|s| !s.carts.is_empty()) =>
+                ShelfOverlay::Shelves { rack },
+            _ => ShelfOverlay::None,
+        }
+    }
+
+    /// SELECT (or START) in the menu or any of its pages: closed all the
+    /// way, back to the shelf or the shelves page it was opened from.
+    pub(super) fn close_menu(&mut self) {
+        self.menu_held = None;
+        self.overlay = self.menu_origin_overlay();
+        self.menu_origin = None;
+    }
+
     pub(super) fn open_launch_with(&mut self) {
         let Some(selected) = self.shelves[self.active].carts.get(self.shelves[self.active].index) else { return };
         if !self.external_pending && !dslot_ui::is_test_cart(selected) {
@@ -5466,6 +5498,8 @@ fn pick_closer(
 mod ui_feedback_tests;
 #[cfg(test)]
 mod settings_pages_tests;
+#[cfg(all(test, target_os = "linux"))]
+mod select_menu_tests;
 
 mod jni_exports;
 mod controls_ui;

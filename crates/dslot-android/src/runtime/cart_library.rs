@@ -303,7 +303,7 @@ impl Engine {
             match code {
                 100 => { self.save_library_drafts(); self.leave_cart_library(ShelfOverlay::Menu { row: main_menu_row(2) }); }
                 97 => self.leave_cart_library(ShelfOverlay::Menu { row: main_menu_row(2) }),
-                108 => self.leave_cart_library(ShelfOverlay::None),
+                108 => self.leave_cart_library(self.menu_origin_overlay()),
                 96 => library.confirm = false,
                 _ => {}
             }
@@ -369,7 +369,7 @@ impl Engine {
             }
             97 | 108 if !library.drafts.is_empty() => library.confirm = true,
             97 => self.leave_cart_library(ShelfOverlay::Menu { row: main_menu_row(2) }),
-            108 => self.leave_cart_library(ShelfOverlay::None),
+            108 => self.leave_cart_library(self.menu_origin_overlay()),
             _ => {}
         }
         self.keep_library_cursor_visible();

@@ -235,6 +235,12 @@ impl Engine {
         match key {
             96 => self.close_shelves(order[current], true),
             97 | 108 => self.close_shelves(rack, false),
+            // SELECT: the main menu, which comes back to this page.
+            109 => {
+                self.shelves_grid.glider.held = None;
+                self.shelves_grid.touch = None;
+                self.open_main_menu(Some(rack));
+            }
             19..=22 | 102 | 103 => {
                 let layout = self.shelves_layout(&order);
                 let next = move_tile(&layout.cells, current, key);
