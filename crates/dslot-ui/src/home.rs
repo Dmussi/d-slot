@@ -48,6 +48,8 @@ impl HomeMould {
             HomeMould::Dc => Platform::Dc,
             HomeMould::Gc => Platform::Gc,
             HomeMould::Switch => Platform::Switch,
+            HomeMould::Ps2 => Platform::Ps2,
+            HomeMould::Wii => Platform::Wii,
         }
     }
 
@@ -83,6 +85,8 @@ impl HomeMould {
             Platform::Dc => Some(HomeMould::Dc),
             Platform::Gc => Some(HomeMould::Gc),
             Platform::Switch => Some(HomeMould::Switch),
+            Platform::Ps2 => Some(HomeMould::Ps2),
+            Platform::Wii => Some(HomeMould::Wii),
             Platform::Gba | Platform::Gb | Platform::Gbc => None,
         }
     }
@@ -123,6 +127,8 @@ impl HomeMould {
             HomeMould::Dc => Outline::Dc,
             HomeMould::Gc => Outline::Gc,
             HomeMould::Switch => Outline::Switch,
+            HomeMould::Ps2 => Outline::Ps2,
+            HomeMould::Wii => Outline::Wii,
         }
     }
 
@@ -278,6 +284,8 @@ pub fn home_shell(platform: Platform, stem: &str, region: &str, maker: &str) -> 
         Platform::Dc => HomeSystem::Dc,
         Platform::Gc => HomeSystem::Gc,
         Platform::Switch => HomeSystem::Switch,
+        Platform::Ps2 => HomeSystem::Ps2,
+        Platform::Wii => HomeSystem::Wii,
         Platform::Gba | Platform::Gb | Platform::Gbc => return None,
     };
     let (mould, colour, glitter) = home_pick(system, stem, region, maker);

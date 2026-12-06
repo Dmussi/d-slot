@@ -32,7 +32,7 @@ pub struct System {
     pub handheld: bool,
 }
 
-pub const SYSTEMS: [System; 23] = [
+pub const SYSTEMS: [System; 25] = [
     System {
         platform: Platform::Gba, name: "Game Boy Advance", dir: "GBA",
         extensions: &["gba"], folders: &["gba"], romm: &["gba"],
@@ -223,6 +223,25 @@ pub const SYSTEMS: [System; 23] = [
         romm: &["switch", "nintendo-switch"],
         retroachievements: 0, screenscraper: 225,
         cores: [Core::Yuzu, Core::Yuzu], picture: (1280, 720), handheld: false,
+    },
+    // PlayStation 2 (D-Slot): discs found by their folder (ps2,
+    // playstation2), played in RetroArch (LRPS2 or Play!, where its build
+    // has them) or AetherSX2, NetherSX2 or ARMSX2.
+    System {
+        platform: Platform::Ps2, name: "PlayStation 2", dir: "PS2",
+        extensions: &["iso", "chd", "cso", "zso"], folders: &["ps2", "playstation2", "playstation 2", "sony-ps2"],
+        romm: &["ps2", "playstation-2", "playstation2"],
+        retroachievements: 21, screenscraper: 58,
+        cores: [Core::Pcsx2, Core::Play], picture: (640, 448), handheld: false,
+    },
+    // Wii (D-Slot): discs and WiiWare found by their folder (wii), played
+    // in RetroArch (Dolphin, one socket) or Dolphin.
+    System {
+        platform: Platform::Wii, name: "Wii", dir: "WII",
+        extensions: &["iso", "wbfs", "rvz", "ciso", "gcz", "wad", "wia"], folders: &["wii", "nintendo-wii", "nintendowii"],
+        romm: &["wii", "nintendo-wii"],
+        retroachievements: 19, screenscraper: 16,
+        cores: [Core::DolphinWii, Core::DolphinWii], picture: (640, 480), handheld: false,
     },
 ];
 

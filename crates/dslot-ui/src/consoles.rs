@@ -32,6 +32,8 @@ pub fn console_png(platform: Platform) -> Option<&'static [u8]> {
         Platform::Dc => include_bytes!("../../../assets/consoles/DC.png"),
         Platform::Gc => include_bytes!("../../../assets/consoles/GC.png"),
         Platform::Switch => include_bytes!("../../../assets/consoles/SWITCH.png"),
+        Platform::Ps2 => include_bytes!("../../../assets/consoles/PS2.png"),
+        Platform::Wii => include_bytes!("../../../assets/consoles/WII.png"),
     })
 }
 
@@ -62,6 +64,8 @@ pub fn console_ink_png(platform: Platform) -> Option<&'static [u8]> {
         Platform::Dc => include_bytes!("../../../assets/consoles/DC_ink.png"),
         Platform::Gc => include_bytes!("../../../assets/consoles/GC_ink.png"),
         Platform::Switch => include_bytes!("../../../assets/consoles/SWITCH_ink.png"),
+        Platform::Ps2 => include_bytes!("../../../assets/consoles/PS2_ink.png"),
+        Platform::Wii => include_bytes!("../../../assets/consoles/WII_ink.png"),
     })
 }
 
@@ -91,7 +95,7 @@ pub fn console_photo(platform: Platform) -> Option<&'static [u8]> {
         Platform::Psp => include_bytes!("../../../assets/consoles/photos/PSP.webp"),
         Platform::Dc => include_bytes!("../../../assets/consoles/photos/DC.webp"),
         Platform::Gc => include_bytes!("../../../assets/consoles/photos/GC.webp"),
-        Platform::Pokemini | Platform::Pico8 | Platform::Switch => return None,
+        Platform::Pokemini | Platform::Pico8 | Platform::Switch | Platform::Ps2 | Platform::Wii => return None,
     })
 }
 
@@ -111,8 +115,9 @@ mod tests {
         let with = Platform::ALL.into_iter().filter_map(console_photo).inspect(|photo| {
             assert!(photo.len() > 1000 && &photo[..4] == b"RIFF" && &photo[8..12] == b"WEBP");
         }).count();
-        // All but the Pokemon mini, PICO-8 and the Switch, which have none yet.
-        assert_eq!(with, Platform::ALL.len() - 3);
+        // All but the Pokemon mini, PICO-8, the Switch, the PlayStation 2
+        // and the Wii, which have none yet.
+        assert_eq!(with, Platform::ALL.len() - 5);
     }
 
     #[test]

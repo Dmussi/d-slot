@@ -88,7 +88,7 @@ pub fn gb_shell_of(cart: &Cart) -> Option<GbShell> {
     match cart.platform {
         Platform::Gba | Platform::Nes | Platform::Snes | Platform::Md | Platform::Sms | Platform::Gg
         | Platform::Ngp | Platform::Ws | Platform::Lynx | Platform::Pokemini | Platform::Pico8
-        | Platform::NeoGeo | Platform::Pce | Platform::Nds | Platform::N3ds | Platform::Psx | Platform::N64 | Platform::Psp | Platform::Dc | Platform::Gc | Platform::Switch => None,
+        | Platform::NeoGeo | Platform::Pce | Platform::Nds | Platform::N3ds | Platform::Psx | Platform::N64 | Platform::Psp | Platform::Dc | Platform::Gc | Platform::Switch | Platform::Ps2 | Platform::Wii => None,
         Platform::Gb | Platform::Gbc => Some(match cart.shell.map(|c| c.outline) {
             Some(Outline::Notched) => GbShell::Notched,
             Some(Outline::Rounded) => GbShell::Rounded,
@@ -117,7 +117,7 @@ pub fn platform_body(platform: Platform) -> Body {
         Platform::Gb | Platform::Gbc => Body::Gb(GbShell::Notched),
         Platform::Nes | Platform::Snes | Platform::Md | Platform::Sms | Platform::Gg
         | Platform::Ngp | Platform::Ws | Platform::Lynx | Platform::Pokemini | Platform::Pico8
-        | Platform::NeoGeo | Platform::Pce | Platform::Nds | Platform::N3ds | Platform::Psx | Platform::N64 | Platform::Psp | Platform::Dc | Platform::Gc | Platform::Switch => {
+        | Platform::NeoGeo | Platform::Pce | Platform::Nds | Platform::N3ds | Platform::Psx | Platform::N64 | Platform::Psp | Platform::Dc | Platform::Gc | Platform::Switch | Platform::Ps2 | Platform::Wii => {
             Body::Home(HomeMould::default_for(platform).unwrap_or(HomeMould::Nes))
         }
     }
@@ -646,7 +646,7 @@ fn print_hub(s: &Spec, face: &mut CartFace, cart: &Cart) {
 /// band between its rim and its hub.
 fn written_well(s: &Spec) -> (u32, u32, u32, u32) {
     match s.body {
-        Body::Home(HomeMould::Psx | HomeMould::Dc) => (s.w * 20 / 100, s.h * 9 / 100, s.w * 60 / 100, s.h * 24 / 100),
+        Body::Home(HomeMould::Psx | HomeMould::Dc | HomeMould::Ps2 | HomeMould::Wii) => (s.w * 20 / 100, s.h * 9 / 100, s.w * 60 / 100, s.h * 24 / 100),
         Body::Home(HomeMould::Gc) => (s.w * 24 / 100, s.h * 7 / 100, s.w * 52 / 100, s.h * 20 / 100),
         _ => s.label,
     }
@@ -794,8 +794,9 @@ fn label_frame(m: HomeMould, x: f32, y: f32, w: f32, h: f32) -> f32 {
         // A disc (tools/disc-mould): its picture runs from the hub's ring
         // to just inside the rim; the hub, the edge and the corners of the
         // label's box are the disc's own plastic (or nothing at all).
-        HomeMould::Psx | HomeMould::Dc | HomeMould::Gc => {
-            let hub = if m == HomeMould::Gc { 0.42 } else { 0.30 };
+        HomeMould::Psx | HomeMould::Dc | HomeMould::Gc | HomeMould::Ps2 | HomeMould::Wii => {
+            // The hub of each mould (tools/disc-mould/make.py).
+            let hub = match m { HomeMould::Gc => 0.42, HomeMould::Wii => 0.34, _ => 0.30 };
             let r = w / 2.0;
             let d = ((x - r).powi(2) + (y - h / 2.0).powi(2)).sqrt();
             (hub * r - d + 0.5).max(d - 0.985 * r + 0.5).clamp(0.0, 1.0)

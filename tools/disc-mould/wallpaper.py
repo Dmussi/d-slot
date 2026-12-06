@@ -5,7 +5,7 @@ where the line is drawn, 0 on the ground. Line drawings of the system's
 games (a disc, its case, a cartridge or a UMD), a generic controller or
 handheld, and a star, scattered on a staggered grid. No logos.
 
-usage: python3 tools/disc-mould/wallpaper.py assets/wallpapers [PSX N64 PSP DC GC SWITCH]
+usage: python3 tools/disc-mould/wallpaper.py assets/wallpapers [PSX N64 PSP DC GC SWITCH PS2 WII]
 """
 import math
 import random
@@ -66,7 +66,7 @@ def caddy(d, x, y, s):
     d.arc([x - 22 * s, y, x + 22 * s, y + 44 * s], 180, 360, fill=255, width=lw(s))
 
 
-def pad(d, x, y, s, grips=True, stick=False):
+def pad(d, x, y, s, grips=True, stick=False, sticks=False):
     """A generic controller: a body with handles, a cross and four buttons."""
     w, h = 80 * s, 36 * s
     d.rounded_rectangle([x - w / 2, y - h / 2, x + w / 2, y + h / 2], radius=int(16 * s), outline=255, width=lw(s))
@@ -83,6 +83,10 @@ def pad(d, x, y, s, grips=True, stick=False):
         d.ellipse([bx + dx * s - r, by + dy * s - r, bx + dx * s + r, by + dy * s + r], fill=255)
     if stick:
         d.ellipse([x - 6 * s, y + 2 * s, x + 6 * s, y + 14 * s], outline=255, width=lw(s))
+    if sticks:
+        for side in (-1, 1):
+            cx = x + side * 9 * s
+            d.ellipse([cx - 5 * s, y + 3 * s, cx + 5 * s, y + 13 * s], outline=255, width=lw(s))
 
 
 def handheld(d, x, y, s):
@@ -116,12 +120,27 @@ def card(d, x, y, s):
     d.polygon([(x - 5 * s, y + 16 * s), (x + 5 * s, y + 16 * s), (x, y + 22 * s)], outline=255, width=lw(s))
 
 
+def wand(d, x, y, s):
+    """A slim remote held upright: a cross, a round button and two small ones."""
+    w, h = 24 * s, 76 * s
+    d.rounded_rectangle([x - w / 2, y - h / 2, x + w / 2, y + h / 2], radius=int(6 * s), outline=255, width=lw(s))
+    cy = y - 22 * s
+    d.line([(x - 6 * s, cy), (x + 6 * s, cy)], fill=255, width=lw(s))
+    d.line([(x, cy - 6 * s), (x, cy + 6 * s)], fill=255, width=lw(s))
+    d.ellipse([x - 5 * s, y - 7 * s, x + 5 * s, y + 3 * s], outline=255, width=lw(s))
+    for dy in (16, 26):
+        r = 2.6 * s
+        d.ellipse([x - r, y + dy * s - r, x + r, y + dy * s + r], fill=255)
+
+
 SYSTEMS = {
     "PSX": (51, [disc, jewel, lambda d, x, y, s: pad(d, x, y, s), star]),
     "N64": (52, [cartridge, lambda d, x, y, s: pad(d, x, y, s, stick=True), star, cartridge]),
     "PSP": (53, [umd, handheld, star, umd]),
     "DC": (54, [disc, caddy, lambda d, x, y, s: pad(d, x, y, s, grips=False), star]),
     "SWITCH": (56, [card, handheld, star, card]),
+    "PS2": (57, [disc, keep, lambda d, x, y, s: pad(d, x, y, s, sticks=True), star]),
+    "WII": (58, [disc, wand, keep, star]),
     "GC": (55, [small_disc, keep, lambda d, x, y, s: pad(d, x, y, s, stick=True), star]),
 }
 

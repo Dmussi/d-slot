@@ -356,7 +356,7 @@ fn an_unreadable_platform_reads_as_a_card_that_never_said() {
         ("cart_platform=0\n", None),
         ("cart_platform=nds\n", Some(Platform::Nds)),
         ("cart_platform=psx\n", Some(Platform::Psx)),
-        ("cart_platform=ps2\n", None),
+        ("cart_platform=ps3\n", None),
         ("cart_platform=GBA\n", Some(Platform::Gba)),
         ("cart_platform=Gbc\n", Some(Platform::Gbc)),
     ] {

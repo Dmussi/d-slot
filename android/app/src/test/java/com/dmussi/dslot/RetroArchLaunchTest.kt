@@ -75,6 +75,24 @@ class RetroArchLaunchTest {
         assertEquals("android.nfc.action.TECH_DISCOVERED", eden.action)
         assertEquals("org.yuzu.yuzu_emu.activities.EmulationActivity", Standalones.activityFor(eden, "dev.eden.eden_emulator"))
         assertEquals(Standalones.Rom.DATA, eden.rom)
+        // The PlayStation 2's: AetherSX2 (and NetherSX2, the same app) by
+        // its bootPath; ARMSX2 takes the disc as the intent's data.
+        assertEquals(listOf("aethersx2", "armsx2", "armsx2old"), Standalones.forPlatform(Systems.PS2).map { it.id })
+        val aether = Standalones.byId("aethersx2")!!
+        assertEquals("android.intent.action.MAIN", aether.action)
+        assertEquals(Standalones.Rom.URI_STRING_EXTRA, aether.rom)
+        assertEquals("bootPath", aether.key)
+        assertEquals("com.armsx2.BootSplashActivity",
+            Standalones.activityFor(Standalones.byId("armsx2")!!, "com.armsx2.nightly"))
+        // The Wii's are the GameCube's: Dolphin plays both.
+        assertEquals(listOf("dolphin", "dolphinmmjr"), Standalones.forPlatform(Systems.WII).map { it.id })
+        // In RetroArch the Wii's socket is Dolphin, the PlayStation 2's LRPS2 or Play!.
+        assertEquals("dolphin", RetroArchLaunch.retroArchCore("dolphin_wii", Systems.WII))
+        assertEquals("dolphin", RetroArchLaunch.retroArchCore("", Systems.WII))
+        assertEquals("pcsx2", RetroArchLaunch.retroArchCore("", Systems.PS2))
+        assertEquals("play", RetroArchLaunch.retroArchCore("play", Systems.PS2))
+        assertEquals(listOf("pcsx2", "play"), RetroArchLaunch.retroArchCores(Systems.PS2).map { it.first })
+        assertEquals("RetroArch", RetroArchLaunch.nameOf(Systems.WII, RetroArchLaunch.RETROARCH))
     }
 
     @Test fun retroArchCoresAreChosenByName() {

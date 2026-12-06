@@ -124,7 +124,7 @@ class SystemsTest {
 
     @Test fun everySystemHasOneCompleteRow() {
         assertEquals(listOf("GBA", "GB", "GBC", "NES", "SNES", "MD", "SMS", "GG", "NGP", "WS", "LYNX", "POKEMINI", "PICO8",
-            "NEOGEO", "PCE", "NDS", "N3DS", "PSX", "N64", "PSP", "DC", "GC", "SWITCH"), Systems.PLATFORMS)
+            "NEOGEO", "PCE", "NDS", "N3DS", "PSX", "N64", "PSP", "DC", "GC", "SWITCH", "PS2", "WII"), Systems.PLATFORMS)
         for (row in Systems.TABLE) {
             val p = row.platform
             assertTrue(p, row.extensions.isNotEmpty() && row.folders.isNotEmpty() && row.romm.isNotEmpty())
@@ -189,6 +189,22 @@ class SystemsTest {
         assertEquals(Systems.SWITCH, Systems.platformForFolder("switch"))
         assertTrue(Systems.SWITCH in Systems.NO_RETROARCH && Systems.SWITCH in Systems.EXTERNAL_ONLY)
         assertFalse(Systems.SWITCH in Systems.FOLDER_SYSTEMS)
+        // The PlayStation 2's and the Wii's discs, by their folders: their
+        // extensions are the other disc systems' too.
+        assertEquals(Systems.PS2, Systems.platformForFolder("ps2"))
+        assertEquals(Systems.PS2, Systems.platformForFolder("PlayStation 2"))
+        assertEquals(Systems.WII, Systems.platformForFolder("wii"))
+        assertEquals(Systems.WII, Systems.platformForFolder("Nintendo-Wii"))
+        assertEquals(Systems.PS2, Systems.platformForCore("pcsx2"))
+        assertEquals(Systems.PS2, Systems.platformForCore("play"))
+        // The Wii's socket has a key of its own; RetroArch gets Dolphin.
+        assertEquals(Systems.WII, Systems.platformForCore("dolphin_wii"))
+        assertTrue(Systems.discFile("iso", Systems.PS2) && Systems.discFile("chd", Systems.PS2))
+        assertTrue(Systems.discFile("wbfs", Systems.WII) && Systems.discFile("iso", Systems.WII) && Systems.discFile("wad", Systems.WII))
+        assertFalse(Systems.discFile("wbfs", null) || Systems.discFile("wbfs", Systems.GC) || Systems.discFile("zso", Systems.PSP))
+        assertFalse(Systems.discFile("bin", Systems.PS2))
+        assertTrue(Systems.FOLDER_SYSTEMS.containsAll(listOf(Systems.PS2, Systems.WII)))
+        assertFalse(Systems.PS2 in Systems.NO_RETROARCH || Systems.WII in Systems.NO_RETROARCH)
         // A disc image counts only in its system's folder; there a .bin is a track.
         assertTrue(Systems.discFile("chd", Systems.PSX))
         assertFalse(Systems.discFile("chd", null))
@@ -216,20 +232,21 @@ class SystemsTest {
     @Test fun theTableKeepsTheSixSystemsAsTheyWere() {
         assertEquals(setOf("gba", "gb", "gbc", "nes", "fc", "unf", "unif", "sfc", "smc", "md", "gen", "smd", "bin",
             "sms", "gg", "ngp", "ngc", "ngpc", "ws", "wsc", "lnx", "lyx", "min", "p8", "png", "neo", "pce", "sgx",
-            "nds", "3ds", "cci", "cxi", "z3ds", "cue", "chd", "pbp", "m3u", "iso", "z64", "n64", "v64", "cso", "gdi", "cdi", "rvz", "gcz", "ciso", "gcm", "nsp", "xci", "nsz", "xcz", "nro"),
+            "nds", "3ds", "cci", "cxi", "z3ds", "cue", "chd", "pbp", "m3u", "iso", "z64", "n64", "v64", "cso", "gdi", "cdi", "rvz", "gcz", "ciso", "gcm", "nsp", "xci", "nsz", "xcz", "nro",
+            "zso", "wbfs", "wad", "wia"),
             Systems.ROM_EXTENSIONS)
         assertEquals(setOf("NES", "SNES", "MD", "SMS", "GG", "NGP", "WS", "LYNX", "POKEMINI", "PICO8", "NEOGEO", "PCE",
-            "NDS", "N3DS", "PSX", "N64", "PSP", "DC", "GC", "SWITCH"), Systems.HOME_PLATFORMS)
+            "NDS", "N3DS", "PSX", "N64", "PSP", "DC", "GC", "SWITCH", "PS2", "WII"), Systems.HOME_PLATFORMS)
         assertEquals("GBA", Systems.platformFor("GBA"))
         assertEquals("GBC", Systems.platformFor("gbc"))
         assertEquals("MD", Systems.platformFor("bin"))
         assertEquals(mapOf("GB" to 4, "GBA" to 5, "GBC" to 6, "NES" to 7, "SNES" to 3, "MD" to 1,
             "SMS" to 11, "GG" to 15, "NGP" to 14, "WS" to 53, "LYNX" to 13, "POKEMINI" to 24, "PICO8" to null,
-            "NEOGEO" to 27, "PCE" to 8, "NDS" to 18, "N3DS" to 62, "PSX" to 12, "N64" to 2, "PSP" to 41, "DC" to 40, "GC" to 16, "SWITCH" to null),
+            "NEOGEO" to 27, "PCE" to 8, "NDS" to 18, "N3DS" to 62, "PSX" to 12, "N64" to 2, "PSP" to 41, "DC" to 40, "GC" to 16, "SWITCH" to null, "PS2" to 21, "WII" to 19),
             Systems.PLATFORMS.associateWith { Systems.retroAchievementsId(it) })
         assertEquals(mapOf("GB" to null, "GBA" to null, "GBC" to null, "NES" to 3, "SNES" to 4, "MD" to 1,
             "SMS" to 2, "GG" to 21, "NGP" to 25, "WS" to 45, "LYNX" to 28, "POKEMINI" to 211, "PICO8" to 234,
-            "NEOGEO" to 142, "PCE" to 31, "NDS" to 15, "N3DS" to 17, "PSX" to 57, "N64" to 14, "PSP" to 61, "DC" to 23, "GC" to 13, "SWITCH" to 225),
+            "NEOGEO" to 142, "PCE" to 31, "NDS" to 15, "N3DS" to 17, "PSX" to 57, "N64" to 14, "PSP" to 61, "DC" to 23, "GC" to 13, "SWITCH" to 225, "PS2" to 58, "WII" to 16),
             Systems.PLATFORMS.associateWith { HomeCartLabels.systemId(it) })
         assertEquals("MD", Romm.platformOf("Sega-Mega-Drive"))
         assertEquals("GG", Romm.platformOf("gamegear"))
@@ -238,7 +255,9 @@ class SystemsTest {
         assertEquals("Gearsystem", Systems.coreFolder("gearsystem", "sms"))
         assertEquals("Genesis Plus GX", Systems.coreFolder("", "gg"))
         assertEquals("PSX", Romm.platformOf("psx"))
-        assertEquals(null, Romm.platformOf("ps2"))
+        assertEquals("PS2", Romm.platformOf("ps2"))
+        assertEquals("WII", Romm.platformOf("wii"))
+        assertEquals(null, Romm.platformOf("ps3"))
         assertEquals("NGP", Romm.platformOf("neo-geo-pocket-color"))
         assertEquals("WS", Romm.platformOf("wonderswan-color"))
         assertEquals("NGP", Systems.platformFor("ngc"))

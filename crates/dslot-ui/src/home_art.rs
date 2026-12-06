@@ -33,6 +33,8 @@ pub enum HomeSystem {
     Dc,
     Gc,
     Switch,
+    Ps2,
+    Wii,
 }
 
 #[derive(Copy, Clone, PartialEq, Eq, Hash, Debug)]
@@ -82,6 +84,8 @@ pub enum HomeMould {
     Dc,
     Gc,
     Switch,
+    Ps2,
+    Wii,
 }
 
 /// A mould's art and where things sit on it, in its logical pixels.
@@ -160,7 +164,7 @@ macro_rules! art {
 }
 
 // Printed by nes-megadrive/export_app.py.
-static ARTS: [MouldArt; 34] = [
+static ARTS: [MouldArt; 36] = [
     art!("nes", 352, (126, 0, 145, 239),
         [(40.6, 234.6, 101.0, 46.5), (170.4, 234.6, 101.0, 46.5)],
         (166.3, 103.6, 121.6, 39.5), [126, 126, 128], None),
@@ -344,11 +348,25 @@ static ARTS: [MouldArt; 34] = [
     art!("switch", 394, (22, 30, 268, 309),
         [(40.0, 244.0, 104.0, 52.0), (168.0, 244.0, 104.0, 52.0)],
         (100.0, 142.0, 112.0, 31.0), [58, 58, 62], None),
+    // Drawn by tools/disc-mould (D-Slot): the PlayStation 2's DVD, a
+    // midnight blue with a dark band round its hub; two sockets, LRPS2
+    // and Play!.
+    art!("ps2", 312, (0, 0, 312, 312),
+        [(40.0, 193.0, 104.0, 52.0), (168.0, 193.0, 104.0, 52.0)],
+        (100.0, 112.0, 112.0, 31.0), [30, 34, 62], None),
+    // Drawn by tools/disc-mould (D-Slot): the Wii's 12 cm disc, white
+    // with a broad clear hub.
+    art!("wii", 312, (0, 0, 312, 312),
+        [(40.0, 193.0, 104.0, 52.0), (168.0, 193.0, 104.0, 52.0)],
+        (100.0, 112.0, 112.0, 31.0), [240, 241, 244],
+        None,
+        None,
+        None, true),
 ];
 
 
 impl HomeMould {
-    pub const ALL: [HomeMould; 34] = [
+    pub const ALL: [HomeMould; 36] = [
         HomeMould::Nes,
         HomeMould::Famicom,
         HomeMould::FamicomNamco,
@@ -383,6 +401,8 @@ impl HomeMould {
         HomeMould::Dc,
         HomeMould::Gc,
         HomeMould::Switch,
+        HomeMould::Ps2,
+        HomeMould::Wii,
     ];
 
     pub fn index(self) -> usize {
@@ -429,6 +449,8 @@ impl HomeMould {
             HomeMould::Dc => HomeSystem::Dc,
             HomeMould::Gc => HomeSystem::Gc,
             HomeMould::Switch => HomeSystem::Switch,
+            HomeMould::Ps2 => HomeSystem::Ps2,
+            HomeMould::Wii => HomeSystem::Wii,
         }
     }
 
@@ -438,7 +460,7 @@ impl HomeMould {
             | HomeSystem::MasterSystem | HomeSystem::GameGear
             | HomeSystem::NeoGeoPocket | HomeSystem::WonderSwan
             | HomeSystem::Lynx | HomeSystem::PokemonMini | HomeSystem::Pico8
-            | HomeSystem::NeoGeo | HomeSystem::Pce | HomeSystem::Nds | HomeSystem::N3ds | HomeSystem::Psx | HomeSystem::N64 | HomeSystem::Psp | HomeSystem::Dc | HomeSystem::Gc | HomeSystem::Switch)
+            | HomeSystem::NeoGeo | HomeSystem::Pce | HomeSystem::Nds | HomeSystem::N3ds | HomeSystem::Psx | HomeSystem::N64 | HomeSystem::Psp | HomeSystem::Dc | HomeSystem::Gc | HomeSystem::Switch | HomeSystem::Ps2 | HomeSystem::Wii)
     }
 
     /// The shell a system's carts get when nothing picks another.
@@ -464,6 +486,8 @@ impl HomeMould {
             HomeSystem::Dc => HomeMould::Dc,
             HomeSystem::Gc => HomeMould::Gc,
             HomeSystem::Switch => HomeMould::Switch,
+            HomeSystem::Ps2 => HomeMould::Ps2,
+            HomeSystem::Wii => HomeMould::Wii,
         }
     }
 
@@ -504,6 +528,8 @@ impl HomeMould {
             HomeMould::Dc => "dc",
             HomeMould::Gc => "gc",
             HomeMould::Switch => "switch",
+            HomeMould::Ps2 => "ps2",
+            HomeMould::Wii => "wii",
         }
     }
 

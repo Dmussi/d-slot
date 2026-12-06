@@ -67,7 +67,7 @@ internal object HomeCartLabels {
      *  System's western, Japanese and card moulds are selected separately. */
     private val NEW_LABEL_PLATFORMS = setOf(
         Systems.SMS, Systems.GG, Systems.NGP, Systems.WS, Systems.LYNX, Systems.POKEMINI,
-        Systems.PCE, Systems.NEOGEO, Systems.NDS, Systems.N3DS, Systems.PSX, Systems.N64, Systems.PSP, Systems.DC, Systems.GC, Systems.SWITCH)
+        Systems.PCE, Systems.NEOGEO, Systems.NDS, Systems.N3DS, Systems.PSX, Systems.N64, Systems.PSP, Systems.DC, Systems.GC, Systems.SWITCH, Systems.PS2, Systems.WII)
 
     /** The home systems whose real labels slot. fetches. */
     internal val LABEL_PLATFORMS = setOf(Systems.NES, Systems.SNES, Systems.MD) + NEW_LABEL_PLATFORMS
@@ -205,6 +205,8 @@ internal object HomeCartLabels {
             Systems.DC -> "dc"
             Systems.GC -> "gc"
             Systems.SWITCH -> "switch"
+            Systems.PS2 -> "ps2"
+            Systems.WII -> "wii"
             else -> ""
         }
     }
@@ -271,6 +273,8 @@ internal object HomeCartLabels {
         "psx" to floatArrayOf(0f, 0f, 1f, 1f),
         "dc" to floatArrayOf(0f, 0f, 1f, 1f),
         "gc" to floatArrayOf(0f, 0f, 1f, 1f),
+        "ps2" to floatArrayOf(0f, 0f, 1f, 1f),
+        "wii" to floatArrayOf(0f, 0f, 1f, 1f),
         "n3ds" to floatArrayOf(24f / 312, 18f / 294, 264f / 312, 192f / 294),
     )
 
@@ -282,7 +286,7 @@ internal object HomeCartLabels {
      *  cart, so only its scans fit (Siham 2026-11-10). */
     /** The disc systems (D-Slot): a disc wears its own picture, the scan
      *  of the real disc ("support-2D"), else the game's front cover. */
-    internal val DISC_SHELLS = setOf("psx", "dc", "gc")
+    internal val DISC_SHELLS = setOf("psx", "dc", "gc", "ps2", "wii")
 
     internal fun pick(medias: List<Media>, rom: Rom): Media? {
         val regions = labelRegions(rom)

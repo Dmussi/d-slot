@@ -53,6 +53,8 @@ internal object RetroArchLaunch {
         Systems.DC to "Dreamcast",
         Systems.GC to "GameCube",
         Systems.SWITCH to "Nintendo Switch",
+        Systems.PS2 to "PlayStation 2",
+        Systems.WII to "Wii",
     )
 
     /** Each system's emulator: RetroArch, or a standalone app's id. RetroArch
@@ -103,6 +105,9 @@ internal object RetroArchLaunch {
         Systems.PSP to listOf("ppsspp" to "PPSSPP"),
         Systems.DC to listOf("flycast" to "Flycast"),
         Systems.GC to listOf("dolphin" to "Dolphin"),
+        // LRPS2 and Play! are in few Android builds of RetroArch yet.
+        Systems.PS2 to listOf("pcsx2" to "LRPS2", "play" to "Play!"),
+        Systems.WII to listOf("dolphin" to "Dolphin"),
     )
 
     /** RetroArch's cores for a system, (libretro name, shown name). */
@@ -338,7 +343,9 @@ internal object RetroArchLaunch {
         return when (key) {
             "pokedaisy" -> if (platform == Systems.GBA) "mgba" else "gambatte"
             "pico8" -> "fake08"
-            "" -> Systems.row(platform)?.cores?.firstOrNull() ?: "mgba"
+            // The Wii's socket is Dolphin, as the GameCube's.
+            "dolphin_wii" -> "dolphin"
+            "" -> Systems.row(platform)?.cores?.firstOrNull()?.let { retroArchCore(it, platform) } ?: "mgba"
             else -> key
         }
     }

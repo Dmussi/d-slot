@@ -6,7 +6,7 @@ Neutral plastics, no maker's marks.
 
     python3 tools/disc-mould/bar.py
 
-writes assets/home/slot_{back,front}_{psx,n64,psp,dc,gc,switch}{,_dark,_light}.png.
+writes assets/home/slot_{back,front}_{psx,n64,psp,dc,gc,switch,ps2,wii}{,_dark,_light}.png.
 """
 import importlib.util
 import math
@@ -66,6 +66,16 @@ BARS = {
         "": dict(plastic=(64, 62, 78), floor=(26, 25, 32), ink_hi=100, ink_lo=34),
         "_dark": DARK,
         "_light": dict(plastic=(218, 217, 224), floor=(72, 74, 80), ink_hi=246, ink_lo=162),
+    }),
+    "ps2": ("square", {
+        "": dict(plastic=(34, 36, 48), floor=(14, 15, 20), ink_hi=70, ink_lo=18),
+        "_dark": DARK,
+        "_light": dict(plastic=(214, 216, 226), floor=(72, 74, 82), ink_hi=245, ink_lo=160),
+    }),
+    "wii": ("square", {
+        "": dict(plastic=(236, 238, 242), floor=(82, 86, 94), ink_hi=253, ink_lo=180),
+        "_dark": DARK,
+        "_light": dict(plastic=(240, 241, 244), floor=(84, 86, 92), ink_hi=253, ink_lo=182),
     }),
 }
 
