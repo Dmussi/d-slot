@@ -7,7 +7,7 @@ ink for light grounds.
 
     python3 tools/consoles/make.py AURA_DIR [NAME=theme-file ...]
 
-With no names, makes D-Slot's later systems: PSX, N64, PSP, DC, GC.
+With no names, makes D-Slot's later systems: PSX, N64, PSP, DC, GC, SWITCH.
 """
 import sys
 from pathlib import Path
@@ -15,7 +15,7 @@ from pathlib import Path
 from PIL import Image
 
 OUT = Path(__file__).resolve().parents[2] / "assets" / "consoles"
-LATER = {"PSX": "psx", "N64": "n64", "PSP": "psp", "DC": "dreamcast", "GC": "gc"}
+LATER = {"PSX": "psx", "N64": "n64", "PSP": "psp", "DC": "dreamcast", "GC": "gc", "SWITCH": "switch"}
 INK = (34, 34, 38)
 
 

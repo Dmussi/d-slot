@@ -31,6 +31,7 @@ pub fn console_png(platform: Platform) -> Option<&'static [u8]> {
         Platform::Psp => include_bytes!("../../../assets/consoles/PSP.png"),
         Platform::Dc => include_bytes!("../../../assets/consoles/DC.png"),
         Platform::Gc => include_bytes!("../../../assets/consoles/GC.png"),
+        Platform::Switch => include_bytes!("../../../assets/consoles/SWITCH.png"),
     })
 }
 
@@ -60,6 +61,7 @@ pub fn console_ink_png(platform: Platform) -> Option<&'static [u8]> {
         Platform::Psp => include_bytes!("../../../assets/consoles/PSP_ink.png"),
         Platform::Dc => include_bytes!("../../../assets/consoles/DC_ink.png"),
         Platform::Gc => include_bytes!("../../../assets/consoles/GC_ink.png"),
+        Platform::Switch => include_bytes!("../../../assets/consoles/SWITCH_ink.png"),
     })
 }
 
@@ -89,7 +91,7 @@ pub fn console_photo(platform: Platform) -> Option<&'static [u8]> {
         Platform::Psp => include_bytes!("../../../assets/consoles/photos/PSP.webp"),
         Platform::Dc => include_bytes!("../../../assets/consoles/photos/DC.webp"),
         Platform::Gc => include_bytes!("../../../assets/consoles/photos/GC.webp"),
-        Platform::Pokemini | Platform::Pico8 => return None,
+        Platform::Pokemini | Platform::Pico8 | Platform::Switch => return None,
     })
 }
 

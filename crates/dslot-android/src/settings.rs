@@ -363,7 +363,7 @@ impl Bezel {
             Platform::NeoGeo => &Self::NEOGEO,
             Platform::Pce => &Self::PCE,
             // Dmussi fork: played in another app, no bezel of slot.'s.
-            Platform::Nds | Platform::N3ds | Platform::Psx | Platform::N64 | Platform::Psp | Platform::Dc | Platform::Gc => &[Bezel::None],
+            Platform::Nds | Platform::N3ds | Platform::Psx | Platform::N64 | Platform::Psp | Platform::Dc | Platform::Gc | Platform::Switch => &[Bezel::None],
         }
     }
     pub fn step_in(self,list:&[Bezel],right:bool)->Self {
@@ -1444,7 +1444,7 @@ impl Settings {
             dslot_store::Platform::Pico8=>self.shader_pico8,
             dslot_store::Platform::NeoGeo=>self.shader_neogeo,
             dslot_store::Platform::Pce=>self.shader_pce,
-            dslot_store::Platform::Nds | dslot_store::Platform::N3ds | dslot_store::Platform::Psx | dslot_store::Platform::N64 | dslot_store::Platform::Psp | dslot_store::Platform::Dc | dslot_store::Platform::Gc=>self.shader_pce,
+            dslot_store::Platform::Nds | dslot_store::Platform::N3ds | dslot_store::Platform::Psx | dslot_store::Platform::N64 | dslot_store::Platform::Psp | dslot_store::Platform::Dc | dslot_store::Platform::Gc | dslot_store::Platform::Switch=>self.shader_pce,
         }
     }
     pub fn set_shader_for(&mut self,platform:dslot_store::Platform,shader:Shader) {
@@ -1464,7 +1464,7 @@ impl Settings {
             dslot_store::Platform::Pico8=>self.shader_pico8=shader,
             dslot_store::Platform::NeoGeo=>self.shader_neogeo=shader,
             dslot_store::Platform::Pce=>self.shader_pce=shader,
-            dslot_store::Platform::Nds | dslot_store::Platform::N3ds | dslot_store::Platform::Psx | dslot_store::Platform::N64 | dslot_store::Platform::Psp | dslot_store::Platform::Dc | dslot_store::Platform::Gc=>{}
+            dslot_store::Platform::Nds | dslot_store::Platform::N3ds | dslot_store::Platform::Psx | dslot_store::Platform::N64 | dslot_store::Platform::Psp | dslot_store::Platform::Dc | dslot_store::Platform::Gc | dslot_store::Platform::Switch=>{}
         }
     }
     /// The Shader row's key of a home console (47 NES, 48 SNES, 49 MD,
@@ -1550,7 +1550,7 @@ impl Settings {
             Ngp => BLENDING_NGP_KEY, Ws => BLENDING_WS_KEY,
             Lynx => BLENDING_LYNX_KEY, Pokemini => BLENDING_POKEMINI_KEY,
             Pico8 => BLENDING_PICO8_KEY,
-            NeoGeo => BLENDING_NEOGEO_KEY, Pce | Nds | N3ds | Psx | N64 | Psp | Dc | Gc => BLENDING_PCE_KEY }
+            NeoGeo => BLENDING_NEOGEO_KEY, Pce | Nds | N3ds | Psx | N64 | Psp | Dc | Gc | Switch => BLENDING_PCE_KEY }
     }
 
     /// The system a Frame Blending key belongs to.
@@ -1567,7 +1567,7 @@ impl Settings {
             Ngp => &mut self.blending_ngp, Ws => &mut self.blending_ws,
             Lynx => &mut self.blending_lynx, Pokemini => &mut self.blending_pokemini,
             Pico8 => &mut self.blending_pico8,
-            NeoGeo => &mut self.blending_neogeo, Pce | Nds | N3ds | Psx | N64 | Psp | Dc | Gc => &mut self.blending_pce,
+            NeoGeo => &mut self.blending_neogeo, Pce | Nds | N3ds | Psx | N64 | Psp | Dc | Gc | Switch => &mut self.blending_pce,
         }
     }
 
@@ -1629,7 +1629,7 @@ impl Settings {
             Ngp => self.blending_ngp, Ws => self.blending_ws,
             Lynx => self.blending_lynx, Pokemini => self.blending_pokemini,
             Pico8 => self.blending_pico8,
-            NeoGeo => self.blending_neogeo, Pce | Nds | N3ds | Psx | N64 | Psp | Dc | Gc => self.blending_pce,
+            NeoGeo => self.blending_neogeo, Pce | Nds | N3ds | Psx | N64 | Psp | Dc | Gc | Switch => self.blending_pce,
         }
     }
 
@@ -1674,7 +1674,7 @@ impl Settings {
             dslot_store::Platform::Pico8=>self.bezel_pico8,
             dslot_store::Platform::NeoGeo=>self.bezel_neogeo,
             dslot_store::Platform::Pce=>self.bezel_pce,
-            dslot_store::Platform::Nds | dslot_store::Platform::N3ds | dslot_store::Platform::Psx | dslot_store::Platform::N64 | dslot_store::Platform::Psp | dslot_store::Platform::Dc | dslot_store::Platform::Gc=>Bezel::None,
+            dslot_store::Platform::Nds | dslot_store::Platform::N3ds | dslot_store::Platform::Psx | dslot_store::Platform::N64 | dslot_store::Platform::Psp | dslot_store::Platform::Dc | dslot_store::Platform::Gc | dslot_store::Platform::Switch=>Bezel::None,
         }
     }
     pub fn set_bezel_for(&mut self,platform:dslot_store::Platform,value:Bezel) {
@@ -1694,7 +1694,7 @@ impl Settings {
             dslot_store::Platform::Pico8=>self.bezel_pico8=value,
             dslot_store::Platform::NeoGeo=>self.bezel_neogeo=value,
             dslot_store::Platform::Pce=>self.bezel_pce=value,
-            dslot_store::Platform::Nds | dslot_store::Platform::N3ds | dslot_store::Platform::Psx | dslot_store::Platform::N64 | dslot_store::Platform::Psp | dslot_store::Platform::Dc | dslot_store::Platform::Gc=>{}
+            dslot_store::Platform::Nds | dslot_store::Platform::N3ds | dslot_store::Platform::Psx | dslot_store::Platform::N64 | dslot_store::Platform::Psp | dslot_store::Platform::Dc | dslot_store::Platform::Gc | dslot_store::Platform::Switch=>{}
         }
     }
     /// The Bezel row's settings key for each system.
@@ -1710,7 +1710,7 @@ impl Settings {
             dslot_store::Platform::Pico8=>BEZEL_PICO8_KEY,
             dslot_store::Platform::NeoGeo=>BEZEL_NEOGEO_KEY,
             dslot_store::Platform::Pce=>BEZEL_PCE_KEY,
-            dslot_store::Platform::Nds | dslot_store::Platform::N3ds | dslot_store::Platform::Psx | dslot_store::Platform::N64 | dslot_store::Platform::Psp | dslot_store::Platform::Dc | dslot_store::Platform::Gc=>BEZEL_PCE_KEY,
+            dslot_store::Platform::Nds | dslot_store::Platform::N3ds | dslot_store::Platform::Psx | dslot_store::Platform::N64 | dslot_store::Platform::Psp | dslot_store::Platform::Dc | dslot_store::Platform::Gc | dslot_store::Platform::Switch=>BEZEL_PCE_KEY,
         }
     }
     /// Once per handheld: a 3.0 system whose overlay would only have thin

@@ -75,6 +75,9 @@ MOULDS = {
     # (a photo of the real one, tools/photo-mould: the disc stays in its
     # window under a game with no label, and its board is a disc's tray).
     "psp": dict(h=300, kind="render", well=(0, 0, 0, 0), keep=True, tray=True),
+    # Switch: its game card, from a photo of the real one (tools/photo-mould);
+    # the photo is dark, so its relief is drawn stronger.
+    "switch": dict(h=394, kind="render", well=(0, 0, 0, 0), gain=1.8),
     # Dreamcast: a 12 cm disc like the PlayStation's.
     "dc": dict(h=312, kind="disc", hole=0.125, hub=0.30),
     # GameCube: its 8 cm disc, so the hub is a bigger part of it.
@@ -152,7 +155,8 @@ def render_relief(name):
     if MOULDS[name].get("keep"):
         # The disc keeps its own tone next to the shell's.
         return lum.point(lambda v: max(0, min(255, round(v * NEUTRAL / mid))))
-    body = lum.point(lambda v: max(0, min(255, NEUTRAL + v - mid)))
+    gain = MOULDS[name].get("gain", 1.0)
+    body = lum.point(lambda v: max(0, min(255, round(NEUTRAL + (v - mid) * gain))))
     body.paste(NEUTRAL, (0, 0), well_mask(name))
     return body
 

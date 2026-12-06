@@ -62,6 +62,7 @@ internal object SecondScreenArt {
         Systems.NDS to listOf("Nintendo - Nintendo DS"),
         Systems.N3DS to listOf("Nintendo - Nintendo 3DS"),
         Systems.GC to listOf("Nintendo - GameCube"),
+        Systems.SWITCH to listOf("Nintendo - Nintendo Switch"),
         Systems.DC to listOf("Sega - Dreamcast"),
         Systems.PSP to listOf("Sony - PlayStation Portable"),
         Systems.N64 to listOf("Nintendo - Nintendo 64"),

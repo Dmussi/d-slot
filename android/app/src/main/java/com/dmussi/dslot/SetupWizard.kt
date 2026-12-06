@@ -135,7 +135,7 @@ internal class SetupWizard(private val activity: MainActivity) {
             options[platform].orEmpty().count { !RetroArchLaunch.isRetroArch(it.first) }
         }
         val missing = SetupWizardPlan.missingEmulators(platforms, retroArch,
-            RetroArchLaunch.RETROARCH_CORES.keys + Systems.PLATFORMS, standalones)
+            (RetroArchLaunch.RETROARCH_CORES.keys + Systems.PLATFORMS) - Systems.NO_RETROARCH, standalones)
         return Found(folder, scanning, platforms, retroArch, options, defaults, missing)
     }
 

@@ -277,6 +277,7 @@ fn outlines(platform: Platform) -> Vec<(&'static str, Outline)> {
         Platform::Psp => &[("Psp cart", Outline::Psp)][..],
         Platform::Dc => &[("Dc cart", Outline::Dc)][..],
         Platform::Gc => &[("Gc cart", Outline::Gc)][..],
+        Platform::Switch => &[("Switch cart", Outline::Switch)][..],
         Platform::Gba => &[][..],
     });
     out
@@ -386,6 +387,7 @@ pub(super) fn search_platforms(platform: Platform) -> &'static [&'static str] {
         Platform::Psp => &["Psp"],
         Platform::Dc => &["Dc"],
         Platform::Gc => &["Gc"],
+        Platform::Switch => &["Switch"],
     }
 }
 

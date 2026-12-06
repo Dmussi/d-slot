@@ -29,6 +29,8 @@ internal object SystemFacts {
             "A 64-bit console built around 3D, with an analog stick on its three-handled controller and four controller ports."),
         Systems.GC to Facts("Nintendo", "2001", "Console", "8 cm optical disc",
             "A compact cube with a carrying handle, small discs and a controller many players still swear by."),
+        Systems.SWITCH to Facts("Nintendo", "2017", "Hybrid", "Game card",
+            "A tablet with two detachable controllers that plays in the hand or docked to a television."),
         Systems.NDS to Facts("Nintendo", "2004", "Handheld", "Game card",
             "Two screens, the lower one a touch screen, in a clamshell: one of the best-selling game systems ever made."),
         Systems.N3DS to Facts("Nintendo", "2011", "Handheld", "Game card",

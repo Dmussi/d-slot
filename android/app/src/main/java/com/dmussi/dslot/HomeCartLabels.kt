@@ -67,7 +67,7 @@ internal object HomeCartLabels {
      *  System's western, Japanese and card moulds are selected separately. */
     private val NEW_LABEL_PLATFORMS = setOf(
         Systems.SMS, Systems.GG, Systems.NGP, Systems.WS, Systems.LYNX, Systems.POKEMINI,
-        Systems.PCE, Systems.NEOGEO, Systems.NDS, Systems.N3DS, Systems.PSX, Systems.N64, Systems.PSP, Systems.DC, Systems.GC)
+        Systems.PCE, Systems.NEOGEO, Systems.NDS, Systems.N3DS, Systems.PSX, Systems.N64, Systems.PSP, Systems.DC, Systems.GC, Systems.SWITCH)
 
     /** The home systems whose real labels slot. fetches. */
     internal val LABEL_PLATFORMS = setOf(Systems.NES, Systems.SNES, Systems.MD) + NEW_LABEL_PLATFORMS
@@ -204,6 +204,7 @@ internal object HomeCartLabels {
             Systems.PSP -> "psp"
             Systems.DC -> "dc"
             Systems.GC -> "gc"
+            Systems.SWITCH -> "switch"
             else -> ""
         }
     }

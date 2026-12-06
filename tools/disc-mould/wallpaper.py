@@ -5,7 +5,7 @@ where the line is drawn, 0 on the ground. Line drawings of the system's
 games (a disc, its case, a cartridge or a UMD), a generic controller or
 handheld, and a star, scattered on a staggered grid. No logos.
 
-usage: python3 tools/disc-mould/wallpaper.py assets/wallpapers [PSX N64 PSP DC GC]
+usage: python3 tools/disc-mould/wallpaper.py assets/wallpapers [PSX N64 PSP DC GC SWITCH]
 """
 import math
 import random
@@ -108,11 +108,20 @@ def star(d, x, y, s):
     d.polygon(pts, outline=255, width=lw(s))
 
 
+def card(d, x, y, s):
+    """A small tall game card with its label and the arrow under it."""
+    w, h = 40 * s, 52 * s
+    d.rounded_rectangle([x - w / 2, y - h / 2, x + w / 2, y + h / 2], radius=int(6 * s), outline=255, width=lw(s))
+    d.rounded_rectangle([x - 14 * s, y - 20 * s, x + 14 * s, y + 12 * s], radius=int(3 * s), outline=255, width=lw(s))
+    d.polygon([(x - 5 * s, y + 16 * s), (x + 5 * s, y + 16 * s), (x, y + 22 * s)], outline=255, width=lw(s))
+
+
 SYSTEMS = {
     "PSX": (51, [disc, jewel, lambda d, x, y, s: pad(d, x, y, s), star]),
     "N64": (52, [cartridge, lambda d, x, y, s: pad(d, x, y, s, stick=True), star, cartridge]),
     "PSP": (53, [umd, handheld, star, umd]),
     "DC": (54, [disc, caddy, lambda d, x, y, s: pad(d, x, y, s, grips=False), star]),
+    "SWITCH": (56, [card, handheld, star, card]),
     "GC": (55, [small_disc, keep, lambda d, x, y, s: pad(d, x, y, s, stick=True), star]),
 }
 

@@ -10,7 +10,7 @@ class SystemFactsTest {
         for (system in listOf(Systems.GBA, Systems.GB, Systems.GBC, Systems.NES, Systems.SNES, Systems.MD,
             Systems.SMS, Systems.GG, Systems.NGP, Systems.WS, Systems.LYNX, Systems.POKEMINI, Systems.PICO8,
             Systems.NEOGEO, Systems.PCE, Systems.NDS, Systems.N3DS, Systems.PSX, Systems.N64, Systems.PSP,
-            Systems.DC, Systems.GC)) {
+            Systems.DC, Systems.GC, Systems.SWITCH)) {
             assertNotNull(system, SystemFacts.of(system))
         }
         assertEquals("Sony · 1994 · Console", SystemFacts.headline(SystemFacts.of(Systems.PSX)))

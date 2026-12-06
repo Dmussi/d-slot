@@ -52,6 +52,7 @@ internal object RetroArchLaunch {
         Systems.PSP to "PSP",
         Systems.DC to "Dreamcast",
         Systems.GC to "GameCube",
+        Systems.SWITCH to "Nintendo Switch",
     )
 
     /** Each system's emulator: RetroArch, or a standalone app's id. RetroArch
@@ -126,6 +127,7 @@ internal object RetroArchLaunch {
      * with a core, the app's name for a standalone.
      */
     fun nameOf(platform: String, id: String): String = when {
+        isRetroArch(id) && platform in Systems.NO_RETROARCH -> "No emulator yet"
         id == RETROARCH -> if (retroArchCores(platform).size > 1)
             "RetroArch: " + coreName(platform, retroArchCore("", platform)) else "RetroArch"
         coreOf(id) != null -> "RetroArch: " + coreName(platform, coreOf(id)!!)
@@ -253,7 +255,7 @@ internal object RetroArchLaunch {
 
     /** What the window offers a system: (id, name), installed apps only. */
     fun options(context: Context, platform: String): List<Pair<String, String>> = buildList {
-        addAll(retroArchOptions(platform))
+        if (platform !in Systems.NO_RETROARCH) addAll(retroArchOptions(platform))
         for (emulator in Standalones.forPlatform(platform)) {
             if (Standalones.installedPackage(context, emulator) != null) add(emulator.id to emulator.name)
         }
@@ -304,7 +306,8 @@ internal object RetroArchLaunch {
 
     /** The game (or its system) opens in RetroArch, not a standalone app. */
     fun usesRetroArch(context: Context, platform: String, key: String? = null): Boolean =
-        choiceFor(context, platform, key).let { Standalones.byId(it) == null && customPackage(it) == null } &&
+        platform !in Systems.NO_RETROARCH &&
+            choiceFor(context, platform, key).let { Standalones.byId(it) == null && customPackage(it) == null } &&
             chosenPackage(context) != null
 
     /** RetroArch builds installed on this handheld, in [PACKAGES] order. */
@@ -489,6 +492,8 @@ internal object RetroArchLaunch {
                 ?: return "${standalone.name} can't open games from this folder. Choose your ROM folder on internal storage or an SD card."
             return send(activity, intent, "Sending $fileName to ${standalone.name}", standalone.name)
         }
+        if (platform in Systems.NO_RETROARCH)
+            return "Install an emulator for this system in Library > Get Apps, or choose an app with LAUNCH WITH."
         val pkg = chosenPackage(activity)
             ?: return "Install an emulator for this system, then choose it in Library > Emulators."
         val path = pathFor(uri)
@@ -525,6 +530,8 @@ internal object RetroArchLaunch {
         }
         for ((platform, name) in SYSTEM_NAMES.filter { Systems.row(it.first) != null }) {
             val options = options(activity, platform)
+            // A system only standalone apps play, with none installed.
+            if (options.isEmpty()) continue
             val current = optionIndex(options, platform, choice(activity, platform)).coerceAtLeast(0)
             dialog.addChoice(name.uppercase(Locale.ROOT), options.map { it.second }, current) {
                 setChoice(activity, platform, options[it].first)

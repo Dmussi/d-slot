@@ -35,9 +35,13 @@ internal object Systems {
     const val PSP = "PSP"
     const val DC = "DC"
     const val GC = "GC"
+    const val SWITCH = "SWITCH"
     /** Systems slot. never plays itself: no ROM of theirs is read whole
      *  (their games run to gigabytes) or copied ahead. */
-    val EXTERNAL_ONLY: Set<String> = setOf(NDS, N3DS, PSX, N64, PSP, DC, GC)
+    val EXTERNAL_ONLY: Set<String> = setOf(NDS, N3DS, PSX, N64, PSP, DC, GC, SWITCH)
+    /** Systems RetroArch has no core for on Android: only a standalone
+     *  emulator, or an app of the player's choosing, plays them. */
+    val NO_RETROARCH: Set<String> = setOf(SWITCH)
     /** Systems whose games draw on both screens of a dual-screen handheld. */
     val DUAL_SCREEN: Set<String> = setOf(NDS, N3DS)
     /** Disc systems (D-Slot): their extensions (.iso, .chd, .cue...) are
@@ -113,6 +117,8 @@ internal object Systems {
         SystemRow(DC, listOf("chd", "gdi", "cdi", "cue", "m3u"), listOf("dreamcast", "dc"), listOf("dc", "dreamcast"), 40, 23, listOf("flycast", "flycast"), home = true),
         // D-Slot: GameCube discs, from their folder (FOLDER_SYSTEMS).
         SystemRow(GC, listOf("iso", "rvz", "gcz", "ciso", "gcm"), listOf("gc", "gamecube", "ngc"), listOf("ngc", "gamecube", "nintendo-gamecube"), 16, 13, listOf("dolphin", "dolphin"), home = true),
+        // D-Slot: Switch game cards and downloads, by their own extensions; no RetroArch core.
+        SystemRow(SWITCH, listOf("nsp", "xci", "nsz", "xcz", "nro"), listOf("switch", "ns", "nx"), listOf("switch", "nintendo-switch"), 0, 225, listOf("yuzu", "yuzu"), home = true),
     )
 
     /** Every shelf key, in the native side's order. */
@@ -246,6 +252,7 @@ internal object Systems {
         "ppsspp" to "PPSSPP",
         "flycast" to "Flycast",
         "dolphin" to "Dolphin",
+        "yuzu" to "Yuzu",
     )
 
     val CORE_FOLDERS: Set<String> = FOLDERS.values.toSet()

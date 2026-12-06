@@ -65,17 +65,20 @@ pub enum Core {
     /// GameCube's RetroArch cores (D-Slot), named so a cart can go to
     /// RetroArch with them; D-Slot carries none of them.
     Dolphin,
+    /// The Switch has no RetroArch core on Android (D-Slot): a name for
+    /// its board's socket only; its games go to a standalone emulator.
+    Yuzu,
 }
 
 impl Core {
-    pub const ALL: [Core; 33] = [
+    pub const ALL: [Core; 34] = [
         Core::Mgba, Core::Gpsp, Core::Gambatte,
         Core::Fceumm, Core::Nestopia, Core::Snes9x, Core::Bsnes,
         Core::GenesisPlusGx, Core::Picodrive,
         Core::Neopop, Core::Race, Core::Gearsystem, Core::Handy, Core::BeetleLynx,
         Core::BeetleCygne, Core::PokeMini, Core::PokeDaisy, Core::Fake08, Core::Pico8,
         Core::FbNeo, Core::Geolith, Core::BeetlePceFast, Core::BeetlePce,
-        Core::MelonDs, Core::Desmume, Core::Citra, Core::Swanstation, Core::PcsxRearmed, Core::Mupen64PlusNext, Core::ParallelN64, Core::Ppsspp, Core::Flycast, Core::Dolphin,
+        Core::MelonDs, Core::Desmume, Core::Citra, Core::Swanstation, Core::PcsxRearmed, Core::Mupen64PlusNext, Core::ParallelN64, Core::Ppsspp, Core::Flycast, Core::Dolphin, Core::Yuzu,
     ];
 
     /// libretro's own core name: lib{as_str}_libretro.so, and the key
@@ -115,6 +118,7 @@ impl Core {
             Core::Ppsspp => "ppsspp",
             Core::Flycast => "flycast",
             Core::Dolphin => "dolphin",
+            Core::Yuzu => "yuzu",
         }
     }
 
@@ -171,6 +175,7 @@ impl Core {
             Core::Ppsspp => "PPSSPP",
             Core::Flycast => "Flycast",
             Core::Dolphin => "Dolphin",
+            Core::Yuzu => "Yuzu",
         }
     }
 
@@ -232,6 +237,7 @@ impl Core {
             Core::Ppsspp => 0,
             Core::Flycast => 0,
             Core::Dolphin => 0,
+            Core::Yuzu => 0,
             Core::PokeDaisy => 2,
         }
     }

@@ -607,7 +607,7 @@ internal object RomLibrary {
         "ps4", "psvita", "pv1000", "quake", "samcoupe", "saturn", "saturnjp",
         "scummvm", "scv", "sega32x", "sega32xjp", "sega32xna", "segacd", "sg-1000",
         "solarus", "spectravideo", "steam", "stv", "supervision", "supracan",
-        "switch", "symbian", "tanodragon", "tg-cd", "ti99", "tic80", "to8", "trs-80",
+        "symbian", "tanodragon", "tg-cd", "ti99", "tic80", "to8", "trs-80",
         "uzebox", "vectrex", "vic20", "videopac", "virtualboy", "vpinball", "vsmile",
         "wasm4", "wii", "wiiu", "windows", "windows3x", "windows9x",
         "x1", "x68000", "xbox", "xbox360", "zmachine", "zx81", "zxnext",

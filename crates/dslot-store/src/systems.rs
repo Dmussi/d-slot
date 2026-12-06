@@ -32,7 +32,7 @@ pub struct System {
     pub handheld: bool,
 }
 
-pub const SYSTEMS: [System; 22] = [
+pub const SYSTEMS: [System; 23] = [
     System {
         platform: Platform::Gba, name: "Game Boy Advance", dir: "GBA",
         extensions: &["gba"], folders: &["gba"], romm: &["gba"],
@@ -213,6 +213,16 @@ pub const SYSTEMS: [System; 22] = [
         romm: &["ngc", "gamecube", "nintendo-gamecube"],
         retroachievements: 16, screenscraper: 13,
         cores: [Core::Dolphin, Core::Dolphin], picture: (640, 528), handheld: false,
+    },
+    // Nintendo Switch (D-Slot): game cards and downloads by their own
+    // extensions, played in a standalone emulator (Eden, Citron...): no
+    // RetroArch core and no RetroAchievements set.
+    System {
+        platform: Platform::Switch, name: "Nintendo Switch", dir: "SWITCH",
+        extensions: &["nsp", "xci", "nsz", "xcz", "nro"], folders: &["switch", "ns", "nx"],
+        romm: &["switch", "nintendo-switch"],
+        retroachievements: 0, screenscraper: 225,
+        cores: [Core::Yuzu, Core::Yuzu], picture: (1280, 720), handheld: false,
     },
 ];
 

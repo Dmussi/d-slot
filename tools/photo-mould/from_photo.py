@@ -40,6 +40,10 @@ MOULDS = {
                 label=(333, 59, 1183, 909), r=425, arch=0, cut=0, keep=True,
                 scrub=[((286, 798, 472, 852), 185), ((1105, 790, 1212, 866), 185)],
                 hub=((758, 484, 205), 185)),
+    # The Switch's game card, as dark as the backdrop: its outline drawn.
+    "switch": dict(h=394, out="disc-mould", box=(393, 17, 1142, 962), dark=38,
+                   label=(447, 88, 1089, 829), r=31, arch=0, cut=0,
+                   outline=dict(box=(395, 19, 1140, 960), radii=(56, 56, 30, 30), cuts=[])),
     "n3ds": dict(h=294, out="ds-mould", box=(294, 22, 1302, 940), dark=120,
                  label=(378, 100, 1160, 838), r=24, arch=0, cut=0),
 }

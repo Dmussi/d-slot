@@ -32,6 +32,7 @@ pub enum HomeSystem {
     Psp,
     Dc,
     Gc,
+    Switch,
 }
 
 #[derive(Copy, Clone, PartialEq, Eq, Hash, Debug)]
@@ -80,6 +81,7 @@ pub enum HomeMould {
     Psp,
     Dc,
     Gc,
+    Switch,
 }
 
 /// A mould's art and where things sit on it, in its logical pixels.
@@ -158,7 +160,7 @@ macro_rules! art {
 }
 
 // Printed by nes-megadrive/export_app.py.
-static ARTS: [MouldArt; 33] = [
+static ARTS: [MouldArt; 34] = [
     art!("nes", 352, (126, 0, 145, 239),
         [(40.6, 234.6, 101.0, 46.5), (170.4, 234.6, 101.0, 46.5)],
         (166.3, 103.6, 121.6, 39.5), [126, 126, 128], None),
@@ -336,11 +338,17 @@ static ARTS: [MouldArt; 33] = [
         None,
         None,
         None, true),
+    // The Switch's game card from a photo of the real one
+    // (tools/photo-mould, then tools/disc-mould, D-Slot); it has no core
+    // of RetroArch's: the sockets are for show.
+    art!("switch", 394, (22, 30, 268, 309),
+        [(40.0, 244.0, 104.0, 52.0), (168.0, 244.0, 104.0, 52.0)],
+        (100.0, 142.0, 112.0, 31.0), [58, 58, 62], None),
 ];
 
 
 impl HomeMould {
-    pub const ALL: [HomeMould; 33] = [
+    pub const ALL: [HomeMould; 34] = [
         HomeMould::Nes,
         HomeMould::Famicom,
         HomeMould::FamicomNamco,
@@ -374,6 +382,7 @@ impl HomeMould {
         HomeMould::Psp,
         HomeMould::Dc,
         HomeMould::Gc,
+        HomeMould::Switch,
     ];
 
     pub fn index(self) -> usize {
@@ -419,6 +428,7 @@ impl HomeMould {
             HomeMould::Psp => HomeSystem::Psp,
             HomeMould::Dc => HomeSystem::Dc,
             HomeMould::Gc => HomeSystem::Gc,
+            HomeMould::Switch => HomeSystem::Switch,
         }
     }
 
@@ -428,7 +438,7 @@ impl HomeMould {
             | HomeSystem::MasterSystem | HomeSystem::GameGear
             | HomeSystem::NeoGeoPocket | HomeSystem::WonderSwan
             | HomeSystem::Lynx | HomeSystem::PokemonMini | HomeSystem::Pico8
-            | HomeSystem::NeoGeo | HomeSystem::Pce | HomeSystem::Nds | HomeSystem::N3ds | HomeSystem::Psx | HomeSystem::N64 | HomeSystem::Psp | HomeSystem::Dc | HomeSystem::Gc)
+            | HomeSystem::NeoGeo | HomeSystem::Pce | HomeSystem::Nds | HomeSystem::N3ds | HomeSystem::Psx | HomeSystem::N64 | HomeSystem::Psp | HomeSystem::Dc | HomeSystem::Gc | HomeSystem::Switch)
     }
 
     /// The shell a system's carts get when nothing picks another.
@@ -453,6 +463,7 @@ impl HomeMould {
             HomeSystem::Psp => HomeMould::Psp,
             HomeSystem::Dc => HomeMould::Dc,
             HomeSystem::Gc => HomeMould::Gc,
+            HomeSystem::Switch => HomeMould::Switch,
         }
     }
 
@@ -492,6 +503,7 @@ impl HomeMould {
             HomeMould::Psp => "psp",
             HomeMould::Dc => "dc",
             HomeMould::Gc => "gc",
+            HomeMould::Switch => "switch",
         }
     }
 

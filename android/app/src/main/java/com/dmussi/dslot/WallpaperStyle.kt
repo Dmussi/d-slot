@@ -14,7 +14,7 @@ internal object WallpaperStyle {
     val DRAWINGS = listOf("Each system's own", "Game Boy Advance", "Game Boy", "Game Boy Color", "NES",
         "Super Nintendo", "Mega Drive", "Master System", "Game Gear", "Neo Geo Pocket", "WonderSwan",
         "Atari Lynx", "Pokemon mini", "PICO-8", "Neo Geo", "PC Engine", "Nintendo DS", "Nintendo 3DS",
-        "PlayStation", "Nintendo 64", "PSP", "Dreamcast", "GameCube", "Recents", "Favorites", "GBA Video")
+        "PlayStation", "Nintendo 64", "PSP", "Dreamcast", "GameCube", "Nintendo Switch", "Recents", "Favorites", "GBA Video")
 
     /** The colours, in the native side's order (mosaic.rs ACCENTS). */
     val COLOURS = listOf("Each system's own", "Yellow", "Orange", "Red", "Pink", "Purple", "Blue", "Teal",

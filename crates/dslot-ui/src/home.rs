@@ -47,6 +47,7 @@ impl HomeMould {
             HomeMould::Psp => Platform::Psp,
             HomeMould::Dc => Platform::Dc,
             HomeMould::Gc => Platform::Gc,
+            HomeMould::Switch => Platform::Switch,
         }
     }
 
@@ -81,6 +82,7 @@ impl HomeMould {
             Platform::Psp => Some(HomeMould::Psp),
             Platform::Dc => Some(HomeMould::Dc),
             Platform::Gc => Some(HomeMould::Gc),
+            Platform::Switch => Some(HomeMould::Switch),
             Platform::Gba | Platform::Gb | Platform::Gbc => None,
         }
     }
@@ -120,6 +122,7 @@ impl HomeMould {
             HomeMould::Psp => Outline::Psp,
             HomeMould::Dc => Outline::Dc,
             HomeMould::Gc => Outline::Gc,
+            HomeMould::Switch => Outline::Switch,
         }
     }
 
@@ -274,6 +277,7 @@ pub fn home_shell(platform: Platform, stem: &str, region: &str, maker: &str) -> 
         Platform::Psp => HomeSystem::Psp,
         Platform::Dc => HomeSystem::Dc,
         Platform::Gc => HomeSystem::Gc,
+        Platform::Switch => HomeSystem::Switch,
         Platform::Gba | Platform::Gb | Platform::Gbc => return None,
     };
     let (mould, colour, glitter) = home_pick(system, stem, region, maker);

@@ -69,6 +69,12 @@ class RetroArchLaunchTest {
         assertEquals("AutoStartFile", dolphin.key)
         assertEquals("android.intent.category.LEANBACK_LAUNCHER", dolphin.category)
         assertEquals(listOf("dolphin", "dolphinmmjr"), Standalones.forPlatform(Systems.GC).map { it.id })
+        // The Switch's, started as ES-DE starts Eden and Yuzu.
+        assertEquals(listOf("eden", "citron", "sudachi", "yuzu"), Standalones.forPlatform(Systems.SWITCH).map { it.id })
+        val eden = Standalones.byId("eden")!!
+        assertEquals("android.nfc.action.TECH_DISCOVERED", eden.action)
+        assertEquals("org.yuzu.yuzu_emu.activities.EmulationActivity", Standalones.activityFor(eden, "dev.eden.eden_emulator"))
+        assertEquals(Standalones.Rom.DATA, eden.rom)
     }
 
     @Test fun retroArchCoresAreChosenByName() {

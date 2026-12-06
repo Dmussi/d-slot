@@ -49,6 +49,8 @@ internal object Standalones {
         val clearTop: Boolean = false,
     )
 
+    private const val SWITCH_ACTION = "android.nfc.action.TECH_DISCOVERED"
+
     val ALL: List<Emulator> = listOf(
         Emulator("melonds", "melonDS", listOf("me.magnum.melonds"), setOf(Systems.NDS),
             "me.magnum.melonds.ui.emulator.EmulatorActivity", Rom.URI_EXTRA, "uri",
@@ -98,6 +100,18 @@ internal object Standalones {
         Emulator("dolphin", "Dolphin", listOf("org.dolphinemu.dolphinemu"), setOf(Systems.GC),
             "org.dolphinemu.dolphinemu.ui.main.TvMainActivity", Rom.URI_STRING_EXTRA, "AutoStartFile",
             action = Intent.ACTION_MAIN, category = "android.intent.category.LEANBACK_LAUNCHER"),
+        // The Switch's emulators, all of Yuzu's line and started as ES-DE
+        // starts them: the game as the intent's data, under the action
+        // Yuzu took for it. Eden's and Yuzu's rules are ES-DE's; Citron's
+        // and Sudachi's follow their own ids.
+        Emulator("eden", "Eden", listOf("dev.eden.eden_emulator"), setOf(Systems.SWITCH),
+            "org.yuzu.yuzu_emu.activities.EmulationActivity", Rom.DATA, action = SWITCH_ACTION),
+        Emulator("citron", "Citron", listOf("org.citron.citron_emu"), setOf(Systems.SWITCH),
+            "org.citron.citron_emu.activities.EmulationActivity", Rom.DATA, action = SWITCH_ACTION),
+        Emulator("sudachi", "Sudachi", listOf("org.sudachi.sudachi_emu"), setOf(Systems.SWITCH),
+            "org.sudachi.sudachi_emu.activities.EmulationActivity", Rom.DATA, action = SWITCH_ACTION),
+        Emulator("yuzu", "Yuzu", listOf("org.yuzu.yuzu_emu", "org.yuzu.yuzu_emu.ea"), setOf(Systems.SWITCH),
+            "org.yuzu.yuzu_emu.activities.EmulationActivity", Rom.DATA, action = SWITCH_ACTION),
         Emulator("dolphinmmjr", "Dolphin MMJR", listOf("org.dolphinemu.mmjr", "org.mm.jr"), setOf(Systems.GC),
             "org.dolphinemu.dolphinemu.ui.main.MainActivity", Rom.URI_STRING_EXTRA, "AutoStartFile"),
     )

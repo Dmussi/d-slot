@@ -124,7 +124,7 @@ class SystemsTest {
 
     @Test fun everySystemHasOneCompleteRow() {
         assertEquals(listOf("GBA", "GB", "GBC", "NES", "SNES", "MD", "SMS", "GG", "NGP", "WS", "LYNX", "POKEMINI", "PICO8",
-            "NEOGEO", "PCE", "NDS", "N3DS", "PSX", "N64", "PSP", "DC", "GC"), Systems.PLATFORMS)
+            "NEOGEO", "PCE", "NDS", "N3DS", "PSX", "N64", "PSP", "DC", "GC", "SWITCH"), Systems.PLATFORMS)
         for (row in Systems.TABLE) {
             val p = row.platform
             assertTrue(p, row.extensions.isNotEmpty() && row.folders.isNotEmpty() && row.romm.isNotEmpty())
@@ -183,6 +183,12 @@ class SystemsTest {
         assertEquals(Systems.GC, Systems.platformForCore("dolphin"))
         assertTrue(Systems.discFile("rvz", Systems.GC) && Systems.discFile("iso", Systems.GC))
         assertFalse(Systems.discFile("rvz", null) || Systems.discFile("chd", Systems.GC))
+        // The Switch's, by their own extensions wherever they are; RetroArch has no core for it.
+        assertEquals(Systems.SWITCH, Systems.platformFor("nsp"))
+        assertEquals(Systems.SWITCH, Systems.platformFor("XCI"))
+        assertEquals(Systems.SWITCH, Systems.platformForFolder("switch"))
+        assertTrue(Systems.SWITCH in Systems.NO_RETROARCH && Systems.SWITCH in Systems.EXTERNAL_ONLY)
+        assertFalse(Systems.SWITCH in Systems.FOLDER_SYSTEMS)
         // A disc image counts only in its system's folder; there a .bin is a track.
         assertTrue(Systems.discFile("chd", Systems.PSX))
         assertFalse(Systems.discFile("chd", null))
@@ -210,20 +216,20 @@ class SystemsTest {
     @Test fun theTableKeepsTheSixSystemsAsTheyWere() {
         assertEquals(setOf("gba", "gb", "gbc", "nes", "fc", "unf", "unif", "sfc", "smc", "md", "gen", "smd", "bin",
             "sms", "gg", "ngp", "ngc", "ngpc", "ws", "wsc", "lnx", "lyx", "min", "p8", "png", "neo", "pce", "sgx",
-            "nds", "3ds", "cci", "cxi", "z3ds", "cue", "chd", "pbp", "m3u", "iso", "z64", "n64", "v64", "cso", "gdi", "cdi", "rvz", "gcz", "ciso", "gcm"),
+            "nds", "3ds", "cci", "cxi", "z3ds", "cue", "chd", "pbp", "m3u", "iso", "z64", "n64", "v64", "cso", "gdi", "cdi", "rvz", "gcz", "ciso", "gcm", "nsp", "xci", "nsz", "xcz", "nro"),
             Systems.ROM_EXTENSIONS)
         assertEquals(setOf("NES", "SNES", "MD", "SMS", "GG", "NGP", "WS", "LYNX", "POKEMINI", "PICO8", "NEOGEO", "PCE",
-            "NDS", "N3DS", "PSX", "N64", "PSP", "DC", "GC"), Systems.HOME_PLATFORMS)
+            "NDS", "N3DS", "PSX", "N64", "PSP", "DC", "GC", "SWITCH"), Systems.HOME_PLATFORMS)
         assertEquals("GBA", Systems.platformFor("GBA"))
         assertEquals("GBC", Systems.platformFor("gbc"))
         assertEquals("MD", Systems.platformFor("bin"))
         assertEquals(mapOf("GB" to 4, "GBA" to 5, "GBC" to 6, "NES" to 7, "SNES" to 3, "MD" to 1,
             "SMS" to 11, "GG" to 15, "NGP" to 14, "WS" to 53, "LYNX" to 13, "POKEMINI" to 24, "PICO8" to null,
-            "NEOGEO" to 27, "PCE" to 8, "NDS" to 18, "N3DS" to 62, "PSX" to 12, "N64" to 2, "PSP" to 41, "DC" to 40, "GC" to 16),
+            "NEOGEO" to 27, "PCE" to 8, "NDS" to 18, "N3DS" to 62, "PSX" to 12, "N64" to 2, "PSP" to 41, "DC" to 40, "GC" to 16, "SWITCH" to null),
             Systems.PLATFORMS.associateWith { Systems.retroAchievementsId(it) })
         assertEquals(mapOf("GB" to null, "GBA" to null, "GBC" to null, "NES" to 3, "SNES" to 4, "MD" to 1,
             "SMS" to 2, "GG" to 21, "NGP" to 25, "WS" to 45, "LYNX" to 28, "POKEMINI" to 211, "PICO8" to 234,
-            "NEOGEO" to 142, "PCE" to 31, "NDS" to 15, "N3DS" to 17, "PSX" to 57, "N64" to 14, "PSP" to 61, "DC" to 23, "GC" to 13),
+            "NEOGEO" to 142, "PCE" to 31, "NDS" to 15, "N3DS" to 17, "PSX" to 57, "N64" to 14, "PSP" to 61, "DC" to 23, "GC" to 13, "SWITCH" to 225),
             Systems.PLATFORMS.associateWith { HomeCartLabels.systemId(it) })
         assertEquals("MD", Romm.platformOf("Sega-Mega-Drive"))
         assertEquals("GG", Romm.platformOf("gamegear"))

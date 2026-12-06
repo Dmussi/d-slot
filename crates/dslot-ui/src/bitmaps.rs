@@ -252,6 +252,7 @@ pub fn home_slot_png(family: usize, theme: usize) -> (&'static [u8], &'static [u
             include_bytes!(concat!("../../../assets/home/slot_", $part, "_psp", $suffix, ".png")).as_slice(),
             include_bytes!(concat!("../../../assets/home/slot_", $part, "_dc", $suffix, ".png")).as_slice(),
             include_bytes!(concat!("../../../assets/home/slot_", $part, "_gc", $suffix, ".png")).as_slice(),
+            include_bytes!(concat!("../../../assets/home/slot_", $part, "_switch", $suffix, ".png")).as_slice(),
         ]};
     }
     const BACK: [[&[u8]; CONSOLE_SLOTS]; BAR_THEMES] = [bars!("back", ""), bars!("back", "_dark"), bars!("back", "_light")];
@@ -278,7 +279,7 @@ pub fn slot_bar_png(light: bool) -> (&'static [u8], &'static [u8]) {
 pub const BAR_THEMES: usize = 3;
 
 /// How many console slot bars `home_slot` draws.
-pub const CONSOLE_SLOTS: usize = 24;
+pub const CONSOLE_SLOTS: usize = 25;
 
 /// Which console bar a cart goes into (see `home_slot`).
 pub fn console_slot_family(cart: &dslot_store::Cart) -> usize {
@@ -355,6 +356,7 @@ pub fn home_slot_family(cart: &dslot_store::Cart) -> Option<usize> {
         M::Psp => 21,
         M::Dc => 22,
         M::Gc => 23,
+        M::Switch => 24,
     })
 }
 
