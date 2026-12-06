@@ -17,7 +17,7 @@ class SecondScreenTest {
 
     @Test fun swipesWrapAroundThePages() {
         assertEquals(SecondScreen.Page.BOX, SecondScreen.Page.LABEL.next(1))
-        assertEquals(SecondScreen.Page.INFO, SecondScreen.Page.LABEL.next(-1))
+        assertEquals(SecondScreen.Page.GUIDE, SecondScreen.Page.LABEL.next(-1))
     }
 
     @Test fun libretroNamesFollowTheFile() {
@@ -25,6 +25,13 @@ class SecondScreenTest {
         assertEquals("Sonic _ Knuckles (USA)", SecondScreenArt.libretroFile("Sonic & Knuckles (USA)"))
         assertEquals("https://thumbnails.libretro.com/Nintendo%20-%20Game%20Boy%20Advance/Named_Boxarts/Fire%20Emblem%20%28USA%29.png",
             SecondScreenArt.libretroUrl("Nintendo - Game Boy Advance", SecondScreenArt.Kind.BOX, "Fire Emblem (USA)"))
+    }
+
+    @Test fun guidesAreFiledAndSearchedByTheGamesName() {
+        assertEquals("fireemblem", GuideActivity.keyOf("Fire Emblem (USA) [!]"))
+        assertEquals("Fire Emblem", GuideActivity.searchName("Fire Emblem (USA) [!]"))
+        assertEquals("https://gamefaqs.gamespot.com/search?game=Fire+Emblem",
+            GuideActivity.gameFaqsSearch("Fire Emblem (USA)"))
     }
 
     @Test fun nothingSelectedMeansNoCart() {

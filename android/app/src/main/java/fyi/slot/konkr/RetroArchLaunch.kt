@@ -96,6 +96,11 @@ internal object RetroArchLaunch {
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
+    /** The system's emulator draws a game on both screens (DS, 3DS, or a
+     *  standalone app made for two), leaving none for a guide. */
+    fun drawsBothScreens(context: Context, platform: String): Boolean =
+        platform in Systems.EXTERNAL_ONLY || Standalones.byId(choice(context, platform))?.dualScreen == true
+
     fun leavesSlot(context: Context, platform: String?): Boolean =
         platform != null && choice(context, platform) != BUILT_IN
 

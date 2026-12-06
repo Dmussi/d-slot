@@ -68,7 +68,8 @@ internal class SecondScreen(
         if (panel != null) return
         val display = secondDisplay() ?: return
         panel = try {
-            Panel(activity, display).also { it.show() }
+            Panel(activity, display) { cart -> GuideActivity.open(activity, SecondScreenArt.gameName(cart.uri)) }
+                .also { it.show() }
         } catch (error: WindowManager.InvalidDisplayException) {
             SlotLog.e(TAG, "Second display went away", error); null
         } catch (error: Exception) {
@@ -116,12 +117,17 @@ internal class SecondScreen(
         SCREENSHOT("SCREENSHOT", SecondScreenArt.Kind.SCREENSHOT),
         TITLE("TITLE SCREEN", SecondScreenArt.Kind.TITLE),
         LOGO("LOGO", SecondScreenArt.Kind.LOGO),
-        INFO("GAME INFO", null);
+        INFO("GAME INFO", null),
+        /** Tap to open the game's guide (GuideActivity); with this page up, a
+         *  game sent to a one-screen emulator opens its guide beside it. */
+        GUIDE("GUIDE", null);
 
         fun next(step: Int): Page = values()[Math.floorMod(ordinal + step, values().size)]
     }
 
-    private class Panel(context: Context, display: Display) : Presentation(context, display) {
+    private class Panel(
+        context: Context, display: Display, private val openGuide: (Selection) -> Unit,
+    ) : Presentation(context, display) {
         private lateinit var picture: ImageView
         private lateinit var facts: TextView
         private lateinit var factsScroll: android.widget.ScrollView
@@ -206,6 +212,8 @@ internal class SecondScreen(
                         val dy = event.y - downY
                         if (Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy) * 1.5f) {
                             turn(if (dx < 0) 1 else -1)
+                        } else if (page == Page.GUIDE && Math.abs(dx) < slop && Math.abs(dy) < slop) {
+                            cart?.let(openGuide)
                         }
                     }
                 }
@@ -251,6 +259,16 @@ internal class SecondScreen(
             title.text = current.title
             system.text = current.system.uppercase(java.util.Locale.ROOT)
             picture.setImageDrawable(null)
+            if (page == Page.GUIDE) {
+                factsScroll.visibility = View.GONE
+                picture.visibility = View.GONE
+                val name = SecondScreenArt.gameName(current.uri)
+                hint.text = if (GuideActivity.hasGuide(context, name))
+                    "Tap to open this game's guide.\nIt opens here beside the game when you play."
+                else "Tap to find a guide on GameFAQs or Neoseeker."
+                hint.visibility = View.VISIBLE
+                return
+            }
             val info = page == Page.INFO
             factsScroll.visibility = if (info) View.VISIBLE else View.GONE
             picture.visibility = if (info) View.GONE else View.VISIBLE
@@ -323,6 +341,10 @@ internal class SecondScreen(
         private fun savePage(context: Context, page: Page) {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_PAGE, page.name).apply()
         }
+
+        /** The Guide page is up: a game going to a one-screen emulator
+         *  opens its guide on this screen beside it. */
+        fun guideWanted(context: Context): Boolean = enabled(context) && savedPage(context) == Page.GUIDE
 
         fun enabled(context: Context): Boolean =
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ON, true)

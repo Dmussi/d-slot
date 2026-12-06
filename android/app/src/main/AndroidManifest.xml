@@ -79,6 +79,15 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+        <!-- A game's guide (Dmussi fork), opened on a second screen in a
+             task of its own so it stays beside the game. -->
+        <activity
+            android:name=".GuideActivity"
+            android:exported="false"
+            android:resizeableActivity="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|density"
+            android:taskAffinity="fyi.slot.konkr.guide"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.updates"
