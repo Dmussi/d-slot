@@ -69,9 +69,14 @@ internal object RetroArchRemote {
 
     private fun keyOf(line: String): String = line.substringBefore('=', "").trim()
 
+    /** This handheld, by its IPv4 address: RetroArch listens on IPv4 only,
+     *  and Android's InetAddress.getLoopbackAddress() is the IPv6 one (::1),
+     *  which never reaches it. */
+    private val LOCAL: InetAddress = InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
+
     private fun packet(text: String): DatagramPacket {
         val bytes = text.toByteArray(Charsets.UTF_8)
-        return DatagramPacket(bytes, bytes.size, InetAddress.getLoopbackAddress(), PORT)
+        return DatagramPacket(bytes, bytes.size, LOCAL, PORT)
     }
 
     /** Sends one command; false when it could not even be sent. */
