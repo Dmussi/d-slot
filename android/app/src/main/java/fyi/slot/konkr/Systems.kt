@@ -6,7 +6,7 @@ import java.util.Locale
  * The systems slot. runs, in one place: which cartridge files belong to
  * which shelf, which libretro cores run them (by their libretro key, as
  * the native side names them) and the RetroArch folder each core saves
- * into. Mirrors slot_store::Platform and slot_store::Core.
+ * into. Mirrors dslot_store::Platform and dslot_store::Core.
  */
 internal object Systems {
     /** Shelf platform names, as the native side parses them. */
@@ -58,7 +58,7 @@ internal object Systems {
     /** The systems whose Pokemon games PokeDaisy plays (Core::pokedaisy_system). */
     private val POKEDAISY_SYSTEMS = setOf(GB, GBC, GBA)
 
-    /** One system slot. plays: a row of slot_store::SYSTEMS, field for field
+    /** One system slot. plays: a row of dslot_store::SYSTEMS, field for field
      *  and in the same order (the native tests read these rows and compare,
      *  so keep each one on a single line). */
     class SystemRow(

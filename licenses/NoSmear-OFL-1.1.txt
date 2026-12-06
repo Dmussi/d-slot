@@ -1,4 +1,4 @@
-No Smear (crates/slot-ui/assets/NoSmear.ttf), the handwriting on carts with
+No Smear (crates/dslot-ui/assets/NoSmear.ttf), the handwriting on carts with
 no label art, from slot. original (https://github.com/slot-cfw/slot).
 
 Copyright 2026 Brandon T. Kowalski

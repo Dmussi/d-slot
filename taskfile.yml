@@ -10,17 +10,17 @@ tasks:
   test:
     desc: Run the Rust tests, including the Android runtime and session tests on Linux
     cmds:
-      - cargo test -p slot-android --lib
-      - cargo test -p slot-android --features runtime-tests --lib
-      - cargo test -p slot-store -p slot-power
-      - cargo test -p slot-gfx --no-default-features --test konkr
+      - cargo test -p dslot-android --lib
+      - cargo test -p dslot-android --features runtime-tests --lib
+      - cargo test -p dslot-store -p dslot-power
+      - cargo test -p dslot-gfx --no-default-features --test konkr
 
   test:one:
     desc: Run tests matching FILTER, eg task test:one FILTER=shelves
     requires:
       vars: [FILTER]
     cmds:
-      - cargo test -p slot-android --features runtime-tests --lib {{.FILTER}}
+      - cargo test -p dslot-android --features runtime-tests --lib {{.FILTER}}
 
   fmt:check:
     desc: Fail if anything is unformatted

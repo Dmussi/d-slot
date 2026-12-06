@@ -13,7 +13,7 @@ import java.io.File
 /**
  * PICO-8 carts bring their own label: a .p8.png is a 160x205 picture of the
  * cart, and its 128x128 label sits at (16, 24). That square is cut out
- * into the cart's label file once; slot-ui enlarges it pixel for pixel and
+ * into the cart's label file once; dslot-ui enlarges it pixel for pixel and
  * prints the title under it. Nothing is downloaded. A label already there
  * (Cart Studio's) is never replaced.
  */

@@ -147,7 +147,7 @@ internal object HomeCartLabels {
         }
     }
 
-    /** A game's title as slot-ui's tables key it (home_art::title_key), from
+    /** A game's title as dslot-ui's tables key it (home_art::title_key), from
      *  its file name with or without the extension. */
     internal fun titleKey(name: String): String {
         val bare = StringBuilder()
@@ -162,7 +162,7 @@ internal object HomeCartLabels {
             .lowercase(Locale.ROOT)
     }
 
-    /** The shell slot. draws for this cart (slot-ui's home_shell, without the
+    /** The shell slot. draws for this cart (dslot-ui's home_shell, without the
      *  Famicom table): its label must come from the same region. */
     internal fun shell(rom: Rom): String {
         val regions = nameRegions(rom.filename.ifBlank { rom.title })
@@ -242,7 +242,7 @@ internal object HomeCartLabels {
     }
 
     /** The label well inside a cart's front render, as fractions of its
-     *  outline (slot-ui's mould table): x, y, w, h. */
+     *  outline (dslot-ui's mould table): x, y, w, h. */
     private val WINDOWS = mapOf(
         "nes" to floatArrayOf(126f / 312, 0f / 352, 145f / 312, 239f / 352),
         "snes" to floatArrayOf(22f / 312, 11f / 215, 269f / 312, 92f / 215),

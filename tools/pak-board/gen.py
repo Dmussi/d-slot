@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Draw the Game Boy pak board in the style of crates/slot-ui/assets/board.svg.
+"""Draw the Game Boy pak board in the style of crates/dslot-ui/assets/board.svg.
 
 The layout is traced from assets/gb_board.png (312x337 px): chips, holes,
 battery, vias and traces sit where the photographed board has them. Colours,
 pins, vias and stroke widths are the GBA board's (one GBA board unit = 1.55 px).
 
-Writes, into crates/slot-ui/assets/:
+Writes, into crates/dslot-ui/assets/:
   gb_board.svg   the board with both big-chip footprints empty, holes cut out
   gb_shell.svg   the notched (DMG) back shell under it, in placeholder colours
   gbc_shell.svg  the rounded (GBC) back shell
@@ -15,7 +15,7 @@ The shells use board.svg's placeholders (#ff00ff plastic, #800080 floor,
 """
 import pathlib
 
-OUT = pathlib.Path(__file__).resolve().parents[2] / "crates/slot-ui/assets"
+OUT = pathlib.Path(__file__).resolve().parents[2] / "crates/dslot-ui/assets"
 U = 1.55
 GREEN, EDGE, TRACE = "#3a9a3c", "#2e7f30", "#6cc463"
 VIA, VIA_IN = "#74c466", "#1d4a1d"
@@ -30,7 +30,7 @@ PCB = [(90, 7), (221, 7), (221, 12), (261, 12), (261, 30), (287, 30), (287, 89),
        (24, 225), (19, 225), (19, 210), (24, 210), (24, 104), (19, 104), (19, 89), (24, 89),
        (24, 13), (90, 12)]
 HOLES = [(130.5, 32.5, 8), (156, 112, 6.5), (155.5, 231, 19)]
-# Big-chip footprints: centres and chip size, as slot-ui's board.rs has them.
+# Big-chip footprints: centres and chip size, as dslot-ui's board.rs has them.
 FOOTPRINTS = [(99, 213.5), (219, 213.5)]
 CHIP_W, CHIP_H = 70, 91
 FINGERS = [38 + i * (273 - 38) / 26 for i in range(27)]

@@ -1,0 +1,36 @@
+[package]
+name = "dslot-android"
+version = "0.0.1"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+name = "slot_android"
+crate-type = ["cdylib"]
+
+[features]
+# Compile the real JNI runtime and session in Linux regression tests. Requires
+# libEGL at link time; tests do not create a context or run an Android device.
+runtime-tests = ["dslot-gfx/test-support"]
+
+[dependencies]
+dslot-gfx = { path = "../dslot-gfx", default-features = false }
+dslot-store = { path = "../dslot-store" }
+dslot-power = { path = "../dslot-power" }
+dslot-ui = { path = "../dslot-ui" }
+png = { workspace = true }
+# The disk cache of drawn cart faces.
+lz4_flex = { workspace = true }
+
+jni = "0.21"
+# Android's uptime clock for the launch timings.
+libc = "0.2"
+# SHA-256 of the start pictures' cache names.
+ring = "0.17.14"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+tempfile.workspace = true

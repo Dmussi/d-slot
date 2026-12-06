@@ -25,7 +25,7 @@ class HomeCartLabelsTest {
 
     @Test
     fun eaCartsFollowSlotUisTable() {
-        HomeCartLabels.readShells(java.io.File("../../crates/slot-ui/assets/home_shells.tsv").readText())
+        HomeCartLabels.readShells(java.io.File("../../crates/dslot-ui/assets/home_shells.tsv").readText())
         assertEquals("md_ea", HomeCartLabels.shell(rom(Systems.MD, "Road Rash (Europe)", maker = "(C)T-50 1991.SEP")))
         assertEquals("md_ea", HomeCartLabels.shell(rom(Systems.MD, "Zool (World)")))
         assertEquals("md_ea", HomeCartLabels.shell(rom(Systems.MD, "Where in Time Is Carmen Sandiego (USA)")))
@@ -39,7 +39,7 @@ class HomeCartLabelsTest {
 
     @Test
     fun publishersMegaDriveMouldsFollowSlotUisTable() {
-        HomeCartLabels.readShells(java.io.File("../../crates/slot-ui/assets/home_shells.tsv").readText())
+        HomeCartLabels.readShells(java.io.File("../../crates/dslot-ui/assets/home_shells.tsv").readText())
         assertEquals("md_accolade", HomeCartLabels.shell(rom(Systems.MD, "Bubsy II (USA, Europe)")))
         assertEquals("md_accolade", HomeCartLabels.shell(rom(Systems.MD, "Gods (Europe)")))
         assertEquals("md", HomeCartLabels.shell(rom(Systems.MD, "Gods (USA)")))
@@ -51,7 +51,7 @@ class HomeCartLabelsTest {
 
     @Test
     fun labelsCutForAnotherShellAreCutAgain() {
-        HomeCartLabels.readShells(java.io.File("../../crates/slot-ui/assets/home_shells.tsv").readText())
+        HomeCartLabels.readShells(java.io.File("../../crates/dslot-ui/assets/home_shells.tsv").readText())
         val vr = rom(Systems.MD, "Virtua Racing (USA)")
         val sonic = rom(Systems.MD, "Sonic The Hedgehog (USA, Europe)")
         val ea = rom(Systems.MD, "Road Rash (USA)", maker = "(C)T-50 1991.SEP")
@@ -139,7 +139,7 @@ class HomeCartLabelsTest {
 
     @Test
     fun virtuaRacingAndSonicKnucklesLabelsFitTheirWell() {
-        HomeCartLabels.readShells(java.io.File("../../crates/slot-ui/assets/home_shells.tsv").readText())
+        HomeCartLabels.readShells(java.io.File("../../crates/dslot-ui/assets/home_shells.tsv").readText())
         val json = JSONObject("""{"response":{"jeu":{"medias":[
             {"type":"support-2D","region":"us","url":"https://a/2d-us"},
             {"type":"support-2D","region":"eu","url":"https://a/2d-eu"},
@@ -159,7 +159,7 @@ class HomeCartLabelsTest {
 
     @Test
     fun newSystemLabelsFollowTheirActualMoulds() {
-        HomeCartLabels.readShells(java.io.File("../../crates/slot-ui/assets/home_shells.tsv").readText())
+        HomeCartLabels.readShells(java.io.File("../../crates/dslot-ui/assets/home_shells.tsv").readText())
         assertEquals("sms_card", HomeCartLabels.shell(rom(Systems.SMS, "Bomb Jack (Europe)")))
         assertEquals("sms_jp", HomeCartLabels.shell(rom(Systems.SMS, "Hokuto no Ken (Japan)")))
         assertEquals("sms_jp", HomeCartLabels.shell(rom(Systems.SMS, "Super Boy 4 (Korea)")))

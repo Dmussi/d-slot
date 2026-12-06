@@ -4,8 +4,8 @@ on:
   pull_request:
     paths:
       - 'android/**'
-      - 'crates/slot-android/**'
-      - 'crates/slot-gfx/**'
+      - 'crates/dslot-android/**'
+      - 'crates/dslot-gfx/**'
       - '.github/workflows/checks.yml'
       - 'tools/**'
   workflow_dispatch:
@@ -35,19 +35,19 @@ jobs:
       - name: Test real EGL context destruction and graphics recovery
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
-        run: cargo test --locked -p slot-gfx --no-default-features --features test-support --test context_recovery
+        run: cargo test --locked -p dslot-gfx --no-default-features --features test-support --test context_recovery
       - name: Test the GBA Video upscalers on OpenGL ES 3
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
-        run: cargo test --locked -p slot-gfx --no-default-features --features test-support --test upscale
+        run: cargo test --locked -p dslot-gfx --no-default-features --features test-support --test upscale
       - name: Test crt-royale on OpenGL ES 3 and desktop GL
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
-        run: cargo test --locked -p slot-gfx --no-default-features --features test-support --test royale --test royale_gl
+        run: cargo test --locked -p dslot-gfx --no-default-features --features test-support --test royale --test royale_gl
       - name: Test the shelf runtime on Linux
         run: |
           set -euo pipefail
-          cargo test --locked -p slot-android --features runtime-tests --lib 2>&1 | tee "$RUNNER_TEMP/runtime-tests.log"
+          cargo test --locked -p dslot-android --features runtime-tests --lib 2>&1 | tee "$RUNNER_TEMP/runtime-tests.log"
           # A green run with Android modules compiled out is insufficient.
           grep -F 'test runtime::ui_feedback_tests::' "$RUNNER_TEMP/runtime-tests.log"
       - name: Check the native calls between the app and its library
@@ -96,7 +96,7 @@ jobs:
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$ndk_bin/aarch64-linux-android31-clang"
           export CC_aarch64_linux_android="$ndk_bin/aarch64-linux-android31-clang"
           export AR_aarch64_linux_android="$ndk_bin/llvm-ar"
-          cargo build --locked -p slot-android --lib --target aarch64-linux-android
+          cargo build --locked -p dslot-android --lib --target aarch64-linux-android
           test -s target/aarch64-linux-android/debug/libslot_android.so
       - name: Compile Android app sources and run debug/release JVM tests
         run: gradle --no-daemon -p android :app:testDebugUnitTest :app:testReleaseUnitTest

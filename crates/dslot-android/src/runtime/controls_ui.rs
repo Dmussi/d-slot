@@ -1,0 +1,724 @@
+//! Settings > Controls on the engine: controller keys routed to Port 1, to
+//! the second player or to the menus, and the Controls pages themselves.
+use super::*;
+use crate::controls::{self, Device, HotkeyRow, Listen, PortRow, Sink, BUILTIN, MODE, PORTS};
+
+/// A Held key for a stick direction, apart from the same device's D-pad.
+const STICK_KEY: i32 = 1 << 20;
+
+/// One prepared row of a Controls page.
+pub(super) struct ControlsLine {
+    label: String,
+    value: String,
+    /// ◀▶ changes it: carets around the selected value.
+    cycles: bool,
+    /// Bright: chosen on this very page. Dim: what the level below gives.
+    lit: bool,
+}
+
+/// What a Controls page shows this frame; its faces are in `controls_faces`.
+#[derive(Default)]
+pub(super) struct ControlsView {
+    heading: String,
+    lines: Vec<ControlsLine>,
+    selected: usize,
+    hints: Vec<(dslot_gfx::TexId, u32)>,
+}
+
+/// What Android's own pages (Apps, slot.'s dialogs, the RetroAchievements
+/// account) need to read a controller key as the shelf does: Settings >
+/// Controls and the controllers connected. The engine keeps it current;
+/// `menu_key` reads it from Android's UI thread (issue #123).
+pub(crate) struct MenuKeys {
+    rev: u64,
+    devices: Vec<(i32, String)>,
+    controls: crate::controls::Controls,
+}
+
+pub(crate) static MENU_KEYS: Mutex<Option<MenuKeys>> = Mutex::new(None);
+
+/// The slot. button (its Android code) a controller key is in the menus, or
+/// -1 when Settings > Controls gives that key no button. Unchanged before
+/// the engine has published its controls.
+pub(crate) fn menu_key(device: i32, code: i32) -> i32 {
+    let keys = MENU_KEYS.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(keys) = keys.as_ref() else { return code };
+    let fp = keys.devices.iter().find(|(id, _)| *id == device)
+        .map_or(BUILTIN, |(_, fp)| fp.as_str());
+    controls::menu_action(keys.controls.slot_code(fp, code, false).unwrap_or(-1),
+        keys.controls.menu_swap_ab)
+}
+
+impl Engine {
+    fn controls_now(&self) -> u64 { self.born.elapsed().as_millis() as u64 }
+
+    /// Hand `menu_key` the controls when they or the controllers changed.
+    pub(super) fn publish_menu_keys(&self) {
+        let mut keys = MENU_KEYS.lock().unwrap_or_else(|e| e.into_inner());
+        let same = keys.as_ref().is_some_and(|k| k.rev == self.controls_rev
+            && k.devices.len() == self.pad_devices.len()
+            && k.devices.iter().zip(&self.pad_devices).all(|((id, fp), d)| *id == d.id && *fp == d.fp));
+        if same { return; }
+        *keys = Some(MenuKeys {
+            rev: self.controls_rev,
+            devices: self.pad_devices.iter().map(|d| (d.id, d.fp.clone())).collect(),
+            controls: self.controls.clone(),
+        });
+    }
+
+    pub(super) fn persist_controls(&mut self) {
+        self.controls_rev = self.controls_rev.wrapping_add(1);
+        if let Some((root, _)) = PATHS.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            let (root, controls) = (root.clone(), self.controls.clone());
+            crate::later_write::write(root.join("Controls.json"), move || {
+                if let Err(error) = controls.save(&root) {
+                    set_error_message("Couldn't save controls.", &error);
+                }
+            });
+        }
+    }
+
+    fn device_fp(&self, device: i32) -> String {
+        self.pad_devices.iter().find(|d| d.id == device)
+            .map_or_else(|| BUILTIN.to_owned(), |d| d.fp.clone())
+    }
+
+    fn connected_fps(&self) -> Vec<String> {
+        let mut fps: Vec<String> = Vec::new();
+        for device in &self.pad_devices {
+            if !fps.contains(&device.fp) { fps.push(device.fp.clone()); }
+        }
+        fps
+    }
+
+    fn pad_connected(&self, fp: &str) -> bool {
+        fp == BUILTIN || self.pad_devices.iter().any(|d| d.fp == fp)
+    }
+
+    /// Built-in on a square screen, where Controller and its value share
+    /// too narrow a row (the RG Rotate, Siham 2026-11-19).
+    fn builtin_name() -> &'static str {
+        if is_konkr() { "KONKR Controls" }
+        else if dslot_gfx::out_w() < 520 { "Built-in" }
+        else { "Built-in Controls" }
+    }
+
+    /// A controller's name as the Controls pages show it.
+    fn pad_name(&self, fp: Option<&str>) -> String {
+        let Some(fp) = fp else { return "None".into() };
+        if fp == BUILTIN { return Self::builtin_name().into(); }
+        let name = self.pad_devices.iter().find(|d| d.fp == fp).map(|d| d.name.clone())
+            .or_else(|| Some(self.controls.pad(fp).name).filter(|n| !n.is_empty()))
+            .unwrap_or_else(|| "Controller".into());
+        let mut short: String = name.chars().take(22).collect();
+        if !self.pad_connected(fp) { short.push_str(" (off)"); }
+        short
+    }
+
+    /// No game plays on D-Slot's own screen: every controller reaches the
+    /// menus (Port 2's slot. button excepted).
+    fn controls_moment(&self) -> controls::Moment {
+        controls::Moment::default()
+    }
+
+    /// Whether the handheld has L3 and R3: Android says so (but the KONKR's
+    /// Xbox-like pad claims them without sticks), or slot. saw one pressed.
+    pub(super) fn refresh_sticks(&mut self) {
+        let reported = !is_konkr()
+            && self.pad_devices.iter().any(|d| d.fp == BUILTIN && d.sticks);
+        self.controls.hotkeys.sticks = reported || self.controls.builtin_sticks;
+    }
+
+    /// A key from one of Android's input devices.
+    pub(super) fn pad_key(&mut self, device: i32, code: i32, pressed: bool, stick: bool) {
+        let held = if stick { code | STICK_KEY } else { code };
+        if !pressed {
+            if matches!(self.controls_listen, Some(Listen::Hotkey { .. })) && !stick {
+                let fp = self.device_fp(device);
+                if self.controls.slot_code(&fp, code, false) == Some(self.controls.hotkeys.hotkey_button()) {
+                    self.hk_listen_mod = false;
+                }
+            }
+            if let Some(Sink::Slot(slot)) = self.pad_held.release(device, held) {
+                self.handle(Input::Key(slot, false));
+            }
+            return;
+        }
+        if self.pad_held.holds(device, held) { return; }
+        let fp = self.device_fp(device);
+        if fp == BUILTIN && !stick && matches!(code, 106 | 107) && !self.controls.builtin_sticks {
+            self.controls.builtin_sticks = true;
+            self.refresh_sticks();
+            self.persist_controls();
+        }
+        if self.controls_listen.is_some() {
+            self.pad_held.press(device, held, Sink::Nowhere);
+            if !stick { self.listened(&fp, code); }
+            return;
+        }
+        // A handheld whose own controls Android doesn't report as built-in
+        // (or none at all): the first controller pressed plays on Port 1.
+        if fp == BUILTIN { self.builtin_seen = true; }
+        let builtin_here = self.builtin_seen || self.pad_devices.iter().any(|d| d.fp == BUILTIN);
+        if !builtin_here && fp != BUILTIN && self.controls.on_port(0) == Some(BUILTIN)
+            && self.controls.port_of(&fp).is_none()
+        {
+            self.controls.assign(0, &fp);
+            if let Some(found) = self.pad_devices.iter().find(|d| d.fp == fp).cloned() {
+                self.controls.remember(&found);
+            }
+            self.persist_controls();
+        } else if self.controls.claim_free_port(&fp) {
+            if let Some(found) = self.pad_devices.iter().find(|d| d.fp == fp).cloned() {
+                self.controls.remember(&found);
+            }
+            self.persist_controls();
+            set_message(format!("Controller 2: {}", self.pad_name(Some(fp.as_str()))));
+        }
+        let port = self.controls.port_of(&fp);
+        let Some(slot) = self.controls.slot_code(&fp, code, stick) else {
+            self.pad_held.press(device, held, Sink::Nowhere);
+            return;
+        };
+        // Swap Menu A/B (issue #127): everywhere but in the game itself, the
+        // shelf and the shelves grid too, as Android's pages (menu_key).
+        let moment = self.controls_moment();
+        let slot = controls::menu_action(slot, !moment.playing && self.controls.menu_swap_ab);
+        let sink = controls::sink(port, slot, moment);
+        self.pad_held.press(device, held, sink);
+        if let Sink::Slot(slot) = sink { self.handle(Input::Key(slot, true)); }
+    }
+
+    /// The button pressed while a Map or Detect waited for one.
+    fn listened(&mut self, fp: &str, code: i32) {
+        let Some(listen) = self.controls_listen.take() else { return };
+        // The slot. button only cancels (but Hotkey Button + slot. is a hotkey).
+        let hotkey_with_mod = matches!(listen, Listen::Hotkey { .. }) && self.hk_listen_mod;
+        if code == MODE && !hotkey_with_mod { self.hk_listen_mod = false; return; }
+        match listen {
+            Listen::Controller { port, .. } => {
+                self.controls.assign(port, fp);
+                if let Some(found) = self.pad_devices.iter().find(|d| d.fp == fp).cloned() {
+                    self.controls.remember(&found);
+                }
+                self.persist_controls();
+            }
+            Listen::Key { port, button, .. } => {
+                if self.controls.on_port(port) != Some(fp) {
+                    // Another controller: keep waiting for this port's.
+                    self.controls_listen = Some(listen);
+                    return;
+                }
+                let pad = self.controls.pad_mut(fp);
+                let holder = pad.button_for(code);
+                if pad.map(button, code) {
+                    self.persist_controls();
+                } else if let Some(holder) = holder {
+                    let holder = controls::BUTTONS[holder].0;
+                    set_message(format!("Menus need this key for {holder}."));
+                }
+            }
+            // Only a system's button layout listened for these.
+            Listen::Console { .. } => {}
+            Listen::Hotkey { action, .. } => {
+                // Hotkeys are Port 1's.
+                let Some(slot) = self.controls.slot_code(fp, code, false)
+                    .filter(|_| self.controls.on_port(0) == Some(fp)) else {
+                    self.controls_listen = Some(listen);
+                    return;
+                };
+                let hotkeys = &self.controls.hotkeys;
+                if slot == hotkeys.hotkey_button() {
+                    // The Hotkey Button: now the key that goes with it.
+                    self.hk_listen_mod = true;
+                    self.controls_listen = Some(listen);
+                    return;
+                }
+                // Game buttons always go with the Hotkey Button.
+                let combo = hotkeys.combo_for_key(self.hk_listen_mod, slot);
+                let button = hotkeys.button_name();
+                self.hk_listen_mod = false;
+                match self.controls.hotkeys.set(action, combo) {
+                    Err(owner) => set_message(format!("{} is {}'s.",
+                        controls::hotkey_key_name(slot), owner.label())),
+                    Ok(lost) => {
+                        if let Some(lost) = lost {
+                            set_message(format!("{}: none", lost.label()));
+                        } else if combo.modifier && matches!(slot, 104 | 105) {
+                            set_message(format!("In Boktai, {button} + {} sets the sun.",
+                                controls::hotkey_key_name(slot)));
+                        }
+                        self.persist_controls();
+                    }
+                }
+            }
+        }
+    }
+
+    /// Android's controller list changed: a controller came or went.
+    pub(super) fn controllers_changed(&mut self, devices: Vec<Device>) {
+        let gone: Vec<Device> = self.pad_devices.iter()
+            .filter(|old| !devices.iter().any(|d| d.id == old.id)).cloned().collect();
+        let mut remembered = false;
+        for device in &devices { remembered |= self.controls.remember(device); }
+        if remembered { self.persist_controls(); }
+        self.pad_devices = devices;
+        self.refresh_sticks();
+        for device in gone {
+            for sink in self.pad_held.drop_device(device.id) {
+                if let Sink::Slot(slot) = sink { self.handle(Input::Key(slot, false)); }
+            }
+        }
+    }
+
+    /// Keys of Settings > Controls and its Port pages.
+    pub(super) fn controls_menu_key(&mut self, code: i32) {
+        // A Map or Detect takes the next button itself (pad_key).
+        if self.controls_listen.is_some() { return; }
+        let now = self.controls_now();
+        match self.overlay {
+            ShelfOverlay::ControlsSettings { row } => match code {
+                19 | 20 | 102 | 103 => self.overlay = ShelfOverlay::ControlsSettings {
+                    row: move_menu_row(row, code, controls_rows(), self.menu_repeat_dispatch),
+                },
+                96 if row < PORTS => self.overlay = ShelfOverlay::ControlsPort { port: row, row: 0 },
+                96 if row == PORTS => self.overlay = ShelfOverlay::Hotkeys { row: 0 },
+                21 | 22 | 96 if row == PORTS + 1 => {
+                    self.controls.menu_swap_ab = !self.controls.menu_swap_ab;
+                    self.persist_controls();
+                    self.publish_menu_keys();
+                }
+                // Touchscreen: swipe the shelf, tap or pull down the middle
+                // cart (Siham 2026-11-16, off by default); only on a
+                // handheld with a touchscreen (beta41).
+                21 | 22 | 96 if row == PORTS + 2 && has_touchscreen() => {
+                    self.settings.touchscreen = !self.settings.touchscreen;
+                    self.persist_settings();
+                }
+                96 => {
+                    self.controls.reset_all();
+                    self.persist_controls();
+                    set_message("Controls reset to default.".into());
+                }
+                97 => self.overlay = ShelfOverlay::Settings { row: settings_row(125) },
+                108 => self.overlay = ShelfOverlay::None,
+                _ => {}
+            },
+            ShelfOverlay::ControlsPort { port, row } => {
+                let fp = self.controls.on_port(port).map(str::to_owned);
+                let rows = controls::port_rows(fp.is_some());
+                let line = rows.get(row).copied().unwrap_or(PortRow::Controller);
+                match (code, line) {
+                    (19 | 20 | 102 | 103, _) => self.overlay = ShelfOverlay::ControlsPort {
+                        port, row: move_menu_row(row, code, rows.len(), self.menu_repeat_dispatch),
+                    },
+                    (21 | 22, PortRow::Controller) => {
+                        let connected = self.connected_fps();
+                        self.controls.cycle(port, code == 22, &connected);
+                        self.persist_controls();
+                        let rows = controls::port_rows(self.controls.on_port(port).is_some());
+                        self.overlay = ShelfOverlay::ControlsPort { port, row: row.min(rows.len() - 1) };
+                    }
+                    (96, PortRow::Controller) => {
+                        self.controls_listen = Some(Listen::Controller {
+                            port, until: now + controls::LISTEN_MS,
+                        });
+                    }
+                    (96, PortRow::Button(button)) => match fp.as_deref() {
+                        Some(fp) if self.pad_connected(fp) => {
+                            self.controls_listen = Some(Listen::Key {
+                                port, button, until: now + controls::LISTEN_MS,
+                            });
+                        }
+                        _ => set_message("Turn on the controller first.".into()),
+                    },
+                    (100, PortRow::Button(button)) => if let Some(fp) = fp.as_deref() {
+                        if self.controls.pad_mut(fp).clear(button) {
+                            self.persist_controls();
+                        } else {
+                            set_message(format!("Menus need {}. Map it to another key.",
+                                controls::BUTTONS[button].0));
+                        }
+                    },
+                    (21 | 22 | 96, PortRow::Stick) => if let Some(fp) = fp.as_deref() {
+                        let pad = self.controls.pad_mut(fp);
+                        pad.stick_off = !pad.stick_off;
+                        self.persist_controls();
+                    },
+                    (96, PortRow::Reset) => if let Some(fp) = fp.as_deref() {
+                        self.controls.pad_mut(fp).reset();
+                        self.persist_controls();
+                        set_message(format!("Port {} reset to default.", port + 1));
+                    },
+                    (97, _) => self.overlay = ShelfOverlay::ControlsSettings { row: port },
+                    (108, _) => self.overlay = ShelfOverlay::None,
+                    _ => {}
+                }
+            }
+            ShelfOverlay::Hotkeys { row } => {
+                let rows = controls::hotkey_rows();
+                match (code, rows.get(row).copied().unwrap_or(HotkeyRow::Reset)) {
+                    (19 | 20 | 102 | 103, _) => self.overlay = ShelfOverlay::Hotkeys {
+                        row: move_menu_row(row, code, rows.len(), self.menu_repeat_dispatch),
+                    },
+                    (21 | 22 | 96, HotkeyRow::Button) => {
+                        self.controls.hotkeys.cycle_button(code != 21);
+                        self.persist_controls();
+                    }
+                    (96 | 100, HotkeyRow::Action(action)) if action.fixed() => {
+                        set_message(format!("{} is always {}.", action.label(),
+                            self.controls.hotkeys.label(action)));
+                    }
+                    (96, HotkeyRow::Action(action)) => {
+                        self.hk_listen_mod = false;
+                        self.controls_listen = Some(Listen::Hotkey { action, until: now + controls::LISTEN_MS });
+                    }
+                    (100, HotkeyRow::Action(action)) => {
+                        self.controls.hotkeys.clear(action);
+                        self.persist_controls();
+                    }
+                    (96, HotkeyRow::Reset) => {
+                        self.controls.hotkeys = Default::default();
+                        self.persist_controls();
+                        set_message("Hotkeys reset to default.".into());
+                    }
+                    (97, _) => self.overlay = ShelfOverlay::ControlsSettings { row: PORTS },
+                    (108, _) => self.overlay = ShelfOverlay::None,
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Rows, selection and scroll of the Controls page on screen, if any.
+    fn controls_lines(&self) -> Option<(String, Vec<ControlsLine>, usize, Vec<(&'static str, &'static str)>)> {
+        let now = self.controls_now();
+        let line = |label: &str, value: String, cycles: bool| ControlsLine {
+            label: label.to_owned(), value, cycles, lit: true,
+        };
+        let dim = |mut line: ControlsLine, lit: bool| { line.lit = lit; line };
+        match self.overlay {
+            ShelfOverlay::ControlsSettings { row } => Some(("CONTROLS".into(), [
+                line("Port 1", self.pad_name(self.controls.on_port(0)), false),
+                line("Port 2", self.pad_name(self.controls.on_port(1)), false),
+                line("Hotkeys", String::new(), false),
+                line("Swap Menu A/B", if self.controls.menu_swap_ab { "ON" } else { "OFF" }.into(), true),
+            ].into_iter().chain(has_touchscreen().then(||
+                line("Touchscreen", if self.settings.touchscreen { "On" } else { "Off" }.into(), true)))
+            .chain([line("Reset to Default", String::new(), false)]).collect(),
+            row, vec![("A", "Select"), ("B", "Back")])),
+            ShelfOverlay::ControlsPort { port, row } => {
+                let fp = self.controls.on_port(port);
+                let pad = fp.map(|fp| self.controls.pad(fp)).unwrap_or_default();
+                let listen = self.controls_listen;
+                let lines: Vec<ControlsLine> = controls::port_rows(fp.is_some()).into_iter().map(|item| match item {
+                    PortRow::Controller => line("Controller", match listen {
+                        Some(l @ Listen::Controller { .. }) =>
+                            format!("Press any button... {}", l.seconds_left(now)),
+                        _ => self.pad_name(fp),
+                    }, true),
+                    PortRow::Button(button) => line(controls::BUTTONS[button].0, match listen {
+                        Some(l @ Listen::Key { button: b, .. }) if b == button =>
+                            format!("Press a button... {}", l.seconds_left(now)),
+                        _ => pad.bind(button).map_or_else(|| "None".into(), controls::key_name),
+                    }, false),
+                    PortRow::Stick => line("Left Stick",
+                        if pad.stick_off { "Off".into() } else { "D-Pad".into() }, true),
+                    PortRow::Reset => line("Reset to Default", String::new(), false),
+                }).collect();
+                let item = controls::port_rows(fp.is_some()).get(row).copied();
+                let hints = match (listen, item) {
+                    (Some(_), _) => vec![("SLOT", "Cancel")],
+                    (None, Some(PortRow::Controller)) => vec![("SWAP", "Change"), ("A", "Detect"), ("B", "Back")],
+                    (None, Some(PortRow::Button(_))) => vec![("A", "Map"), ("Y", "Clear"), ("B", "Back")],
+                    (None, Some(PortRow::Stick)) => vec![("SWAP", "Change"), ("B", "Back")],
+                    _ => vec![("A", "Select"), ("B", "Back")],
+                };
+                Some((format!("PORT {}", port + 1), lines, row, hints))
+            }
+            ShelfOverlay::Hotkeys { row } => {
+                let hk = &self.controls.hotkeys;
+                let listen = self.controls_listen;
+                let rows = controls::hotkey_rows();
+                let lines: Vec<ControlsLine> = rows.iter().map(|item| match *item {
+                    HotkeyRow::Button => line("Hotkey Button", hk.button_name().into(), true),
+                    HotkeyRow::Action(action) if action.fixed() =>
+                        dim(line(action.label(), hk.label(action), false), false),
+                    HotkeyRow::Action(action) => line(action.label(), match listen {
+                        Some(l @ Listen::Hotkey { action: a, .. }) if a == action =>
+                            if self.hk_listen_mod {
+                                format!("{} + ... {}", hk.button_name(), l.seconds_left(now))
+                            } else {
+                                format!("Press the keys... {}", l.seconds_left(now))
+                            },
+                        _ => hk.label(action),
+                    }, false),
+                    HotkeyRow::Reset => line("Reset to Default", String::new(), false),
+                }).collect();
+                let hints = match (listen, rows.get(row)) {
+                    (Some(_), _) => vec![("SLOT", "Cancel")],
+                    (None, Some(HotkeyRow::Button)) => vec![("SWAP", "Change"), ("B", "Back")],
+                    (None, Some(HotkeyRow::Action(a))) if a.fixed() => vec![("B", "Back")],
+                    (None, Some(HotkeyRow::Action(_))) => vec![("A", "Map"), ("Y", "Clear"), ("B", "Back")],
+                    _ => vec![("A", "Select"), ("B", "Back")],
+                };
+                Some(("HOTKEYS".to_owned(), lines, row, hints))
+            }
+            _ => None,
+        }
+    }
+
+    /// The cache key of a face: dim text is another face.
+    pub(super) fn face_key(text: &str, lit: bool) -> String {
+        if lit { text.to_owned() } else { format!("\u{1}{text}") }
+    }
+
+    /// A face up to `max_w` pixels wide (RomM's INFO card, drawn small).
+    pub(super) fn wide_face_key(text: &str, lit: bool) -> String {
+        format!("\u{2}{}", Self::face_key(text, lit))
+    }
+    pub(super) fn controls_face_within(&mut self, text: &str, lit: bool, max_w: u32) {
+        let key = Self::wide_face_key(text, lit);
+        if text.is_empty() || self.controls_faces.contains_key(&key) { return; }
+        if self.controls_faces.len() > 400 {
+            let reuse: Vec<dslot_gfx::TexId> = self.controls_faces.drain().map(|(_, (tex, _, _))| tex).collect();
+            self.controls_spare_faces.extend(reuse);
+        }
+        let face = dslot_ui::quick_value_face_within(text, lit, max_w);
+        let tex = match self.controls_spare_faces.pop() {
+            Some(tex) => { self.gpu.update_face(tex, &face); tex }
+            None => self.gpu.create_face(&face),
+        };
+        self.controls_faces.insert(key, (tex, face.w, face.h));
+    }
+
+    pub(super) fn controls_face(&mut self, text: &str, lit: bool) {
+        let key = Self::face_key(text, lit);
+        if text.is_empty() || self.controls_faces.contains_key(&key) { return; }
+        // Countdowns and names make a few dozen faces at most; start over
+        // rather than grow if a session somehow makes many more.
+        if self.controls_faces.len() > 400 {
+            let reuse: Vec<dslot_gfx::TexId> = self.controls_faces.drain().map(|(_, (tex, _, _))| tex).collect();
+            self.controls_spare_faces.extend(reuse);
+        }
+        let face = quick_value_face(text, lit);
+        let tex = match self.controls_spare_faces.pop() {
+            Some(tex) => { self.gpu.update_face(tex, &face); tex }
+            None => self.gpu.create_face(&face),
+        };
+        self.controls_faces.insert(key, (tex, face.w, face.h));
+    }
+
+    pub(super) fn controls_hint(&mut self, key: &'static str, label: &'static str) -> (dslot_gfx::TexId, u32) {
+        if let Some(&hint) = self.controls_hint_faces.get(&(key, label)) { return hint; }
+        // A key with no word: the controller's button alone (L1 and R1 beside
+        // the system tabs, Siham 2026-11-10).
+        let face = if key == "SWAP" { arrows_hint_face(label) }
+            else if label.is_empty() { dslot_ui::key_art(key).unwrap_or_else(|| hint_face(key, label)) }
+            else { hint_face(key, label) };
+        let hint = (self.gpu.create_face(&face), face.w);
+        self.controls_hint_faces.insert((key, label), hint);
+        let spec = if key == "SWAP" { menu_look::HintSpec::Arrows(label.into()) }
+            else if label.is_empty() && dslot_ui::key_art(key).is_some() { menu_look::HintSpec::Art(key.into()) }
+            else { menu_look::HintSpec::Key(key.into(), label.into()) };
+        self.register_ink_hint(hint.0, spec);
+        hint
+    }
+
+    /// Before drawing: end a Map or Detect that waited too long, and make
+    /// the faces of the Controls page on screen.
+    pub(super) fn prepare_controls(&mut self) {
+        let now = self.controls_now();
+        if self.controls_listen.is_some_and(|l| now >= l.until()) { self.controls_listen = None; }
+        if !matches!(self.overlay, ShelfOverlay::ControlsSettings { .. } | ShelfOverlay::ControlsPort { .. }
+            | ShelfOverlay::Hotkeys { .. }) {
+            self.controls_listen = None;
+        }
+        let Some((heading, lines, selected, hint_keys)) = self.controls_lines() else {
+            self.controls_view = ControlsView::default();
+            return;
+        };
+        self.controls_face(&heading, true);
+        for line in &lines {
+            self.controls_face(&line.label, true);
+            self.controls_face(&line.value, line.lit);
+        }
+        let mut hints: Vec<(dslot_gfx::TexId, u32)> = hint_keys.iter().map(|&(k, l)| self.controls_hint(k, l)).collect();
+        // A narrow screen drops B, then A: Cheats keeps A On / Off
+        // (Siham 2026-11-09).
+        let mut keys = hint_keys.clone();
+        for dropped in ["B", "A"] {
+            if !legend_too_wide(&hints) { break; }
+            while let Some(i) = keys.iter().position(|&(k, _)| k == dropped) { keys.remove(i); hints.remove(i); }
+        }
+        self.controls_view = ControlsView { heading, lines, selected, hints };
+    }
+
+    /// The menu cursor's page kind, selected row and rows.
+    pub(super) fn controls_cursor(&self) -> Option<(u8, usize, usize)> {
+        let rows = self.controls_view.lines.len();
+        match self.overlay {
+            // Its five rows (Touchscreen since 2.4.1): the cursor stood
+            // between two of them with the old count (Siham 2026-11-17).
+            ShelfOverlay::ControlsSettings { row } => Some((18, row, rows.max(1))),
+            ShelfOverlay::Hotkeys { row } if rows > 0 => Some((24, row, rows)),
+            ShelfOverlay::ControlsPort { port, row } if rows > 0 => Some((19 + port as u8, row, rows)),
+            _ => None,
+        }
+    }
+
+    pub(super) fn draw_controls(&self, out: &mut Vec<Draw>) {
+        let view = &self.controls_view;
+        let count = view.lines.len();
+        let shown = count.min(controls::VISIBLE_ROWS);
+        let top = settings_row_top(shown);
+        // Opaque on the shelf; the paused game and the slot in a game.
+        self.draw_menu_ground(top, out);
+        let fade = dslot_ui::ease((self.menu_opened.elapsed().as_secs_f32() / 0.16).clamp(0.0, 1.0));
+        let face = |text: &str, lit: bool| self.controls_faces.get(&Self::face_key(text, lit)).copied();
+        let width = out_w() as f32;
+        self.draw_menu_cursor(top, view.selected, count, width - PILL_RIGHT, fade, out);
+        // The marquee's page, apart from the settings pages' headings.
+        let page = 1000 + self.controls_cursor().map_or(0, |c| c.0 as usize);
+        for (i, line) in view.lines.iter().enumerate() {
+            let Some((dy, shows)) = self.menu_row_place(i, count) else { continue };
+            let y = top + dy + 8.0 + (1.0 - fade) * 8.0;
+            let chosen = i == view.selected;
+            let rest = if chosen { 1.0 } else { menu_look::ROW_REST };
+            let mut label_room = width - 70.0;
+            let right = width - 34.0;
+            let value_face = face(&line.value, line.lit);
+            let label_face = face(&line.label, true);
+            // Every row at one size (Siham 2026-11-19: rows of different
+            // sizes looked wrong): a few pixels too long gives way a touch
+            // (6 % at most), longer scrolls while chosen, cut with a fade
+            // otherwise. A label of a few words (Port 1, Save and Eject)
+            // stays whole and its value scrolls, as on the settings pages;
+            // a long one (a cheat's name) scrolls beside a value taking at
+            // most 55 % of the width (Siham 2026-11-19).
+            let fit_by = |w: f32, room: f32, most: f32| if w * 0.79 > room && w * 0.79 * most <= room { room / w } else { 0.79 };
+            let fit = |w: f32, room: f32| fit_by(w, room, 0.94);
+            let pad = dslot_ui::MENU_PAD as f32 * 0.79;
+            let label_w = label_face.map_or(0.0, |(_, w, _)| w as f32 * 0.79);
+            let short_label = label_w <= width * 0.6;
+            if let Some((tex, w, h)) = value_face {
+                let carets = chosen && line.cycles;
+                let caret = if carets { self.setting_carets[0].1 as f32 + 8.0 } else { 0.0 };
+                let window = if short_label {
+                    (right - if carets { 22.0 } else { 0.0 } - (37.0 + label_w - pad + 18.0 + caret)).max(60.0)
+                } else { width * 0.55 };
+                // A value up to 10 % smaller (Siham 2026-11-19).
+                let scale = fit_by(w as f32, window, 0.9);
+                let vw = w as f32 * scale;
+                let shown = vw.min(window);
+                let x = right - shown - if carets { 22.0 } else { 0.0 };
+                // The faces' clear margins (MENU_PAD) need no room.
+                label_room = (x - 37.0 - 18.0 + dslot_ui::MENU_PAD as f32 * 0.79
+                    - if carets { self.setting_carets[0].1 as f32 + 8.0 } else { 0.0 }).max(80.0);
+                let vy = y + h as f32 * (0.79 - scale) / 2.0;
+                let alpha = fade * shows * rest;
+                if vw <= window {
+                    out.push(Draw::Tex { x, y: vy, w: vw, h: h as f32 * scale, tex, alpha });
+                } else {
+                    let travel = vw - window;
+                    let shift = if chosen { self.marquee_offset((page + 500, i), travel) } else { 0.0 };
+                    out.push(Draw::Span(Some(dslot_gfx::Span {
+                        left: x, right: x + window,
+                        feather_left: shift.min(18.0), feather_right: (travel - shift).min(18.0),
+                    })));
+                    out.push(Draw::Tex { x: x - shift, y: vy, w: vw, h: h as f32 * scale, tex, alpha });
+                    out.push(Draw::Span(None));
+                }
+                if carets {
+                    let (left, lw, lh) = self.setting_carets[0];
+                    let (right_tex, rw, rh) = self.setting_carets[1];
+                    let y = self.caret_y(y, 0.79);
+                    out.push(Draw::Tex { x: x - lw as f32 - 8.0, y, w: lw as f32, h: lh as f32,
+                        tex: left, alpha: fade * shows });
+                    out.push(Draw::Tex { x: right - rw as f32, y, w: rw as f32, h: rh as f32,
+                        tex: right_tex, alpha: fade * shows });
+                }
+            }
+            if let Some((tex, w, h)) = label_face {
+                let k = fit(w as f32, label_room);
+                let (lw, lh) = (w as f32 * k, h as f32 * k);
+                let y = y + h as f32 * (0.79 - k) / 2.0;
+                let alpha = fade * shows * rest;
+                if lw <= label_room {
+                    out.push(Draw::Tex { x: 37.0, y, w: lw, h: lh, tex, alpha });
+                } else {
+                    let travel = lw - label_room;
+                    let shift = if chosen { self.marquee_offset((page, i), travel) } else { 0.0 };
+                    out.push(Draw::Span(Some(dslot_gfx::Span {
+                        left: 37.0, right: 37.0 + label_room,
+                        feather_left: shift.min(18.0), feather_right: (travel - shift).min(18.0),
+                    })));
+                    out.push(Draw::Tex { x: 37.0 - shift, y, w: lw, h: lh, tex, alpha });
+                    out.push(Draw::Span(None));
+                }
+            }
+        }
+        // The rows slide under the title and the legend.
+        self.draw_menu_bands(top, count, out);
+        self.draw_menu_scrollbar(top, count, fade, out);
+        self.draw_menu_header(self.controls_path(), face(&view.heading, true), fade, out);
+        // The legend, under its own band.
+        out.push(Draw::Rect { x: 0.0, y: 420.0, w: width, h: 60.0, colour: menu_ground() });
+        for (tex, w, x) in centred_hints(&view.hints, LEGEND_GAP) {
+            out.push(Draw::Tex { x, y: self.legend_y(), w: w as f32, h: HINT_H as f32, tex, alpha: fade });
+        }
+    }
+}
+
+/// Whether the handheld has a touchscreen (Android's input devices, read
+/// at start; true until known, so the option never hides by mistake).
+pub(super) fn has_touchscreen() -> bool {
+    super::HAS_TOUCHSCREEN.load(Ordering::Acquire)
+}
+
+/// Rows of Settings > Controls: two ports, Hotkeys, Touchscreen on a
+/// touchscreen handheld, Reset to Default.
+fn controls_rows() -> usize {
+    if has_touchscreen() { 6 } else { 5 }
+}
+
+#[cfg(test)]
+mod menu_key_tests {
+    use super::{menu_key, MenuKeys, MENU_KEYS};
+    use crate::controls::{Controls, Pad, BUILTIN};
+
+    /// Issue #123: with A and B swapped in Settings > Controls, Android's
+    /// pages read the keys as the shelf does.
+    #[test]
+    fn menu_swap_is_independent_of_the_game_mapping() {
+        let mut c = Controls::default();
+        assert!(!c.menu_swap_ab);
+        c.menu_swap_ab = true;
+        assert_eq!(crate::controls::menu_action(96, true), 97);
+        assert_eq!(crate::controls::menu_action(97, true), 96);
+        assert_eq!(crate::controls::menu_action(96, false), 96);
+        assert_eq!(crate::controls::menu_action(108, true), 108);
+        assert_eq!(c.slot_code(BUILTIN, 96, false), Some(96));
+        c.reset_all();
+        assert!(!c.menu_swap_ab);
+    }
+
+    #[test]
+    fn android_pages_read_swapped_a_and_b_as_the_shelf_does() {
+        let mut controls = Controls::default();
+        let mut pad = Pad::default();
+        assert!(pad.map(4, 97)); // slot. A on the key Android calls B
+        controls.pads.insert(BUILTIN.to_owned(), pad);
+        *MENU_KEYS.lock().unwrap() = Some(MenuKeys {
+            rev: 1, devices: vec![(7, BUILTIN.to_owned())], controls,
+        });
+        assert_eq!(menu_key(7, 97), 96, "B key is D-Slot's A");
+        assert_eq!(menu_key(7, 96), 97, "A key is D-Slot's B");
+        assert_eq!(menu_key(7, 108), 108, "START unchanged");
+        // A controller slot. doesn't list yet plays as the handheld.
+        assert_eq!(menu_key(99, 97), 96);
+        *MENU_KEYS.lock().unwrap() = None;
+        assert_eq!(menu_key(7, 97), 97, "before the engine publishes: as Android says");
+    }
+}

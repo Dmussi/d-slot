@@ -16,9 +16,9 @@ rustup target add aarch64-linux-android
 rm -f android/app/src/main/jniLibs/arm64-v8a/*_libretro.so
 # Even local builds must use the exact upstream Slot keycaps, not the
 # generic Android font. The same exporter is verified by CI.
-cargo run --locked -p slot-ui --example export_apps_legend -- \
+cargo run --locked -p dslot-ui --example export_apps_legend -- \
   android/app/src/main/assets/apps_controls
-cargo ndk -t arm64-v8a -o android/app/src/main/jniLibs build --release -p slot-android
+cargo ndk -t arm64-v8a -o android/app/src/main/jniLibs build --release -p dslot-android
 
 # Keep the machine code and all exported JNI symbols unchanged. Strip only
 # nonessential symbol/debug tables before Gradle packages the .so.

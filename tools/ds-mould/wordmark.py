@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """D-Slot's wordmark, from Montserrat ExtraBold (SIL OFL) outlines: the
-About sticker's SVG (crates/slot-ui/assets/slot-wordmark.svg) and the
+About sticker's SVG (crates/dslot-ui/assets/slot-wordmark.svg) and the
 splash screen's vector drawable (slot_boot_wordmark_vector.xml).
 
     python3 tools/ds-mould/wordmark.py FONT.ttf
@@ -46,7 +46,7 @@ svg = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w:.1f} {h:.1f}">
   <path fill="#FFFFFF" d="{d}"/>
 </svg>
 '''
-(ROOT / "crates/slot-ui/assets/slot-wordmark.svg").write_text(svg)
+(ROOT / "crates/dslot-ui/assets/slot-wordmark.svg").write_text(svg)
 
 # The splash: the wordmark centred on a 108x72 viewport, 60% of its width.
 vw, vh = 108.0, 72.0

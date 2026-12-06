@@ -1,0 +1,21 @@
+[package]
+name = "dslot-ui"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+fontdue = { workspace = true }
+png = { workspace = true }
+resvg = { workspace = true }
+rustybuzz = { workspace = true }
+usvg = { workspace = true }
+dslot-gfx = { path = "../dslot-gfx", default-features = false }
+dslot-power = { path = "../dslot-power" }
+dslot-store = { path = "../dslot-store" }
+unicode-normalization = { workspace = true }
+
+[dev-dependencies]
+dslot-gfx = { path = "../dslot-gfx", features = ["test-support"] }
+tempfile.workspace = true

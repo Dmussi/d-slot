@@ -324,7 +324,7 @@ class AppsActivity : Activity() {
 
     /**
      * Pixel-for-pixel genuine Slot controller hints, rendered during the build
-     * by slot_ui::plate::{arrows_hint_face,hint_face} from the same fonts and
+     * by dslot_ui::plate::{arrows_hint_face,hint_face} from the same fonts and
      * actual Nerd Font arrow glyphs as the native core-selection screen.
      *
      * Slot's logical canvas is 720×480; scale each 24px face by the same

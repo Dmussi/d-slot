@@ -9,7 +9,7 @@ real cards' 35 x 33 mm. No maker's marks.
     python3 tools/ds-mould/make.py
 
 writes assets/home/nds_* and assets/home/n3ds_*, and prints each card's
-label well for its row in crates/slot-ui/src/home_art.rs.
+label well for its row in crates/dslot-ui/src/home_art.rs.
 """
 import random
 from pathlib import Path
@@ -19,7 +19,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "assets" / "home"
 RENDERS = Path(__file__).resolve().parent / "renders"
-FONT = ROOT / "crates" / "slot-ui" / "assets" / "label.ttf"
+FONT = ROOT / "crates" / "dslot-ui" / "assets" / "label.ttf"
 
 W, H = 312, 294          # logical size (HOME_CART_W x 33/35)
 K = 3                    # FRONT_K and BOARD_K

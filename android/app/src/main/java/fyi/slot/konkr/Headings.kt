@@ -3,7 +3,7 @@ package fyi.slot.konkr
 import java.util.Locale
 
 /** The pictures of the Android windows' titles, drawn by slot.'s own text
- *  (crates/slot-ui/examples/export_apps_legend.rs) so they match the native
+ *  (crates/dslot-ui/examples/export_apps_legend.rs) so they match the native
  *  pages: the first ones by their old names, every other one after its words. */
 internal object Headings {
     fun asset(title: String): String = when (title.uppercase(Locale.ROOT)) {

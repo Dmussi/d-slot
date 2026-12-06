@@ -173,7 +173,7 @@ internal class SlotStatusIndicators(
         if (key == placed) return
         placed = key
         val vertical = if (bottom) Gravity.BOTTOM else Gravity.TOP
-        // The clock and battery's own inset (slot-ui footer_margin).
+        // The clock and battery's own inset (dslot-ui footer_margin).
         val metrics = host.resources.displayMetrics
         val canvasW = maxOf(metrics.widthPixels, metrics.heightPixels) / scale
         val edge = if (canvasW < 640f) 12f else 24f

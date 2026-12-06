@@ -6,7 +6,7 @@ onto, the back shell, the board with and without its battery, and the chip.
     python3 tools/pico8-mould/make.py
 
 writes assets/home/p8_*. The geometry is the mould's row in
-crates/slot-ui/src/home_art.rs; change both together.
+crates/dslot-ui/src/home_art.rs; change both together.
 """
 import random
 from pathlib import Path
@@ -15,7 +15,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "assets" / "home"
-FONT = ROOT / "crates" / "slot-ui" / "assets" / "label.ttf"
+FONT = ROOT / "crates" / "dslot-ui" / "assets" / "label.ttf"
 
 W, H = 312, 400          # logical size (HOME_CART_W, the mould's h)
 K = 3                    # FRONT_K and BOARD_K

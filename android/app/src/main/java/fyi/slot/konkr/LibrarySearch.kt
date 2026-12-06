@@ -6,7 +6,7 @@ import java.util.Locale
 /**
  * The menu's Search: every game of the library by its title, case- and
  * accent-insensitive, the words typed in any order. The library comes from
- * slot-android (nativeSearchIndex, built when Search opens). Pure, no
+ * dslot-android (nativeSearchIndex, built when Search opens). Pure, no
  * Android: the JVM tests cover it.
  */
 internal object LibrarySearch {
@@ -19,7 +19,7 @@ internal object LibrarySearch {
         internal val flat: String = words.joinToString(" ")
     }
 
-    /** slot-android's list: one game per line, "rack\tsystem\ttitle\turi". */
+    /** dslot-android's list: one game per line, "rack\tsystem\ttitle\turi". */
     fun parse(text: String?): List<Entry> {
         if (text.isNullOrEmpty()) return emptyList()
         val seen = HashSet<String>()

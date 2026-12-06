@@ -151,7 +151,7 @@ internal class SecondScreen(
             displays.getDisplay(displayId)?.state == Display.STATE_OFF) detach()
     }
 
-    /** The shelf's selected cart, as slot-android publishes it (its shelf
+    /** The shelf's selected cart, as dslot-android publishes it (its shelf
      *  key last, since the second screen's pages). */
     data class Selection(val system: String, val title: String, val uri: String, val platform: String = "") {
         companion object {

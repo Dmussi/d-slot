@@ -335,6 +335,69 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 
 [[package]]
+name = "dslot-android"
+version = "0.0.1"
+dependencies = [
+ "dslot-gfx",
+ "dslot-power",
+ "dslot-store",
+ "dslot-ui",
+ "jni 0.21.1",
+ "libc",
+ "lz4_flex",
+ "png 0.17.16",
+ "ring",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "dslot-gfx"
+version = "0.1.0"
+dependencies = [
+ "gl",
+ "glutin",
+ "glutin-winit",
+ "libc",
+ "libloading",
+ "lz4_flex",
+ "raw-window-handle",
+ "winit",
+]
+
+[[package]]
+name = "dslot-power"
+version = "0.1.0"
+dependencies = [
+ "tempfile",
+]
+
+[[package]]
+name = "dslot-store"
+version = "0.1.0"
+dependencies = [
+ "tempfile",
+ "unicode-normalization",
+]
+
+[[package]]
+name = "dslot-ui"
+version = "0.1.0"
+dependencies = [
+ "dslot-gfx",
+ "dslot-power",
+ "dslot-store",
+ "fontdue",
+ "png 0.17.16",
+ "resvg",
+ "rustybuzz",
+ "tempfile",
+ "unicode-normalization",
+ "usvg",
+]
+
+[[package]]
 name = "equivalent"
 version = "1.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1568,69 +1631,6 @@ name = "slab"
 version = "0.4.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
-
-[[package]]
-name = "slot-android"
-version = "0.0.1"
-dependencies = [
- "jni 0.21.1",
- "libc",
- "lz4_flex",
- "png 0.17.16",
- "ring",
- "serde",
- "serde_json",
- "slot-gfx",
- "slot-power",
- "slot-store",
- "slot-ui",
- "tempfile",
-]
-
-[[package]]
-name = "slot-gfx"
-version = "0.1.0"
-dependencies = [
- "gl",
- "glutin",
- "glutin-winit",
- "libc",
- "libloading",
- "lz4_flex",
- "raw-window-handle",
- "winit",
-]
-
-[[package]]
-name = "slot-power"
-version = "0.1.0"
-dependencies = [
- "tempfile",
-]
-
-[[package]]
-name = "slot-store"
-version = "0.1.0"
-dependencies = [
- "tempfile",
- "unicode-normalization",
-]
-
-[[package]]
-name = "slot-ui"
-version = "0.1.0"
-dependencies = [
- "fontdue",
- "png 0.17.16",
- "resvg",
- "rustybuzz",
- "slot-gfx",
- "slot-power",
- "slot-store",
- "tempfile",
- "unicode-normalization",
- "usvg",
-]
 
 [[package]]
 name = "smallvec"

@@ -5,7 +5,7 @@ import android.app.Activity
 /**
  * Android-owned screens borrow Slot's 160 ms menu timing.
  *
- * Native Rust menus already use slot_ui::ease (quintic smoothstep) and must
+ * Native Rust menus already use dslot_ui::ease (quintic smoothstep) and must
  * stay native. Android XML uses a close monotone pathInterpolator fit, with
  * the same restrained 8dp vertical travel in both directions.
  *

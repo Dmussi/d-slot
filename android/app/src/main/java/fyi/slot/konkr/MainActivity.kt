@@ -62,7 +62,7 @@ class MainActivity : Activity() {
     companion object {
         init { System.loadLibrary("slot_android") }
         private const val TAG = "SlotKonkr"
-        /** The shelf's insert animation (slot-android's INSERT_S, 0.73 s) and
+        /** The shelf's insert animation (dslot-android's INSERT_S, 0.73 s) and
          *  a frame or two: a game for another emulator leaves after it. */
         private const val EXTERNAL_INSERT_MS = 780L
         /** LAUNCH WITH over the shelf (runtime.rs LAUNCH_WITH_ACTION). */
@@ -141,7 +141,7 @@ class MainActivity : Activity() {
     /** The shelf's selected cart for a second display (Dmussi fork). */
     external fun nativeSelectedCart(): String?
     /** Every game of the library for Search, "rack\tsystem\ttitle\turi" a
-     *  line, as slot-android listed it when Search opened. */
+     *  line, as dslot-android listed it when Search opened. */
     external fun nativeSearchIndex(): String?
     /** Moves the shelf to this game (Search): queued for the renderer. */
     external fun nativeSelectCart(uri: String)

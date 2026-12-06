@@ -90,7 +90,7 @@ jobs:
           echo "D-Slot $name ($code)"
       - name: Export Slot keycap graphics for Android Apps
         run: |
-          cargo run --locked -p slot-ui --example export_apps_legend -- android/app/src/main/assets/apps_controls
+          cargo run --locked -p dslot-ui --example export_apps_legend -- android/app/src/main/assets/apps_controls
           python3 - <<'PY'
           from pathlib import Path
           import struct

@@ -75,7 +75,7 @@ cached-label recutting and support-2D fallback for all new platforms.
 Reproduce the real native renderer's blank material and registration previews:
 
 ```sh
-cargo run --locked -p slot-ui --example material_preview -- /tmp/material-preview 1.3333333
+cargo run --locked -p dslot-ui --example material_preview -- /tmp/material-preview 1.3333333
 ```
 
 An optional third argument names a directory of labels (`ngp.png`, `ws.png`,

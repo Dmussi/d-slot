@@ -2,7 +2,7 @@
 """D-Slot's moulds for the systems played in other apps that came after the
 DS and 3DS: the Nintendo 64's cartridge and the disc systems' cases, drawn
 from code like tools/ds-mould. Each mould gets what a row of
-crates/slot-ui/src/home_art.rs needs: the neutral front shell the game's
+crates/dslot-ui/src/home_art.rs needs: the neutral front shell the game's
 colour is blended onto (with its label well), the back shell's outline, the
 board with and without its battery (a disc on its tray for the disc
 systems: nobody solders a chip to a CD) and the chip. No maker's marks,
@@ -22,7 +22,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "assets" / "home"
-FONT = ROOT / "crates" / "slot-ui" / "assets" / "label.ttf"
+FONT = ROOT / "crates" / "dslot-ui" / "assets" / "label.ttf"
 
 W = 312                  # HOME_CART_W
 K = 3                    # FRONT_K and BOARD_K

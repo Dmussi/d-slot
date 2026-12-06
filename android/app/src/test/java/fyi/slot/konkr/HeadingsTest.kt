@@ -16,8 +16,8 @@ class HeadingsTest {
         // Each title the sources give a window is among the pictures
         // export_apps_legend draws.
         val root = generateSequence(File("").absoluteFile) { it.parentFile }
-            .first { File(it, "crates/slot-ui/examples/export_apps_legend.rs").isFile() }
-        val exported = File(root, "crates/slot-ui/examples/export_apps_legend.rs").readText()
+            .first { File(it, "crates/dslot-ui/examples/export_apps_legend.rs").isFile() }
+        val exported = File(root, "crates/dslot-ui/examples/export_apps_legend.rs").readText()
         val sources = File(root, "android/app/src/main/java/fyi/slot/konkr").listFiles()!!
             .filter { it.name.endsWith(".kt") }.joinToString("\n") { it.readText() }
         val titles = Regex("""SlotModalDialog\(\s*(?:this|activity),\s*"([^"$]+)"""")

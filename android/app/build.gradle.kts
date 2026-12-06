@@ -79,7 +79,7 @@ android {
 
     // Original Slot label font (SIL OFL) for a visually consistent account panel.
     // Include the accompanying OFL license from the same upstream source directory.
-    sourceSets.getByName("main").assets.srcDir("../../crates/slot-ui/assets")
+    sourceSets.getByName("main").assets.srcDir("../../crates/dslot-ui/assets")
 
     packaging {
         jniLibs { useLegacyPackaging = true }
