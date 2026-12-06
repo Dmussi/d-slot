@@ -1,0 +1,12 @@
+# Console pictures (shelves page)
+
+The console and controller pictures in this folder come from the
+**Aura** theme for ES-DE by Siddy212 — https://github.com/Siddy212/aura-es-de —
+whose artwork is largely by **fagnerpc**. Cropped and resized for slot.
+
+The theme's README licenses it under Creative Commons
+**CC BY-NC-SA** (https://creativecommons.org/licenses/by-nc-sa/2.0/), while
+its repository's LICENSE file says CC0 1.0. This fork follows the stricter
+terms: credit to the authors above, no commercial use, and changes shared
+under the same licence. The consoles' names and logos are their makers'
+trademarks.
