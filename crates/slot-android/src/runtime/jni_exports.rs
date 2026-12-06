@@ -581,7 +581,7 @@ pub extern "system" fn Java_fyi_slot_konkr_MainActivity_nativeWarmRomCandidate(
         .map_or(std::ptr::null_mut(),|value|value.into_raw())
 }
 
-/// The shelf's selected cart for SecondScreen: "platform\ttitle\turi", or
+/// The shelf's selected cart for SecondScreen: "platform\ttitle\turi\tdir", or
 /// null in a game, a menu, or before the shelf draws.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_fyi_slot_konkr_MainActivity_nativeSelectedCart(

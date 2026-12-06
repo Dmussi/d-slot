@@ -11,6 +11,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.Display
 import android.view.Gravity
+import android.view.View
 import android.view.WindowManager
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -87,7 +88,7 @@ internal class SecondScreen(
         val line = try { selected() } catch (_: Throwable) { null }
         if (line == shown) return
         shown = line
-        view.update(Selection.parse(line), activity.filesDir)
+        view.show(Selection.parse(line))
     }
 
     override fun onDisplayAdded(displayId: Int) { if (running) attach() }
@@ -96,77 +97,215 @@ internal class SecondScreen(
     }
     override fun onDisplayChanged(displayId: Int) { }
 
-    /** The shelf's selected cart, as slot-android publishes it. */
-    data class Selection(val system: String, val title: String, val uri: String) {
+    /** The shelf's selected cart, as slot-android publishes it (its shelf
+     *  key last, since the second screen's pages). */
+    data class Selection(val system: String, val title: String, val uri: String, val platform: String = "") {
         companion object {
             fun parse(line: String?): Selection? {
                 val parts = line?.split('\t') ?: return null
-                if (parts.size != 3 || parts[2].isBlank()) return null
-                return Selection(parts[0], parts[1], parts[2])
+                if (parts.size !in 3..4 || parts[2].isBlank()) return null
+                return Selection(parts[0], parts[1], parts[2], parts.getOrElse(3) { "" })
             }
         }
     }
 
+    /** The pages a swipe on the second screen turns, in order. */
+    enum class Page(val title: String, val art: SecondScreenArt.Kind?) {
+        LABEL("LABEL", null),
+        BOX("BOX ART", SecondScreenArt.Kind.BOX),
+        SCREENSHOT("SCREENSHOT", SecondScreenArt.Kind.SCREENSHOT),
+        TITLE("TITLE SCREEN", SecondScreenArt.Kind.TITLE),
+        LOGO("LOGO", SecondScreenArt.Kind.LOGO),
+        INFO("GAME INFO", null);
+
+        fun next(step: Int): Page = values()[Math.floorMod(ordinal + step, values().size)]
+    }
+
     private class Panel(context: Context, display: Display) : Presentation(context, display) {
-        private lateinit var label: ImageView
+        private lateinit var picture: ImageView
+        private lateinit var facts: TextView
+        private lateinit var factsScroll: android.widget.ScrollView
         private lateinit var title: TextView
         private lateinit var system: TextView
+        private lateinit var dots: TextView
         private lateinit var hint: TextView
+        private var cart: Selection? = null
+        private var page = Page.LABEL
+        /** Bumped by every change, so a late answer for another cart or page is dropped. */
+        @Volatile private var token = 0
+        private val loader = java.util.concurrent.Executors.newSingleThreadExecutor { task ->
+            Thread(task, "slot-second-screen").apply { isDaemon = true }
+        }
+        private val main = Handler(Looper.getMainLooper())
 
         override fun onCreate(savedInstanceState: Bundle?) {
             super.onCreate(savedInstanceState)
+            page = savedPage(context)
             val font: Typeface = SlotUi.font(context)
-            val pad = SlotUi.dp(context, 24)
-            label = ImageView(context).apply {
+            val pad = SlotUi.dp(context, 20)
+            picture = ImageView(context).apply {
                 scaleType = ImageView.ScaleType.FIT_CENTER
                 adjustViewBounds = true
             }
+            facts = TextView(context).apply {
+                typeface = font; textSize = 15f; setTextColor(SlotUi.ink)
+                setLineSpacing(0f, 1.15f)
+            }
+            factsScroll = android.widget.ScrollView(context).apply {
+                addView(facts)
+                visibility = View.GONE
+            }
+            val stage = android.widget.FrameLayout(context).apply {
+                addView(picture, android.widget.FrameLayout.LayoutParams(
+                    android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                    android.widget.FrameLayout.LayoutParams.MATCH_PARENT))
+                addView(factsScroll, android.widget.FrameLayout.LayoutParams(
+                    android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                    android.widget.FrameLayout.LayoutParams.MATCH_PARENT))
+            }
             title = TextView(context).apply {
-                typeface = font; textSize = 22f; setTextColor(SlotUi.ink)
+                typeface = font; textSize = 20f; setTextColor(SlotUi.ink)
                 gravity = Gravity.CENTER; maxLines = 2
             }
             system = TextView(context).apply {
-                typeface = font; textSize = 15f; setTextColor(SlotUi.accent)
+                typeface = font; textSize = 14f; setTextColor(SlotUi.accent)
+                gravity = Gravity.CENTER
+            }
+            dots = TextView(context).apply {
+                typeface = font; textSize = 13f; setTextColor(SlotUi.muted)
                 gravity = Gravity.CENTER
             }
             hint = TextView(context).apply {
                 typeface = font; textSize = 15f; setTextColor(SlotUi.muted)
-                gravity = Gravity.CENTER; text = "slot."
+                gravity = Gravity.CENTER
             }
             val column = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
-                setPadding(pad, pad, pad, pad)
+                setPadding(pad, pad, pad, pad / 2)
                 setBackgroundColor(SlotUi.background)
-                addView(label, LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+                addView(stage, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+                addView(hint)
                 addView(title, LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
                     .apply { topMargin = pad / 2 })
                 addView(system)
-                addView(hint)
+                addView(dots, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                    .apply { topMargin = pad / 3 })
             }
+            // A sideways swipe anywhere turns the page.
+            val slop = SlotUi.dp(context, 48)
+            var downX = 0f
+            var downY = 0f
+            val swipe = View.OnTouchListener { _, event ->
+                when (event.actionMasked) {
+                    android.view.MotionEvent.ACTION_DOWN -> { downX = event.x; downY = event.y }
+                    android.view.MotionEvent.ACTION_UP -> {
+                        val dx = event.x - downX
+                        val dy = event.y - downY
+                        if (Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy) * 1.5f) {
+                            turn(if (dx < 0) 1 else -1)
+                        }
+                    }
+                }
+                // The info page's text still scrolls up and down.
+                event.actionMasked == android.view.MotionEvent.ACTION_DOWN && page != Page.INFO
+            }
+            column.setOnTouchListener(swipe)
+            factsScroll.setOnTouchListener(swipe)
             setContentView(column)
-            update(null, context.filesDir)
+            render()
         }
 
-        fun update(cart: Selection?, filesDir: File) {
-            if (!::label.isInitialized) return
-            if (cart == null) {
-                label.setImageDrawable(null)
+        override fun onStop() {
+            loader.shutdownNow()
+            super.onStop()
+        }
+
+        fun show(selection: Selection?) {
+            cart = selection
+            if (::picture.isInitialized) render()
+        }
+
+        private fun turn(step: Int) {
+            page = page.next(step)
+            savePage(context, page)
+            render()
+        }
+
+        private fun render() {
+            val current = cart
+            val mine = ++token
+            dots.text = Page.values().joinToString("  ") { if (it == page) "●" else "○" } + "\n" + page.title
+            if (current == null) {
+                picture.setImageDrawable(null)
+                factsScroll.visibility = View.GONE
                 title.text = ""
                 system.text = ""
-                hint.visibility = android.view.View.VISIBLE
+                hint.text = "slot."
+                hint.visibility = View.VISIBLE
                 return
             }
-            hint.visibility = android.view.View.GONE
-            title.text = cart.title
-            system.text = cart.system.uppercase(java.util.Locale.ROOT)
-            val art = try {
-                CartLabelPaths.file(filesDir, cart.uri).takeIf { it.isFile }
-                    ?.let { BitmapFactory.decodeFile(it.absolutePath) }
-            } catch (_: Exception) { null }
-            label.setImageBitmap(art)
+            hint.visibility = View.GONE
+            title.text = current.title
+            system.text = current.system.uppercase(java.util.Locale.ROOT)
+            picture.setImageDrawable(null)
+            val info = page == Page.INFO
+            factsScroll.visibility = if (info) View.VISIBLE else View.GONE
+            picture.visibility = if (info) View.GONE else View.VISIBLE
+            if (info) facts.text = "…"
+            val app = context.applicationContext
+            val shown = page
+            try {
+                loader.execute {
+                    // Let the carousel settle before asking the network.
+                    if (shown != Page.LABEL) {
+                        try { Thread.sleep(350L) } catch (_: InterruptedException) { return@execute }
+                    }
+                    if (mine != token) return@execute
+                    val result: Any? = try {
+                        when {
+                            shown == Page.LABEL ->
+                                CartLabelPaths.file(app.filesDir, current.uri).takeIf { it.isFile }
+                            shown == Page.INFO ->
+                                SecondScreenArt.info(app, current.platform, current.uri)
+                            else -> shown.art?.let { SecondScreenArt.picture(app, it, current.platform, current.uri) }
+                        }
+                    } catch (_: Exception) { null }
+                    val bitmap = (result as? File)?.let { BitmapFactory.decodeFile(it.absolutePath) }
+                    main.post {
+                        if (mine != token) return@post
+                        if (shown == Page.INFO) {
+                            facts.text = infoText(result as? SecondScreenArt.Info)
+                        } else {
+                            picture.setImageBitmap(bitmap)
+                            if (bitmap == null) {
+                                hint.text = if (shown == Page.LABEL) "No label yet"
+                                    else "No ${shown.title.lowercase(java.util.Locale.ROOT)} found"
+                                hint.visibility = View.VISIBLE
+                            }
+                        }
+                    }
+                }
+            } catch (_: java.util.concurrent.RejectedExecutionException) { }
+        }
+
+        private fun infoText(info: SecondScreenArt.Info?): String {
+            if (info == null || info.isEmpty()) {
+                return if (ScreenScraperAccount.login(context) == null)
+                    "Sign in to ScreenScraper in Library > Emulators for game info."
+                else "No game info found."
+            }
+            return buildString {
+                if (info.name.isNotBlank()) appendLine(info.name)
+                listOf(info.year, info.genre).filter { it.isNotBlank() }.joinToString(" · ")
+                    .takeIf { it.isNotBlank() }?.let { appendLine(it) }
+                if (info.developer.isNotBlank()) appendLine("Developer: ${info.developer}")
+                if (info.publisher.isNotBlank() && info.publisher != info.developer) appendLine("Publisher: ${info.publisher}")
+                if (info.players.isNotBlank()) appendLine("Players: ${info.players}")
+                if (info.synopsis.isNotBlank()) { appendLine(); append(info.synopsis) }
+            }
         }
     }
 
@@ -175,6 +314,15 @@ internal class SecondScreen(
         private const val POLL_MS = 200L
         private const val PREFS = "slot_second_screen"
         private const val KEY_ON = "on"
+        private const val KEY_PAGE = "page"
+
+        private fun savedPage(context: Context): Page =
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_PAGE, null)
+                ?.let { name -> Page.values().firstOrNull { it.name == name } } ?: Page.LABEL
+
+        private fun savePage(context: Context, page: Page) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_PAGE, page.name).apply()
+        }
 
         fun enabled(context: Context): Boolean =
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ON, true)
