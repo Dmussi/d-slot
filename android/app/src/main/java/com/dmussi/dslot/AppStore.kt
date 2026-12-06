@@ -195,12 +195,18 @@ internal object AppStore {
             text = fetch(page, MAX_PAGE, app.headers)
         }
         val filter = app.linkFilter.ifBlank { """\.apk(\?|$)""" }
-        val links = AppSources.links(text, page, false, app.linksOutsideTags).map { it.first }
+        fun matching(outsideTags: Boolean) = AppSources.links(text, page, false, outsideTags).map { it.first }
             .filter { Regex(filter).containsMatchIn(it) }
             .let { l -> if (app.apkFilter.isBlank()) l else l.filter {
                 Regex(app.apkFilter).containsMatchIn(it) != app.invertFilter } }
+        // The page's links; when none fits, any address written on the page
+        // (a link its markup hides from the first reading).
+        val links = matching(app.linksOutsideTags).ifEmpty { matching(true) }
         val apk = AppSources.order(links, app.lastSegment, app.reverseSort, app.skipSort).lastOrNull()
-        if (apk == null && !app.trackOnly) error("No APK link on the page")
+        if (apk == null && !app.trackOnly) {
+            val all = AppSources.links(text, page, false, true).size
+            error("No APK link on the page: $all links in ${text.length / 1024} KB from ${java.net.URI(page).host}")
+        }
         val version = AppSources.version(app, if (app.versionFromPage) text else apk.orEmpty())
             ?: apk?.substringAfterLast('/') ?: "?"
         return StoreRelease(version, apk, page)

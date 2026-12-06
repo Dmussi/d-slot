@@ -160,7 +160,9 @@ internal object AppSources {
             found += it.groupValues[1] to it.groupValues[2].replace(Regex("<[^>]+>"), "").trim()
         }
         if (outsideTags) {
-            Regex("""https?://[^\s"'<>]+""").findAll(html).forEach { found += it.value to "" }
+            // Also addresses with escaped slashes, as scripts and JSON write them.
+            Regex("""https?:(?:\\?/){2}[^\s"'<>\\]+(?:\\/[^\s"'<>\\]+)*""").findAll(html)
+                .forEach { found += it.value.replace("\\/", "/") to "" }
         }
         val root = URL(base)
         return found.mapNotNull { (href, text) ->

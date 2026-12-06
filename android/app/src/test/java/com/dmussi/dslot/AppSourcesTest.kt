@@ -56,6 +56,15 @@ class AppSourcesTest {
             AppSources.order(links, false, false, false).last())
     }
 
+    @Test fun findsAddressesOutsideLinks() {
+        val html = """<a class=btn href=https://dl.example.org/releases/2609b/app-2609b.apk>Android</a>
+            <script>var u = "https:\/\/dl.example.org\/releases\/2609a\/app-2609a.apk";</script>"""
+        assertTrue(AppSources.links(html, "https://example.org/download/", false, false).isEmpty())
+        val all = AppSources.links(html, "https://example.org/download/", false, true).map { it.first }
+        assertEquals(listOf("https://dl.example.org/releases/2609b/app-2609b.apk",
+            "https://dl.example.org/releases/2609a/app-2609a.apk"), all)
+    }
+
     @Test fun comparesVersions() {
         assertTrue(AppSources.newer("v2.1.0", "2.0.9"))
         assertTrue(AppSources.newer("2123", "2122.1"))
