@@ -18,7 +18,7 @@ struct Queue {
 fn queue() -> &'static Queue {
     static QUEUE: OnceLock<Queue> = OnceLock::new();
     QUEUE.get_or_init(|| {
-        let started = std::thread::Builder::new().name("slot-later-write".into()).spawn(|| {
+        let started = std::thread::Builder::new().name("dslot-later-write".into()).spawn(|| {
             let q = queue();
             loop {
                 let job = {

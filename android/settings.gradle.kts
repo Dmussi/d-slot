@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "SlotKonkr"
+rootProject.name = "DSlot"
 include(":app")

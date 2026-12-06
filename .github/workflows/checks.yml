@@ -97,6 +97,6 @@ jobs:
           export CC_aarch64_linux_android="$ndk_bin/aarch64-linux-android31-clang"
           export AR_aarch64_linux_android="$ndk_bin/llvm-ar"
           cargo build --locked -p dslot-android --lib --target aarch64-linux-android
-          test -s target/aarch64-linux-android/debug/libslot_android.so
+          test -s target/aarch64-linux-android/debug/libdslot_android.so
       - name: Compile Android app sources and run debug/release JVM tests
         run: gradle --no-daemon -p android :app:testDebugUnitTest :app:testReleaseUnitTest

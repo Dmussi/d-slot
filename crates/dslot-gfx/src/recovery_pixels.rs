@@ -42,7 +42,7 @@ impl RecoveryPixels {
         static WORKER: OnceLock<Option<mpsc::SyncSender<Weak<RecoveryPixels>>>> = OnceLock::new();
         let sender = WORKER.get_or_init(|| {
             let (tx, rx) = mpsc::sync_channel::<Weak<RecoveryPixels>>(QUEUE);
-            std::thread::Builder::new().name("slot-texture-pack".into())
+            std::thread::Builder::new().name("dslot-texture-pack".into())
                 .spawn(move || {
                     #[cfg(target_os = "android")]
                     unsafe { libc::setpriority(libc::PRIO_PROCESS, 0, 15); }

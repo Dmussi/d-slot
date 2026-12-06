@@ -1193,7 +1193,7 @@ impl Engine {
                 return;
             }
             let (tx, rx) = std::sync::mpsc::channel();
-            match std::thread::Builder::new().name("slot-studio-cart".into())
+            match std::thread::Builder::new().name("dslot-studio-cart".into())
                 .spawn(move || { let _ = tx.send(make()); }) {
                 Ok(_) => studio.preview_rx = Some(rx),
                 Err(error) => {

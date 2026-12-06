@@ -1,0 +1,74 @@
+package com.dmussi.dslot
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AppSourcesTest {
+    private val pack = """
+        {"apps":[
+          {"id":"org.azahar_emu.azahar","url":"https://github.com/azahar-emu/azahar","author":"azahar-emu",
+           "name":"Azahar","preferredApkIndex":0,"categories":["Emulator"],"allowIdChange":false,
+           "overrideSource":"GitHub",
+           "additionalSettings":"{\"apkFilterRegEx\":\"vanilla\",\"invertAPKFilter\":false,\"about\":\"3DS emulator\"}"},
+          {"id":"org.ppsspp.ppsspp","url":"https://www.ppsspp.org/download/","author":"","name":"PPSSPP",
+           "categories":["Emulator"],"overrideSource":"HTML",
+           "additionalSettings":"{\"customLinkFilterRegex\":\"\\\\/[0-9]+(?:_[0-9]+){1,2}\\\\/ppsspp\\\\.apk$\",\"requestHeader\":[{\"requestHeader\":\"User-Agent: Obtainium/1.0\"}],\"versionExtractionRegEx\":\"\\\\/(?:(?:([0-9]+)_([0-9]+)\\\\/ppsspp\\\\.)|(?:([0-9]+)_([0-9]+)_([0-9]+)\\\\/ppsspp(\\\\.)))apk$\",\"matchGroupToUse\":\"${'$'}1${'$'}3.${'$'}2${'$'}4${'$'}6${'$'}5\"}"}
+        ],"settings":{}}
+    """.trimIndent()
+
+    @Test fun readsObtainiumExports() {
+        val apps = AppSources.parse(pack)
+        assertEquals(listOf("Azahar", "PPSSPP"), apps.map { it.name })
+        assertEquals("vanilla", apps[0].apkFilter)
+        assertEquals("3DS emulator", apps[0].about)
+        assertEquals(listOf("Emulator"), apps[0].categories)
+        assertEquals(listOf("User-Agent" to "Obtainium/1.0"), apps[1].headers)
+    }
+
+    @Test fun picksTheDevicesApk() {
+        val files = listOf(
+            "azahar-2123-android-googleplay.apk" to "g",
+            "azahar-2123-android-vanilla.apk" to "v",
+            "azahar-2123-windows.zip" to "w")
+        assertEquals("v", AppSources.pickApk(files, "vanilla", false, 0, listOf("arm64-v8a")))
+        val abis = listOf("app-armeabi-v7a.apk" to "32", "app-arm64-v8a.apk" to "64",
+            "app-x86_64.apk" to "x", "app-universal.apk" to "u")
+        assertEquals("64", AppSources.pickApk(abis, "", false, 0, listOf("arm64-v8a", "armeabi-v7a")))
+        assertEquals("u", AppSources.pickApk(abis, "", false, 0, listOf("riscv64")))
+        assertNull(AppSources.pickApk(listOf("a.zip" to "z"), "", false, 0, listOf("arm64-v8a")))
+    }
+
+    @Test fun pullsVersionsOutLikeObtainium() {
+        val ppsspp = AppSources.parse(pack)[1]
+        assertEquals("1.19.3", AppSources.version(ppsspp, "https://www.ppsspp.org/files/1_19_3/ppsspp.apk"))
+        assertEquals("1.18", AppSources.version(ppsspp, "https://www.ppsspp.org/files/1_18/ppsspp.apk"))
+    }
+
+    @Test fun findsAndOrdersLinks() {
+        val html = """<a href="/files/1_9_2/ppsspp.apk">old</a> <a href='/files/1_19_3/ppsspp.apk'>new</a>
+            <a href="http://insecure/x.apk">no</a>"""
+        val links = AppSources.links(html, "https://www.ppsspp.org/download/", false, false).map { it.first }
+        assertEquals(2, links.size)
+        assertEquals("https://www.ppsspp.org/files/1_19_3/ppsspp.apk",
+            AppSources.order(links, false, false, false).last())
+    }
+
+    @Test fun comparesVersions() {
+        assertTrue(AppSources.newer("v2.1.0", "2.0.9"))
+        assertTrue(AppSources.newer("2123", "2122.1"))
+        assertFalse(AppSources.newer("v2.1.0", "2.1.0"))
+        assertFalse(AppSources.newer("v2.1", "2.1.0-abc"))
+        assertFalse(AppSources.newer("nightly", "1.0"))
+    }
+
+    @Test fun listAddresses() {
+        assertEquals("https://raw.githubusercontent.com/RJNY/Obtainium-Emulation-Pack/main/x.json",
+            AppSources.listUrl("https://github.com/RJNY/Obtainium-Emulation-Pack/blob/main/x.json"))
+        assertEquals("https://example.com/apps.json", AppSources.listUrl("example.com/apps.json"))
+        assertNull(AppSources.listUrl("http://example.com/apps.json"))
+        assertNull(AppSources.listUrl("not a url"))
+    }
+}

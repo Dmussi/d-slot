@@ -21,7 +21,7 @@ pub(crate) fn journal(level: char, message: &str) {
         .map_or(0, |d| d.as_millis());
     let mut lines = JOURNAL.lock().unwrap_or_else(|e| e.into_inner());
     if lines.len() >= 400 { lines.pop_front(); }
-    lines.push_back(format!("{at}|{level} SlotKONKR: {message}"));
+    lines.push_back(format!("{at}|{level} DSlot: {message}"));
 }
 
 #[allow(dead_code)]
@@ -39,11 +39,11 @@ pub(crate) fn log_warn(message: &str) {
     #[cfg(target_os = "android")]
     if let Ok(text) = std::ffi::CString::new(message) {
         unsafe {
-            __android_log_write(5, c"SlotKONKR".as_ptr(), text.as_ptr());
+            __android_log_write(5, c"DSlot".as_ptr(), text.as_ptr());
         }
     }
     #[cfg(not(target_os = "android"))]
-    eprintln!("SlotKONKR: {message}");
+    eprintln!("DSlot: {message}");
 }
 /// What slot. decided, for the exported logs (an Info line in Android's).
 #[allow(dead_code)]
@@ -52,11 +52,11 @@ pub(crate) fn log_info(message: &str) {
     #[cfg(target_os = "android")]
     if let Ok(text) = std::ffi::CString::new(message) {
         unsafe {
-            __android_log_write(4, c"SlotKONKR".as_ptr(), text.as_ptr());
+            __android_log_write(4, c"DSlot".as_ptr(), text.as_ptr());
         }
     }
     #[cfg(not(target_os = "android"))]
-    eprintln!("SlotKONKR: {message}");
+    eprintln!("DSlot: {message}");
 }
 mod library;
 mod cart_disk_cache;

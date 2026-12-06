@@ -137,7 +137,7 @@ pub(crate) fn keep(key: Key, program: gl::types::GLuint) {
     bytes[..4].copy_from_slice(MAGIC);
     bytes[4..8].copy_from_slice(&format.to_le_bytes());
     bytes[8..16].copy_from_slice(&key.check.to_le_bytes());
-    let _ = std::thread::Builder::new().name("slot-programs".into()).spawn(move || {
+    let _ = std::thread::Builder::new().name("dslot-programs".into()).spawn(move || {
         let Some(dir) = key.path.parent() else { return };
         if std::fs::create_dir_all(dir).is_err() { return; }
         let part = key.path.with_extension("part");

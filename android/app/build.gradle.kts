@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "fyi.slot.konkr"
+    namespace = "com.dmussi.dslot"
     compileSdk = 35
 
     defaultConfig {

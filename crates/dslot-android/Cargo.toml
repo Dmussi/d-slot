@@ -7,7 +7,7 @@ license.workspace = true
 publish = false
 
 [lib]
-name = "slot_android"
+name = "dslot_android"
 crate-type = ["cdylib"]
 
 [features]

@@ -1354,7 +1354,7 @@ impl Engine {
             let (root, pick, look) = (visuals_root.clone(), settings.wallpaper.clone(), settings.wallpaper_look);
             let theme = settings.appearance.mosaic_theme();
             let make = move || wallpaper_pixels(root.as_deref(), &pick, look, None, theme);
-            std::thread::Builder::new().name("slot-wallpaper-start".into()).spawn(make.clone())
+            std::thread::Builder::new().name("dslot-wallpaper-start".into()).spawn(make.clone())
                 .map_err(|_| make)
         };
         let mut gpu = Compositor::new(&AndroidSurface { size }).map_err(|e| e.to_string())?;
@@ -1819,7 +1819,7 @@ impl Engine {
         // Only a few native-sized RGBA images may wait for the GL uploader.
         // The producer alone waits; the GL thread still polls without blocking.
         let (tx, rx) = std::sync::mpsc::sync_channel(3);
-        let spawned = std::thread::Builder::new().name("slot-wallpaper".into()).spawn(move || {
+        let spawned = std::thread::Builder::new().name("dslot-wallpaper".into()).spawn(move || {
             for (index, pick, look) in jobs {
                 let (rgba, personal) = shelf_wallpaper_pixels(root.as_deref(), &pick, look, index, theme);
                 // A missing or unreadable image: the shelf shows General's.
@@ -3149,7 +3149,7 @@ impl Engine {
         } else {
             let owned = root.map(Path::to_path_buf);
             let (tx, rx) = std::sync::mpsc::channel();
-            let spawned = std::thread::Builder::new().name("slot-wallpaper-general".into())
+            let spawned = std::thread::Builder::new().name("dslot-wallpaper-general".into())
                 .spawn(move || { let _ = tx.send(wallpaper_pixels(owned.as_deref(), &pick, look, shelf, theme)); });
             match spawned {
                 Ok(_) => self.wallpaper_rx = Some(rx),

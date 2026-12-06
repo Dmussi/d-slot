@@ -37,7 +37,7 @@ if [ "${SLOT_NATIVE_STRIP:-1}" = "1" ]; then
     echo "Could not locate Android NDK llvm-strip at $NDK_ROOT" >&2
     exit 1
   fi
-  for lib in slot_android; do
+  for lib in dslot_android; do
     native="android/app/src/main/jniLibs/arm64-v8a/lib${lib}.so"
     [ -s "$native" ] || { echo "Native library missing: $native" >&2; exit 1; }
     before="$(wc -c < "$native" | tr -d ' ')"

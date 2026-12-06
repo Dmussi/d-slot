@@ -1,0 +1,443 @@
+package com.dmussi.dslot
+
+import android.app.Activity
+import android.app.Presentation
+import android.content.Context
+import android.graphics.BitmapFactory
+import android.graphics.Typeface
+import android.hardware.display.DisplayManager
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.Display
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import java.io.File
+
+/**
+ * Dual-screen handhelds (AYN Thor, Retroid Pocket Dual and any Android with
+ * a second display, Dmussi fork): while the shelf is up, the other screen
+ * shows the selected cart's label large, its title and its system.
+ *
+ * The screen is let go whenever slot. pauses, so melonDS, Azahar or
+ * RetroArch can draw both screens of a game they were handed.
+ */
+internal class SecondScreen(
+    private val activity: Activity,
+    private val selected: () -> String?,
+) : DisplayManager.DisplayListener {
+    private val displays = activity.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+    private val handler = Handler(Looper.getMainLooper())
+    private var panel: Panel? = null
+    private var shown: String? = null
+    private var running = false
+    /** When Android last took the picture away itself, and how many times
+     *  in a row: it comes back after a pause, never at once (a display that
+     *  dismisses each new presentation would otherwise keep the UI thread
+     *  making them, and D-Slot stops answering). */
+    private var lostAt = 0L
+    private var lostInARow = 0
+    /** When the Guide page opened the guide (it takes a moment to start). */
+    private var guideOpenedAt = 0L
+
+    private fun guideUp(): Boolean = GuideActivity.onSecondScreen() ||
+        SystemClock.uptimeMillis() - guideOpenedAt < GUIDE_START_MS
+
+    private val poll = object : Runnable {
+        override fun run() {
+            if (!running) return
+            refresh()
+            handler.postDelayed(this, POLL_MS)
+        }
+    }
+
+    fun start() {
+        if (running || !enabled(activity)) return
+        running = true
+        lostAt = 0L
+        lostInARow = 0
+        displays.registerDisplayListener(this, handler)
+        attach()
+        handler.post(poll)
+    }
+
+    fun stop() {
+        if (!running) return
+        running = false
+        handler.removeCallbacks(poll)
+        displays.unregisterDisplayListener(this)
+        detach()
+    }
+
+    private fun secondDisplay(): Display? =
+        displays.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
+            .firstOrNull { it.displayId != Display.DEFAULT_DISPLAY && it.state != Display.STATE_OFF }
+
+    private fun attach() {
+        if (panel != null || guideUp()) return
+        if (lostAt != 0L) {
+            val wait = if (lostInARow >= 3) LOST_GIVE_UP_MS else LOST_WAIT_MS
+            if (SystemClock.uptimeMillis() - lostAt < wait) return
+        }
+        val display = secondDisplay() ?: return
+        panel = try {
+            Panel(activity, display) { cart ->
+                // The picture goes first (Android draws a presentation above
+                // any activity on its display: the guide opened under it,
+                // hidden), and stays away while the guide is up.
+                guideOpenedAt = SystemClock.uptimeMillis()
+                handler.post {
+                    detach()
+                    GuideActivity.open(activity, SecondScreenArt.gameName(cart.uri), cart.system)
+                }
+            }
+                .also { made ->
+                    // Android dismisses a presentation itself when its display
+                    // goes or changes: it is made again after a pause, not
+                    // kept with its loader shut down.
+                    made.setOnDismissListener {
+                        if (panel === made) {
+                            panel = null
+                            shown = null
+                            val now = SystemClock.uptimeMillis()
+                            lostInARow = if (now - lostAt < LOST_GIVE_UP_MS) lostInARow + 1 else 1
+                            lostAt = now
+                            DSlotLog.i(TAG, "Second screen's picture dismissed by Android ($lostInARow in a row)")
+                        }
+                    }
+                    made.show()
+                    DSlotLog.i(TAG, "Second screen's picture on display ${display.displayId}")
+                }
+        } catch (error: WindowManager.InvalidDisplayException) {
+            DSlotLog.e(TAG, "Second display went away", error); null
+        } catch (error: Exception) {
+            DSlotLog.e(TAG, "Cannot show on the second display", error); null
+        }
+        shown = null
+    }
+
+    private fun detach() {
+        // Let go of it first: this dismissal is D-Slot's, not Android's.
+        val gone = panel
+        panel = null
+        shown = null
+        try { gone?.dismiss() } catch (_: Exception) { }
+    }
+
+    private fun refresh() {
+        if (guideUp()) { if (panel != null) detach(); return }
+        val view = panel ?: run { attach(); panel } ?: return
+        val line = try { selected() } catch (_: Throwable) { null }
+        if (line == shown) return
+        shown = line
+        view.show(Selection.parse(line))
+    }
+
+    override fun onDisplayAdded(displayId: Int) { if (running) attach() }
+    override fun onDisplayRemoved(displayId: Int) {
+        if (panel?.display?.displayId == displayId) detach()
+    }
+    /** A second screen switched off (a lid closed) lets its picture go; the
+     *  poll brings it back once the screen is on again. Nothing is made
+     *  here: display changes come in bursts. */
+    override fun onDisplayChanged(displayId: Int) {
+        if (!running) return
+        if (panel?.display?.displayId == displayId &&
+            displays.getDisplay(displayId)?.state == Display.STATE_OFF) detach()
+    }
+
+    /** The shelf's selected cart, as dslot-android publishes it (its shelf
+     *  key last, since the second screen's pages). */
+    data class Selection(val system: String, val title: String, val uri: String, val platform: String = "") {
+        companion object {
+            fun parse(line: String?): Selection? {
+                val parts = line?.split('\t') ?: return null
+                if (parts.size !in 3..4 || parts[2].isBlank()) return null
+                return Selection(parts[0], parts[1], parts[2], parts.getOrElse(3) { "" })
+            }
+        }
+    }
+
+    /** The pages a swipe on the second screen turns, in order. */
+    enum class Page(val title: String, val art: SecondScreenArt.Kind?) {
+        LABEL("LABEL", null),
+        BOX("BOX ART", SecondScreenArt.Kind.BOX),
+        SCREENSHOT("SCREENSHOT", SecondScreenArt.Kind.SCREENSHOT),
+        TITLE("TITLE SCREEN", SecondScreenArt.Kind.TITLE),
+        LOGO("LOGO", SecondScreenArt.Kind.LOGO),
+        INFO("GAME INFO", null),
+        /** Tap to open the game's guide (GuideActivity); with this page up, a
+         *  game sent to a one-screen emulator opens its guide beside it. */
+        GUIDE("GUIDE", null);
+
+        fun next(step: Int): Page = values()[Math.floorMod(ordinal + step, values().size)]
+    }
+
+    private class Panel(
+        owner: Activity, display: Display, private val openGuide: (Selection) -> Unit,
+    ) : Presentation(owner, display) {
+        private lateinit var picture: ImageView
+        private lateinit var facts: TextView
+        private lateinit var factsScroll: android.widget.ScrollView
+        private lateinit var title: TextView
+        private lateinit var system: TextView
+        private lateinit var dots: TextView
+        private lateinit var hint: TextView
+        private var cart: Selection? = null
+        private var page = Page.LABEL
+        /** Bumped by every change, so a late answer for another cart or page is dropped. */
+        @Volatile private var token = 0
+        private val loader = java.util.concurrent.Executors.newSingleThreadExecutor { task ->
+            Thread(task, "dslot-second-screen").apply { isDaemon = true }
+        }
+        private val main = Handler(Looper.getMainLooper())
+
+        override fun onCreate(savedInstanceState: Bundle?) {
+            super.onCreate(savedInstanceState)
+            // Touches only: the window never takes the input focus, so the
+            // controller keeps driving the shelf on the main screen after a
+            // tap or a swipe here.
+            window?.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+            page = savedPage(context)
+            val font: Typeface = DSlotUi.font(context)
+            val pad = DSlotUi.dp(context, 20)
+            picture = ImageView(context).apply {
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                adjustViewBounds = true
+            }
+            facts = TextView(context).apply {
+                typeface = font; textSize = 15f; setTextColor(DSlotUi.ink)
+                setLineSpacing(0f, 1.15f)
+            }
+            factsScroll = android.widget.ScrollView(context).apply {
+                addView(facts)
+                visibility = View.GONE
+            }
+            val stage = android.widget.FrameLayout(context).apply {
+                addView(picture, android.widget.FrameLayout.LayoutParams(
+                    android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                    android.widget.FrameLayout.LayoutParams.MATCH_PARENT))
+                addView(factsScroll, android.widget.FrameLayout.LayoutParams(
+                    android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                    android.widget.FrameLayout.LayoutParams.MATCH_PARENT))
+            }
+            title = TextView(context).apply {
+                typeface = font; textSize = 20f; setTextColor(DSlotUi.ink)
+                gravity = Gravity.CENTER; maxLines = 2
+            }
+            system = TextView(context).apply {
+                typeface = font; textSize = 14f; setTextColor(DSlotUi.accent)
+                gravity = Gravity.CENTER
+            }
+            dots = TextView(context).apply {
+                typeface = font; textSize = 13f; setTextColor(DSlotUi.muted)
+                gravity = Gravity.CENTER
+            }
+            hint = TextView(context).apply {
+                typeface = font; textSize = 15f; setTextColor(DSlotUi.muted)
+                gravity = Gravity.CENTER
+            }
+            val column = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(pad, pad, pad, pad / 2)
+                setBackgroundColor(DSlotUi.background)
+                addView(stage, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+                addView(hint)
+                addView(title, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                    .apply { topMargin = pad / 2 })
+                addView(system)
+                addView(dots, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                    .apply { topMargin = pad / 3 })
+            }
+            // A sideways swipe anywhere turns the page.
+            val slop = DSlotUi.dp(context, 48)
+            var downX = 0f
+            var downY = 0f
+            val swipe = View.OnTouchListener { _, event ->
+                when (event.actionMasked) {
+                    android.view.MotionEvent.ACTION_DOWN -> { downX = event.x; downY = event.y }
+                    android.view.MotionEvent.ACTION_UP -> {
+                        val dx = event.x - downX
+                        val dy = event.y - downY
+                        if (Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy) * 1.5f) {
+                            turn(if (dx < 0) 1 else -1)
+                        } else if (page == Page.GUIDE && Math.abs(dx) < slop && Math.abs(dy) < slop) {
+                            val selected = cart
+                            if (selected == null) {
+                                hint.text = "Choose a game on the shelf first."
+                                hint.visibility = View.VISIBLE
+                            } else {
+                                hint.text = "Opening the guide…"
+                                openGuide(selected)
+                                main.postDelayed({ render() }, 3_000L)
+                            }
+                        }
+                    }
+                }
+                // The info page's text still scrolls up and down.
+                event.actionMasked == android.view.MotionEvent.ACTION_DOWN && page != Page.INFO
+            }
+            column.setOnTouchListener(swipe)
+            factsScroll.setOnTouchListener(swipe)
+            setContentView(column)
+            render()
+        }
+
+        override fun onStop() {
+            loader.shutdownNow()
+            super.onStop()
+        }
+
+
+        fun show(selection: Selection?) {
+            cart = selection
+            if (::picture.isInitialized) render()
+        }
+
+        private fun turn(step: Int) {
+            page = page.next(step)
+            savePage(context, page)
+            render()
+        }
+
+        private fun render() {
+            val current = cart
+            val mine = ++token
+            dots.text = Page.values().joinToString("  ") { if (it == page) "●" else "○" } + "\n" + page.title
+            if (current == null) {
+                picture.setImageDrawable(null)
+                factsScroll.visibility = View.GONE
+                title.text = ""
+                system.text = ""
+                hint.text = "D-Slot"
+                hint.visibility = View.VISIBLE
+                return
+            }
+            hint.visibility = View.GONE
+            title.text = current.title
+            system.text = current.system.uppercase(java.util.Locale.ROOT)
+            picture.setImageDrawable(null)
+            if (page == Page.GUIDE) {
+                factsScroll.visibility = View.GONE
+                picture.visibility = View.GONE
+                val name = SecondScreenArt.gameName(current.uri)
+                hint.text = if (GuideActivity.hasGuide(context, name))
+                    "Tap to open this game's guide.\nIt also opens here beside the game when you play."
+                else "Tap to find this game's guide.\nSwipe left or right for the other pages."
+                hint.visibility = View.VISIBLE
+                return
+            }
+            val info = page == Page.INFO
+            factsScroll.visibility = if (info) View.VISIBLE else View.GONE
+            picture.visibility = if (info) View.GONE else View.VISIBLE
+            if (info) facts.text = "…"
+            val app = context.applicationContext
+            val shown = page
+            try {
+                loader.execute {
+                    // Let the carousel settle before asking the network.
+                    if (shown != Page.LABEL) {
+                        try { Thread.sleep(350L) } catch (_: InterruptedException) { return@execute }
+                    }
+                    if (mine != token) return@execute
+                    val result: Any? = try {
+                        when {
+                            shown == Page.LABEL ->
+                                CartLabelPaths.file(app.filesDir, current.uri).takeIf { it.isFile }
+                            shown == Page.INFO ->
+                                SecondScreenArt.info(app, current.platform, current.uri)
+                            else -> shown.art?.let { SecondScreenArt.picture(app, it, current.platform, current.uri) }
+                        }
+                    } catch (_: Exception) { null }
+                    // D-Slot's own record of the game's play (PlayStats).
+                    val played = if (shown == Page.INFO) playedText(app, current.uri) else null
+                    val bitmap = (result as? File)?.let { BitmapFactory.decodeFile(it.absolutePath) }
+                    main.post {
+                        if (mine != token) return@post
+                        if (shown == Page.INFO) {
+                            facts.text = infoText(result as? SecondScreenArt.Info, played)
+                        } else {
+                            picture.setImageBitmap(bitmap)
+                            if (bitmap == null) {
+                                hint.text = if (shown == Page.LABEL) "No label yet"
+                                    else "No ${shown.title.lowercase(java.util.Locale.ROOT)} found"
+                                hint.visibility = View.VISIBLE
+                            }
+                        }
+                    }
+                }
+            } catch (_: java.util.concurrent.RejectedExecutionException) { }
+        }
+
+        private fun infoText(info: SecondScreenArt.Info?, played: String?): String {
+            val head = played?.let { it + "\n\n" }.orEmpty()
+            if (info == null || info.isEmpty()) {
+                return head + if (ScreenScraperAccount.login(context) == null)
+                    "Sign in to ScreenScraper in Settings > Artwork for game info."
+                else "No game info found."
+            }
+            return head + buildString {
+                if (info.name.isNotBlank()) appendLine(info.name)
+                listOf(info.year, info.genre).filter { it.isNotBlank() }.joinToString(" · ")
+                    .takeIf { it.isNotBlank() }?.let { appendLine(it) }
+                if (info.developer.isNotBlank()) appendLine("Developer: ${info.developer}")
+                if (info.publisher.isNotBlank() && info.publisher != info.developer) appendLine("Publisher: ${info.publisher}")
+                if (info.players.isNotBlank()) appendLine("Players: ${info.players}")
+                if (info.synopsis.isNotBlank()) { appendLine(); append(info.synopsis) }
+            }
+        }
+    }
+
+    companion object {
+        /** Last played, play time and launches of a game played from
+         *  D-Slot, or null (off the UI thread: it may read the file). */
+        internal fun playedText(context: Context, uri: String): String? = try {
+            val format = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM,
+                java.text.DateFormat.SHORT)
+            PlayStats.lines(PlayStats.get(context.filesDir, GameKeys.name(uri))) { at ->
+                format.format(java.util.Date(at))
+            }
+        } catch (_: Exception) { null }
+
+        private const val TAG = "SecondScreen"
+        private const val POLL_MS = 200L
+        private const val LOST_WAIT_MS = 2_000L
+        private const val GUIDE_START_MS = 3_000L
+        private const val LOST_GIVE_UP_MS = 60_000L
+        private const val PREFS = "dslot_second_screen"
+        private const val KEY_ON = "on"
+        private const val KEY_PAGE = "page"
+
+        private fun savedPage(context: Context): Page =
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_PAGE, null)
+                ?.let { name -> Page.values().firstOrNull { it.name == name } } ?: Page.LABEL
+
+        private fun savePage(context: Context, page: Page) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_PAGE, page.name).apply()
+        }
+
+        /** The Guide page is up: a game going to a one-screen emulator
+         *  opens its guide on this screen beside it. */
+        fun guideWanted(context: Context): Boolean = enabled(context) && savedPage(context) == Page.GUIDE
+
+        fun enabled(context: Context): Boolean =
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ON, true)
+
+        fun setEnabled(context: Context, on: Boolean) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_ON, on).apply()
+        }
+
+        fun available(context: Context): Boolean =
+            (context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager)
+                .getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
+                .any { it.displayId != Display.DEFAULT_DISPLAY }
+    }
+}

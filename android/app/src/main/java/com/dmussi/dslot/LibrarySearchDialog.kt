@@ -1,0 +1,94 @@
+package com.dmussi.dslot
+
+import android.app.Activity
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.inputmethod.InputMethodManager
+import android.widget.TextView
+
+/**
+ * The menu's Search window (UI action 120): a field, and the games whose
+ * titles match as rows under it (LibrarySearch). The library list is read
+ * and indexed off the UI thread; typing only filters what is already in
+ * memory. Choosing a game closes the window and [onChoose] moves the shelf
+ * to it; [onClose] runs however the window closes.
+ */
+internal object LibrarySearchDialog {
+    private const val TYPING_PAUSE_MS = 120L
+
+    fun open(activity: Activity, loadIndex: () -> String?, onChoose: (LibrarySearch.Entry) -> Unit,
+             onClose: () -> Unit) {
+        val main = Handler(Looper.getMainLooper())
+        var entries: List<LibrarySearch.Entry>? = null
+        val rows = ArrayList<TextView>()
+        var chosen = false
+        val dialog = DSlotModalDialog(activity, "SEARCH", "Type part of a game's name. Press A to type.",
+            onDismiss = {
+                main.removeCallbacksAndMessages(null)
+                onClose()
+            })
+        val field = dialog.addInput("TITLE", "Game name")
+        fun showResults() {
+            for (row in rows) dialog.removeRow(row)
+            rows.clear()
+            val all = entries
+            val query = field.text?.toString().orEmpty()
+            if (all == null) {
+                dialog.setMessage("Reading the library…")
+                return
+            }
+            if (query.isBlank()) {
+                dialog.setMessage(if (all.isEmpty()) "No games on the shelves yet."
+                    else "Type part of a game's name. Press A to type.")
+                return
+            }
+            val found = LibrarySearch.search(all, query)
+            dialog.setMessage(when {
+                found.isEmpty() -> "No game found."
+                found.size >= LibrarySearch.MAX_RESULTS -> "The first ${LibrarySearch.MAX_RESULTS} games found."
+                found.size == 1 -> "1 game found."
+                else -> "${found.size} games found."
+            })
+            for (entry in found) {
+                rows.add(dialog.addRow(LibrarySearch.row(entry)) {
+                    if (chosen) return@addRow
+                    chosen = true
+                    onChoose(entry)
+                    dialog.dismiss()
+                })
+            }
+        }
+        val refresh = Runnable { showResults() }
+        field.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                main.removeCallbacks(refresh)
+                main.postDelayed(refresh, TYPING_PAUSE_MS)
+            }
+        })
+        // The keyboard's own key: to the first result, the keyboard away.
+        field.setOnEditorActionListener { view, _, _ ->
+            (activity.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)
+                ?.hideSoftInputFromWindow(view.windowToken, 0)
+            rows.firstOrNull()?.requestFocus()
+            true
+        }
+        dialog.show()
+        showResults()
+        Thread({
+            val loaded = try { LibrarySearch.parse(loadIndex()) } catch (error: Exception) {
+                DSlotLog.w("LibrarySearch", "Library list unreadable", error)
+                emptyList()
+            }
+            main.post {
+                if (!dialog.isShowing()) return@post
+                entries = loaded
+                showResults()
+            }
+        }, "dslot-search-index").start()
+    }
+}

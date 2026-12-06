@@ -60,7 +60,7 @@
         android:label="D-Slot"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
-        android:theme="@style/Theme.SlotKonkr">
+        android:theme="@style/Theme.DSlot">
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|keyboardHidden"
@@ -78,11 +78,11 @@
              the slot. already running. Never changes the home app silently;
              user explicitly grants Home role via Apps -> Set as Home. -->
         <activity
-            android:name=".SlotHomeActivity"
+            android:name=".DSlotHomeActivity"
             android:exported="true"
             android:excludeFromRecents="true"
             android:noHistory="true"
-            android:taskAffinity="fyi.slot.konkr.home"
+            android:taskAffinity="com.dmussi.dslot.home"
             android:theme="@android:style/Theme.Translucent.NoTitleBar">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -97,7 +97,7 @@
             android:exported="false"
             android:resizeableActivity="true"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|density"
-            android:taskAffinity="fyi.slot.konkr.guide"
+            android:taskAffinity="com.dmussi.dslot.guide"
             android:theme="@android:style/Theme.Material.NoActionBar" />
         <provider
             android:name="androidx.core.content.FileProvider"
@@ -110,7 +110,7 @@
         <!-- RG Rotate: "Lock the screen" only, so a closed Rotate can sleep.
              Its lid acts as a held key that Android repeats as user
              activity, which keeps the screen timeout from ever ending. -->
-        <receiver android:name=".SlotDeviceAdmin"
+        <receiver android:name=".DSlotDeviceAdmin"
             android:exported="true"
             android:label="D-Slot"
             android:description="@string/slot_device_admin_description"

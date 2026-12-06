@@ -3,7 +3,7 @@
 //! imitation with different fonts or Unicode arrow glyphs.
 //!
 //! Faces are drawn at 3x, so each PNG is three times Slot's logical size and
-//! stays sharp on 3x panels; Android divides by `SlotUi.LEGEND_DENSITY`.
+//! stays sharp on 3x panels; Android divides by `DSlotUi.LEGEND_DENSITY`.
 use dslot_ui::density::{self, Face};
 use dslot_ui::{arrows_hint_face, arrows_label_x, hint_face, hint_label_x, quick_value_face, UndoFace};
 use std::{fs::{self, File}, io::BufWriter, path::PathBuf};
@@ -55,7 +55,7 @@ fn export(destination: &std::path::Path) -> Result<(), Box<dyn std::error::Error
         ("heading-sign-out.png", heading("SIGN OUT")),
         ("heading-link-consent.png", heading("LINK — SHARE CARTRIDGE")),
         ("heading-direct-join.png", heading("MULTIPLAYER — DIRECT JOIN")),
-        // Every other Android window's title, named after it (SlotUi's
+        // Every other Android window's title, named after it (DSlotUi's
         // headingAsset), so none falls back to Android's text (2.5).
         ("heading-romm.png", heading("ROMM")),
         ("heading-filter.png", heading("FILTER")),
