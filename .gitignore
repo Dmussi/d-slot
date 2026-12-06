@@ -30,4 +30,3 @@
 # The signed APK bundles only the selected packaged assets and native libs.
 /.build/
 __pycache__/
-/tools/slot-relay/target

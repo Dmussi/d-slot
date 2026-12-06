@@ -5,7 +5,6 @@ on:
     paths:
       - 'android/**'
       - 'crates/slot-android/**'
-      - 'crates/slot-achievements/**'
       - 'crates/slot-gfx/**'
       - '.github/workflows/checks.yml'
       - 'tools/**'
@@ -20,7 +19,7 @@ concurrency:
 
 jobs:
   regression:
-    name: Session, Run-Ahead and presentation regression tests
+    name: Shelf runtime and graphics regression tests
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -45,28 +44,14 @@ jobs:
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
         run: cargo test --locked -p slot-gfx --no-default-features --features test-support --test royale --test royale_gl
-      - name: Test the production session and runtime on Linux
+      - name: Test the shelf runtime on Linux
         run: |
           set -euo pipefail
-          cargo test --locked -p slot-android --features runtime-tests --lib 2>&1 | tee "$RUNNER_TEMP/session-tests.log"
+          cargo test --locked -p slot-android --features runtime-tests --lib 2>&1 | tee "$RUNNER_TEMP/runtime-tests.log"
           # A green run with Android modules compiled out is insufficient.
-          grep -F 'test game::runahead_tests::runahead_0_1_2_preserve_real_state_audio_and_battery_while_showing_future_video ... ok' "$RUNNER_TEMP/session-tests.log"
-          grep -F 'test game::runahead_tests::real_egl_recovery_keeps_runahead_session_and_rollback_quarantine ... ok' "$RUNNER_TEMP/session-tests.log"
-          grep -F 'test runtime::ui_feedback_tests::' "$RUNNER_TEMP/session-tests.log"
-          grep -F 'test presentation_probe::tests::reports_do_not_rejuvenate_frames_waiting_for_presentation ... ok' "$RUNNER_TEMP/session-tests.log"
-      - name: Test Gambatte Game Link exact two-byte socket framing
-        run: |
-          c++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread -Icores/gambatte tools/gambatte/test_net_serial_io.cpp -o "$RUNNER_TEMP/gambatte-serial-test"
-          "$RUNNER_TEMP/gambatte-serial-test"
-      - name: Test the Internet Multiplayer relay against the app's client
-        run: cargo test --locked --manifest-path tools/slot-relay/Cargo.toml
-      - name: Test libretro and RetroAchievements contracts
-        run: cargo test --locked -p slot-retro -p slot-achievements --lib
-      - name: Test capture tools and report parsers
-        run: |
-          bash -n tools/retroarch-parity/capture_pair.sh
-          python3 -m unittest discover -s tools/emulation-lab -p 'test_*.py' -v
-          python3 -m unittest discover -s tools/retroarch-parity -p 'test_*.py' -v
+          grep -F 'test runtime::ui_feedback_tests::' "$RUNNER_TEMP/runtime-tests.log"
+      - name: Check the native calls between the app and its library
+        run: python3 tools/check_jni.py
 
   android-compile:
     name: Compile Android ARM64 JNI and run Kotlin tests (no APK)

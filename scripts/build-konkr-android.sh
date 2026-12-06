@@ -11,33 +11,17 @@ if [ -z "$SLOT_KONKR_VERSION" ]; then
 fi
 export SLOT_KONKR_VERSION
 rustup target add aarch64-linux-android
-# SLOT_NO_CORES=1 (the Dmussi fork's APK): no built-in cores at all; every
-# system plays in RetroArch or a standalone emulator.
-CORES=(mgba_libretro gpsp_libretro gambatte_libretro)
-if [ "${SLOT_NO_CORES:-0}" = "1" ]; then
-  CORES=()
-  rm -f android/app/src/main/jniLibs/arm64-v8a/*_libretro.so
-else
-  if [ ! -f android/app/src/main/jniLibs/arm64-v8a/libmgba_libretro.so ]; then
-    bash scripts/build-mgba-android.sh
-  fi
-  if [ ! -f android/app/src/main/jniLibs/arm64-v8a/libgpsp_libretro.so ]; then
-    bash scripts/build-gpsp-android.sh
-  fi
-  if [ ! -f android/app/src/main/jniLibs/arm64-v8a/libgambatte_libretro.so ]; then
-    bash scripts/build-gambatte-android.sh
-  fi
-fi
+# D-Slot carries no emulator cores: every system plays in RetroArch or a
+# standalone emulator. Old core libraries left from an earlier build go.
+rm -f android/app/src/main/jniLibs/arm64-v8a/*_libretro.so
 # Even local builds must use the exact upstream Slot keycaps, not the
 # generic Android font. The same exporter is verified by CI.
 cargo run --locked -p slot-ui --example export_apps_legend -- \
   android/app/src/main/assets/apps_controls
 cargo ndk -t arm64-v8a -o android/app/src/main/jniLibs build --release -p slot-android
 
-# Keep the validated mGBA/gpSP/Gambatte/Slot machine code and all exported JNI/libretro
-# symbols unchanged. The preview APK previously shipped .symtab/.strtab and
-# (in mGBA) multi-megabyte .debug_* sections that Android never uses.
-# Strip only nonessential symbol/debug tables before Gradle packages the .so.
+# Keep the machine code and all exported JNI symbols unchanged. Strip only
+# nonessential symbol/debug tables before Gradle packages the .so.
 # Set SLOT_NATIVE_STRIP=0 to produce an unstripped diagnostic build.
 if [ "${SLOT_NATIVE_STRIP:-1}" = "1" ]; then
   NDK_ROOT="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
@@ -53,7 +37,7 @@ if [ "${SLOT_NATIVE_STRIP:-1}" = "1" ]; then
     echo "Could not locate Android NDK llvm-strip at $NDK_ROOT" >&2
     exit 1
   fi
-  for lib in slot_android "${CORES[@]}"; do
+  for lib in slot_android; do
     native="android/app/src/main/jniLibs/arm64-v8a/lib${lib}.so"
     [ -s "$native" ] || { echo "Native library missing: $native" >&2; exit 1; }
     before="$(wc -c < "$native" | tr -d ' ')"

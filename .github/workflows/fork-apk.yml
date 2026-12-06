@@ -137,7 +137,6 @@ jobs:
             echo "::warning::No FORK_KEYSTORE_BASE64: this APK has a one-off debug key"
           fi
           export ANDROID_NDK_HOME="$ANDROID_SDK_ROOT/ndk/27.2.12479018"
-          export SLOT_NO_CORES=1
           # Errors become annotations, readable without the full log.
           if ! bash scripts/build-konkr-android.sh 2>&1 | tee "$RUNNER_TEMP/build.log"; then
             grep -E -A4 '^e: |error(\[E[0-9]+\])?:|What went wrong' "$RUNNER_TEMP/build.log" | grep -v '^--$' | head -40 |
