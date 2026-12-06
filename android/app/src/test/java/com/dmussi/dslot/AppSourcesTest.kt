@@ -65,6 +65,22 @@ class AppSourcesTest {
             "https://dl.example.org/releases/2609a/app-2609a.apk"), all)
     }
 
+    @Test fun addsAnAppByItsAddress() {
+        val gh = AppSources.customEntry("github.com/rommapp/argosy-launcher/releases/latest")!!
+        assertEquals("https://github.com/rommapp/argosy-launcher", gh.getString("url"))
+        assertEquals("argosy-launcher", gh.getString("name"))
+        assertEquals("GitHub", gh.getString("overrideSource"))
+        val app = AppSources.parse("[$gh]").single()
+        assertEquals(listOf(AppSources.MY_APPS), app.categories)
+        assertEquals("", app.id)
+        assertEquals("org.schabi.newpipe",
+            AppSources.customEntry("https://f-droid.org/en/packages/org.schabi.newpipe/")!!.getString("id"))
+        assertEquals("HTML", AppSources.customEntry("https://example.org/download/")!!.getString("overrideSource"))
+        assertNull(AppSources.customEntry("github.com/onlyowner"))
+        assertNull(AppSources.customEntry("not an address"))
+        assertNull(AppSources.customEntry("http://insecure.example.org/app"))
+    }
+
     @Test fun comparesVersions() {
         assertTrue(AppSources.newer("v2.1.0", "2.0.9"))
         assertTrue(AppSources.newer("2123", "2122.1"))

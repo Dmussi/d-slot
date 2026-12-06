@@ -53,6 +53,37 @@ internal object AppSources {
         return fixed.takeIf { Regex("""^https://[\w.-]+\.[a-z]{2,}(/\S*)?$""", RegexOption.IGNORE_CASE).matches(it) }
     }
 
+    /** The category of the apps the player added by their address. */
+    const val MY_APPS = "My apps"
+
+    /** An app the player adds by its address, as an entry of Obtainium's
+     *  format: a GitHub or Codeberg project, an F-Droid or IzzyOnDroid
+     *  page, or any page with a link to the APK. Null for no address. */
+    fun customEntry(raw: String): JSONObject? {
+        val text = raw.trim()
+        val url = if (text.startsWith("http://") || text.startsWith("https://")) text else "https://$text"
+        if (!url.startsWith("https://") || url.any { it.isWhitespace() }) return null
+        val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return null
+        val host = uri.host?.lowercase(Locale.ROOT)?.removePrefix("www.") ?: return null
+        if (!Regex("""[\w-]+(\.[\w-]+)+""").matches(host)) return null
+        val parts = uri.path.orEmpty().split('/').filter { it.isNotBlank() }
+        val entry = JSONObject().put("id", "").put("author", "")
+            .put("categories", JSONArray().put(MY_APPS)).put("additionalSettings", "{}")
+        when (host) {
+            "github.com", "codeberg.org" -> {
+                if (parts.size < 2) return null
+                entry.put("url", "https://$host/${parts[0]}/${parts[1]}").put("name", parts[1])
+                    .put("author", parts[0]).put("overrideSource", if (host == "github.com") "GitHub" else "Codeberg")
+            }
+            "f-droid.org", "apt.izzysoft.de" -> {
+                val id = parts.lastOrNull { Regex("""[A-Za-z][\w]*(\.[\w]+)+""").matches(it) } ?: return null
+                entry.put("url", url).put("name", id).put("id", id)
+            }
+            else -> entry.put("url", url).put("name", host).put("overrideSource", "HTML")
+        }
+        return entry
+    }
+
     /** Obtainium's export ({"apps": [...]}) or a bare array of its apps. */
     fun parse(text: String): List<StoreApp> {
         val trimmed = text.trim()

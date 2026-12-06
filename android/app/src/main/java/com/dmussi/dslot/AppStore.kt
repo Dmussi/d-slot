@@ -67,6 +67,34 @@ internal object AppStore {
         File(context.filesDir, "get-apps").apply { mkdirs() }
             .resolve(Integer.toHexString(url.hashCode()) + ".json")
 
+    /** What an app goes by here: its package, or its address until an
+     *  app added by address has shown which package it is. */
+    private fun key(app: StoreApp): String = app.id.ifBlank { app.url }
+
+    // ---- My apps: added by their address -------------------------------
+
+    private fun custom(context: Context): JSONArray =
+        runCatching { JSONArray(prefs(context).getString("custom", "[]")) }.getOrDefault(JSONArray())
+
+    private fun saveCustom(context: Context, entries: List<JSONObject>) {
+        prefs(context).edit().putString("custom", JSONArray(entries).toString()).apply()
+    }
+
+    private fun customEntries(context: Context): List<JSONObject> =
+        custom(context).let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }
+
+    private fun addCustom(context: Context, entry: JSONObject) =
+        saveCustom(context, customEntries(context).filter { it.optString("url") != entry.optString("url") } + entry)
+
+    private fun removeCustom(context: Context, url: String) =
+        saveCustom(context, customEntries(context).filter { it.optString("url") != url })
+
+    /** An app added by address turned out to be this package. */
+    private fun setCustomId(context: Context, url: String, id: String) {
+        saveCustom(context, customEntries(context).onEach { if (it.optString("url") == url) it.put("id", id) })
+        listed = listed.map { if (it.url == url && it.id.isBlank()) it.copy(id = id) else it }
+    }
+
     /** Every source's apps, from the network, else the copy kept last time. */
     fun load(context: Context): Pair<List<StoreApp>, List<String>> {
         val apps = LinkedHashMap<String, StoreApp>()
@@ -79,6 +107,8 @@ internal object AppStore {
             runCatching { AppSources.parse(text) }.getOrElse { failed += url; emptyList() }
                 .forEach { apps.putIfAbsent(it.id.ifBlank { it.url }, it) }
         }
+        runCatching { AppSources.parse(custom(context).toString()) }.getOrDefault(emptyList())
+            .forEach { apps.putIfAbsent(it.id.ifBlank { it.url }, it) }
         return apps.values.sortedBy { it.name.lowercase(Locale.ROOT) } to failed
     }
 
@@ -269,6 +299,7 @@ internal object AppStore {
             file.delete()
             error("The APK is ${info.packageName}, not ${app.id}")
         }
+        if (app.id.isBlank()) setCustomId(context, app.url, info.packageName)
         prefs(context).edit().putString("pending_${info.packageName}", release.version)
             .putLong("pendingcode_${info.packageName}", info.longVersionCode).apply()
         return file
@@ -340,7 +371,7 @@ internal object AppStore {
         val shown = when (category) {
             ALL -> listed
             INSTALLED -> listed.filter { installed(activity, it.id) != null }
-            UPDATES -> listed.filter { a -> found[a.id]?.let { updateAvailable(activity, a, it) } == true }
+            UPDATES -> listed.filter { a -> found[key(a)]?.let { updateAvailable(activity, a, it) } == true }
             else -> listed.filter { category in it.categories }
         }
         var replaced = false
@@ -357,7 +388,7 @@ internal object AppStore {
         val at = cats.indexOf(category).coerceAtLeast(0)
         for (app in shown) {
             val have = installed(activity, app.id)
-            val release = found[app.id]
+            val release = found[key(app)]
             val state = when {
                 have == null -> ""
                 release != null && updateAvailable(activity, app, release) -> "   UPDATE"
@@ -375,10 +406,17 @@ internal object AppStore {
                 dialog.setMessage("Checking ${listed.count { installed(activity, it.id) != null }} installed apps…")
                 worker.execute {
                     for (app in listed.filter { installed(activity, it.id) != null }) {
-                        runCatching { latest(app) }.onSuccess { found[app.id] = it }
+                        runCatching { latest(app) }.onSuccess { found[key(app)] = it }
                     }
                     main.post { if (dialog.isShowing()) swap(UPDATES) }
                 }
+            }
+        }
+        dialog.addButton("ADD AN APP") {
+            replaced = true
+            dialog.dismiss()
+            showAdd(activity, { showList(activity, AppSources.MY_APPS, "", onClose) }) {
+                showList(activity, category, "", onClose)
             }
         }
         dialog.addButton("APP LISTS") {
@@ -439,6 +477,14 @@ internal object AppStore {
         dialog.addButton("PROJECT PAGE") {
             runCatching { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(app.url))) }
         }
+        if (AppSources.MY_APPS in app.categories) {
+            // Only leaves the list: an installed app stays installed.
+            dialog.addButton("REMOVE FROM MY APPS") {
+                removeCustom(activity, app.url)
+                listed = listed.filter { it !== app && it.url != app.url }
+                dialog.dismiss()
+            }
+        }
         dialog.addButton("BACK") { dialog.dismiss() }
         dialog.show()
         dialog.focusFirst()
@@ -448,7 +494,7 @@ internal object AppStore {
                 if (!dialog.isShowing()) return@post
                 result.onSuccess { r ->
                     release = r
-                    found[app.id] = r
+                    found[key(app)] = r
                     val update = have != null && updateAvailable(activity, app, r)
                     action.text = when {
                         r.apk == null -> "OPEN RELEASE PAGE"
@@ -469,6 +515,54 @@ internal object AppStore {
                 }
             }
         }
+    }
+
+    /** ADD AN APP: an app of the player's own, by its address. It is
+     *  looked up before it is kept, so a wrong address says so at once. */
+    private fun showAdd(activity: Activity, added: () -> Unit, back: () -> Unit) {
+        var done = false
+        val dialog = DSlotModalDialog(activity, "ADD APP",
+            "Type the app's address: a GitHub or Codeberg project (github.com/owner/app), an F-Droid page, " +
+                "or a page with a link to its APK. It joins My apps and is checked for updates like the rest.",
+            onDismiss = { if (done) added() else back() })
+        val field = dialog.addInput("ADDRESS", "github.com/owner/app")
+        dialog.addButton("ADD") {
+            val entry = AppSources.customEntry(field.text?.toString().orEmpty())
+            val app = entry?.let { e -> runCatching { AppSources.parse("[$e]").firstOrNull() }.getOrNull() }
+            if (entry == null || app == null) {
+                dialog.setError("That isn't an app's address. Try github.com/owner/app.")
+                return@addButton
+            }
+            if (listed.any { it.url == app.url }) {
+                dialog.setError("${app.name} is already in the list.")
+                return@addButton
+            }
+            dialog.setBusy(true)
+            dialog.setMessage("Looking for ${app.name}'s newest release…")
+            worker.execute {
+                val result = runCatching { latest(app) }
+                main.post {
+                    if (!dialog.isShowing()) return@post
+                    dialog.setBusy(false)
+                    result.onSuccess { release ->
+                        if (release.apk == null) {
+                            dialog.setError("No APK found there. Check the address.")
+                            return@onSuccess
+                        }
+                        addCustom(activity, entry)
+                        found[key(app)] = release
+                        listed = (listed + app).sortedBy { it.name.lowercase(Locale.ROOT) }
+                        done = true
+                        dialog.dismiss()
+                    }.onFailure {
+                        dialog.setError("Couldn't find an app there (${it.message}). Check the address.")
+                    }
+                }
+            }
+        }
+        dialog.addButton("CANCEL") { dialog.dismiss() }
+        dialog.show()
+        dialog.focusFirst()
     }
 
     private fun showSources(activity: Activity, back: () -> Unit) {
