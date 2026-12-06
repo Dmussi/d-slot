@@ -315,6 +315,30 @@ internal class SlotModalDialog(
         return button
     }
 
+    /** A row A presses, in the page that scrolls: for long lists (Get Apps)
+     *  that the buttons' fixed area under the page can't hold. */
+    fun addRow(label: String, onClick: () -> Unit): TextView {
+        val row = SlotUi.label(activity, label, 16f, SlotUi.menuMuted).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(SlotUi.menuEntryInset(activity), 0, SlotUi.menuEntryInset(activity), 0)
+            isFocusable = true
+            isClickable = true
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            contentDescription = label
+            setOnFocusChangeListener { view, focused ->
+                view.background = SlotUi.rowBackground(activity, focused)
+                setTextColor(if (focused) SlotUi.menuInk else SlotUi.menuMuted)
+            }
+            setOnClickListener { if (!busy) onClick() }
+        }
+        body.addView(row, LinearLayout.LayoutParams(-1, SlotUi.menuPixel(activity, 46)))
+        buttons.add(row)
+        body.removeView(errorText)
+        body.addView(errorText)
+        return row
+    }
+
     /**
      * A row with a value Left / Right (or A) step through, as slot.'s own
      * settings: "REGION   < USA >". [onChange] hears the new index.

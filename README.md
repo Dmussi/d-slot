@@ -15,6 +15,7 @@ Your games are cartridges on a shelf, with their real labels, as in slot. D-Slot
 - **The second screen** (AYN Thor, Retroid Pocket Dual, any Android with a second display): swipe between the selected game's label, box art, screenshot, title screen, logo and game info, and a **Guide** page that keeps a GameFAQs or Neoseeker walkthrough beside the game while you play, offline too.
 - **ScreenScraper sign-in** with your own account, for labels, art and info.
 - **ES-DE media.** Point it at your ES-DE folder and its scraped labels (`physicalmedia`), covers, screenshots, marquees and `gamelist.xml` info are used first.
+- **Get Apps.** *Library › Get Apps* installs and updates emulators and other apps from inside D-Slot, like [Obtainium](https://github.com/ImranR98/Obtainium): it reads Obtainium JSON lists, the [Obtainium Emulation Pack](https://github.com/RJNY/Obtainium-Emulation-Pack) by default, and finds each app's newest APK on GitHub, Codeberg, F-Droid, IzzyOnDroid or its download page.
 - **Consoles on the shelves page**: each system's console or controller picture.
 - **Over-the-air updates** from this repository's releases.
 
@@ -25,7 +26,8 @@ Everything else is slot.'s: the cartridge shelf and its animations, Cart Studio,
 1. Install the APK from [Releases](https://github.com/Dmussi/d-slot/releases/latest).
 2. Choose your ROM folder (on internal storage or an SD card, so emulators can open the games).
 3. *Library › Saves & States*: point them at your synced RetroArch folders if you use Syncthing.
-4. *Library › Emulators*: pick each system's emulator, sign in to ScreenScraper, and choose your ES-DE folder if you have one.
+4. *Library › Get Apps*: install the emulators you need.
+5. *Library › Emulators*: pick each system's emulator, sign in to ScreenScraper, and choose your ES-DE folder if you have one.
 
 ## Building
 
@@ -35,6 +37,7 @@ Every push to `retroarch-launch` builds a signed ARM64 APK and publishes it as a
 
 - **[slot. for Android](https://github.com/Baggio94/slot-for-android)** by Baggio94, the port D-Slot is built on, and **[slot.](https://slot-cfw.fyi/)**, the original it ports. D-Slot is unofficial and not affiliated with either.
 - Console pictures on the shelves page: the **[Aura](https://github.com/Siddy212/aura-es-de)** ES-DE theme by Siddy212, artwork largely by fagnerpc (CC BY-NC-SA; see `assets/consoles/CREDITS.md`).
+- Get Apps reads **[Obtainium](https://github.com/ImranR98/Obtainium)**'s list format; its default list is RJNY's **[Obtainium Emulation Pack](https://github.com/RJNY/Obtainium-Emulation-Pack)**.
 - Emulator launch rules follow **[Argosy](https://github.com/rommapp/argosy-launcher)** and ES-DE.
 - Game art and info: ScreenScraper, libretro-thumbnails, and your own ES-DE scrape.
 

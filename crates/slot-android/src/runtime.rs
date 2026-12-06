@@ -629,7 +629,7 @@ enum ShelfOverlay {
     Romm,
 }
 
-const MENU_TEXT: [&str; 190] = [
+const MENU_TEXT: [&str; 191] = [
     "MENU",                             // 0
     "Library",                          // 1
     "Cart Studio",                      // 2
@@ -825,6 +825,7 @@ const MENU_TEXT: [&str; 190] = [
     "Vignette",                           // 187, home consoles: darker edges
     "Curvature",                          // 188, home consoles: a curved tube
     "Emulators",                          // 189, Library: built-in cores or RetroArch
+    "Get Apps",                           // 190, Library: install and update apps (Obtainium lists)
 ];
 
 /// Settings > Systems, top to bottom.
@@ -1586,16 +1587,18 @@ fn percent_value(percent: u8) -> usize {
 /// Library: ROM folder, RomM, BIOS, Save and State folders, Share Saves,
 /// Refresh. Seven rows: the page scrolls, six shown (Siham 2026-11-09).
 /// Library, seven rows (Siham 2026-11-16, slot. 2.5; Emulators added in
-/// the Dmussi fork): slot. Folder, ROM, BIOS, Saves & States, Emulators,
-/// RomM Server, Refresh Library.
-const LIBRARY_ROWS: [usize; 7] = [149, 6, 24, 150, 189, 135, 9];
+/// the Dmussi fork, Get Apps in D-Slot): D-Slot Folder, ROM, BIOS, Saves &
+/// States, Emulators, Get Apps, RomM Server, Refresh Library.
+const LIBRARY_ROWS: [usize; 8] = [149, 6, 24, 150, 189, 190, 135, 9];
 const LIBRARY_SLOT_ROW: usize = 0;
 const LIBRARY_SAVES_ROW: usize = 3;
 /// Emulators: which systems slot. plays itself and which it hands to the
 /// player's own RetroArch (MainActivity's UI action 90, its window).
 const LIBRARY_EMULATORS_ROW: usize = 4;
-const LIBRARY_ROMM_ROW: usize = 5;
-const LIBRARY_REFRESH_ROW: usize = 6;
+/// Get Apps: emulators and other apps from Obtainium lists (UI action 91).
+const LIBRARY_GET_APPS_ROW: usize = 5;
+const LIBRARY_ROMM_ROW: usize = 6;
+const LIBRARY_REFRESH_ROW: usize = 7;
 /// Library > Saves & States: Save Folder, Save State Folder, Share Core
 /// Saves, Sync Saves with RomM.
 const SAVES_ROWS: [usize; 5] = [7, 8, 79, 152, 174];
@@ -5476,6 +5479,7 @@ impl Engine {
                                     // Emulators: a window over Library, which
                                     // sends ExternalReturn when it closes.
                                     LIBRARY_EMULATORS_ROW => Some(90),
+                                    LIBRARY_GET_APPS_ROW => Some(91),
                                     LIBRARY_REFRESH_ROW => Some(2),
                                     _ => None,
                                 } {

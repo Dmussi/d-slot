@@ -1327,6 +1327,12 @@ class MainActivity : Activity() {
                     nativeExternalReturn()
                     SlotLog.e(TAG, "Cannot open Emulators", error)
                 }
+                91 -> try {
+                    AppStore.openWindow(this@MainActivity) { nativeExternalReturn() }
+                } catch (error: Exception) {
+                    nativeExternalReturn()
+                    SlotLog.e(TAG, "Cannot open Get Apps", error)
+                }
                 70 -> slotFolder.choose()
                 71 -> {
                     if (!RommSaves.toggle(this@MainActivity)) {
