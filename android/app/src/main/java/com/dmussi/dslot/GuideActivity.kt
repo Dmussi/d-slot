@@ -486,8 +486,8 @@ class GuideActivity : Activity() {
             // What D-Slot can see for itself, on every "not answering".
             val seen = (if (portHeld) "Seen from D-Slot: something is listening on RetroArch's command " +
                 "port, but it sent no answer. Try Save state: the buttons may still work."
-                else "Seen from D-Slot: nothing is listening on RetroArch's command port (55355).") +
-                " (D-Slot $build)"
+                else "Seen from D-Slot: nothing is listening on RetroArch's command port (55355)." +
+                    oldRetroArchNote()) + " (D-Slot $build)"
             text = when {
                 !fixing -> "$FIX_OFFER_NOTE\n$seen"
                 last == null -> "$FIX_ON_NOTE\n$seen"
@@ -520,6 +520,19 @@ class GuideActivity : Activity() {
                 else showLink(Link.OFF, controlsStatus?.text?.toString() ?: NOT_ANSWERING)
             }
         }
+    }
+
+    /** RetroArch's release builds for Android up to 1.22.2 were made
+     *  without the command interface (their Android.mk has HAVE_NETWORK_CMD
+     *  but not HAVE_COMMAND): the switch is in the menu and does nothing. */
+    private fun oldRetroArchNote(): String {
+        val version = try {
+            RetroArchLaunch.chosenPackage(this)?.let { packageManager.getPackageInfo(it, 0).versionName }
+        } catch (_: Exception) { null } ?: return ""
+        val parts = version.split('.').map { it.takeWhile(Char::isDigit).toIntOrNull() ?: 0 }
+        val old = parts.getOrElse(0) { 0 } == 1 && parts.getOrElse(1) { 0 } <= 22
+        return if (old) " Your RetroArch is $version: its release builds for Android leave Network " +
+            "Commands out, so the switch does nothing. RetroArch's nightly build has them." else ""
     }
 
     private fun toggleFix() {
