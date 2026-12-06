@@ -181,6 +181,12 @@ internal object RetroArchLaunch {
             val current = present.indexOf(chosenPackage(activity)).coerceAtLeast(0)
             dialog.addChoice("RETROARCH", present, current) { setPackage(activity, present[it]) }
         }
+        if (SecondScreen.available(activity)) {
+            dialog.addChoice("SECOND SCREEN", listOf("Off", "Cart & info"),
+                if (SecondScreen.enabled(activity)) 1 else 0) {
+                SecondScreen.setEnabled(activity, it == 1)
+            }
+        }
         val values = listOf("Built-in", "RetroArch")
         for ((platform, name) in SYSTEM_NAMES) {
             val on = usesRetroArch(activity, platform)

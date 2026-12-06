@@ -63,6 +63,7 @@ pub extern "system" fn Java_fyi_slot_konkr_MainActivity_nativeSurfaceCreated(
         PLAYING.store(false, Ordering::Release);
         CAROUSEL_QUIET.store(false, Ordering::Release);
         *WARM_ROM_URI.lock().unwrap_or_else(|e|e.into_inner()) = None;
+        *SELECTED_CART.lock().unwrap_or_else(|e|e.into_inner()) = None;
         SAMPLE_RATE.store(0, Ordering::Release);
         let (version, snapshot) = {
             let state = LIBRARY.lock().unwrap_or_else(|err| err.into_inner());
@@ -577,6 +578,18 @@ pub extern "system" fn Java_fyi_slot_konkr_MainActivity_nativeWarmRomCandidate(
     WARM_ROM_URI.lock().unwrap_or_else(|e|e.into_inner())
         .clone()
         .and_then(|path|env.new_string(path).ok())
+        .map_or(std::ptr::null_mut(),|value|value.into_raw())
+}
+
+/// The shelf's selected cart for SecondScreen: "platform\ttitle\turi", or
+/// null in a game, a menu, or before the shelf draws.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_fyi_slot_konkr_MainActivity_nativeSelectedCart(
+    env: JNIEnv<'_>, _this: JObject<'_>,
+) -> jstring {
+    SELECTED_CART.lock().unwrap_or_else(|e|e.into_inner())
+        .clone()
+        .and_then(|line|env.new_string(line).ok())
         .map_or(std::ptr::null_mut(),|value|value.into_raw())
 }
 

@@ -162,6 +162,9 @@ class MainActivity : Activity() {
     external fun nativePerformanceStats(): String?
     external fun nativeEmulationDiagnostics(): String?
     external fun nativeShelfIndicatorFlags(): Int
+    /** The shelf's selected cart for a second display (Dmussi fork). */
+    external fun nativeSelectedCart(): String?
+    private val secondScreen by lazy { SecondScreen(this) { nativeSelectedCart() } }
     external fun nativeSetShelfStatus(code: Int)
     external fun nativeSetScanProgress(done: Int, total: Int)
     external fun nativeSetLibrary(json: String): Int
@@ -1307,7 +1310,11 @@ class MainActivity : Activity() {
                 16 -> requestLinkWifi()
                 17 -> toggleShareGbaSaves()
                 90 -> try {
-                    RetroArchLaunch.openWindow(this@MainActivity) { nativeExternalReturn() }
+                    RetroArchLaunch.openWindow(this@MainActivity) {
+                        secondScreen.stop()
+                        secondScreen.start()
+                        nativeExternalReturn()
+                    }
                 } catch (error: Exception) {
                     nativeExternalReturn()
                     SlotLog.e(TAG, "Cannot open Emulators", error)
@@ -5170,6 +5177,9 @@ class MainActivity : Activity() {
     private var homeHoldPause = false
 
     override fun onPause() {
+        // Let go of a second display, so an emulator slot. hands a game to
+        // (melonDS, Azahar, RetroArch) can draw on both screens.
+        secondScreen.stop()
         stopRumble()
         if (RgRotate.device && rotateMiddleDown) {
             homeHoldPause = true
@@ -5232,6 +5242,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         reportTouchscreen()
+        secondScreen.start()
         if (updateAfterPermission) {
             updateAfterPermission = false
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls()) {
