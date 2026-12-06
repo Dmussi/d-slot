@@ -30,7 +30,8 @@ import java.io.File
 internal class SecondScreen(
     private val activity: Activity,
     private val selected: () -> String?,
-    /** A system's console picture (PNG) by its shelf key, or null. */
+    /** A system's picture by its shelf key: the console's photo, else its
+     *  controller picture, or null. */
     private val console: (String) -> ByteArray?,
 ) : DisplayManager.DisplayListener {
     private val displays = activity.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
@@ -360,9 +361,8 @@ internal class SecondScreen(
             if (::picture.isInitialized) render()
         }
 
-        /** The shelves page's highlighted shelf: its console (or the
-         *  picture of an ES-DE theme the player installed) beside its
-         *  numbers and what the system is. */
+        /** The shelves page's highlighted shelf: a photo of its console
+         *  beside its numbers and what the system is. */
         private fun renderSystem(current: SystemSelection, mine: Int) {
             picture.visibility = View.GONE
             factsScroll.visibility = View.GONE
@@ -386,15 +386,9 @@ internal class SecondScreen(
                     // Let the highlight settle on a shelf first.
                     try { Thread.sleep(150L) } catch (_: InterruptedException) { return@execute }
                     if (mine != token) return@execute
-                    // The console itself (the player's ES-DE theme, else
-                    // fetched once and kept), else its controller.
-                    val scene = try {
-                        EsdeMedia.systemPicture(app, current.dir) ?: SystemArt.picture(app, current.dir)
-                    } catch (_: Throwable) { null }
-                    val bitmap = scene?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
-                        ?.let { SystemArt.trimmed(it) }
-                        ?: try { console(current.dir) } catch (_: Throwable) { null }
-                            ?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+                    // The console's photo, else its controller picture.
+                    val bitmap = try { console(current.dir) } catch (_: Throwable) { null }
+                        ?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
                     val played = systemPlayed(app, current.dir)
                     val format = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM)
                     val text = SystemFacts.text(facts, current.games, played) { at ->

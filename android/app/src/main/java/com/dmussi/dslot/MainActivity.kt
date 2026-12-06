@@ -141,13 +141,14 @@ class MainActivity : Activity() {
     /** The shelf's selected cart for a second display (Dmussi fork). */
     external fun nativeSelectedCart(): String?
     external fun nativeConsolePng(dir: String, light: Boolean): ByteArray?
+    external fun nativeConsolePhoto(dir: String): ByteArray?
     /** Every game of the library for Search, "rack\tsystem\ttitle\turi" a
      *  line, as dslot-android listed it when Search opened. */
     external fun nativeSearchIndex(): String?
     /** Moves the shelf to this game (Search): queued for the renderer. */
     external fun nativeSelectCart(uri: String)
     private val secondScreen by lazy {
-        SecondScreen(this, { nativeSelectedCart() }) { dir -> nativeConsolePng(dir, false) }
+        SecondScreen(this, { nativeSelectedCart() }) { dir -> nativeConsolePhoto(dir) ?: nativeConsolePng(dir, false) }
     }
     private var esdeLabelsChecked = false
     external fun nativeSetShelfStatus(code: Int)

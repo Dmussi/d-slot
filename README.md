@@ -39,7 +39,7 @@ Every push to `retroarch-launch` builds a signed ARM64 APK and publishes it as a
 - **[slot. for Android](https://github.com/Baggio94/slot-for-android)** by Baggio94, the port D-Slot is built on, and **[slot.](https://slot-cfw.fyi/)**, the original it ports. D-Slot is unofficial and not affiliated with either.
 - Console pictures on the shelves page: the **[Aura](https://github.com/Siddy212/aura-es-de)** ES-DE theme by Siddy212, artwork largely by fagnerpc (CC BY-NC-SA; see `assets/consoles/CREDITS.md`).
 - Get Apps reads **[Obtainium](https://github.com/ImranR98/Obtainium)**'s list format; its default list is RJNY's **[Obtainium Emulation Pack](https://github.com/RJNY/Obtainium-Emulation-Pack)**.
-- The second screen's system pictures are fetched, not shipped, from the **[Colorful Pop](https://github.com/RobZombie9043/colorful-pop-es-de)** ES-DE theme by RobZombie9043, after viking's Colorful.
+- The second screen's console photos are **Evan Amos**'s photographs from Wikimedia Commons, which he released into the public domain (`assets/consoles/photos/PHOTOS.md`).
 - Emulator launch rules follow **[Argosy](https://github.com/rommapp/argosy-launcher)** and ES-DE.
 - Game art and info: ScreenScraper, libretro-thumbnails, and your own ES-DE scrape.
 

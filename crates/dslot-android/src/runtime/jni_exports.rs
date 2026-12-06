@@ -365,6 +365,19 @@ pub extern "system" fn Java_com_dmussi_dslot_MainActivity_nativeConsolePng(
         .map_or(std::ptr::null_mut(), |array| array.into_raw())
 }
 
+/// A photo of a system's console (WebP, assets/consoles/photos) by its
+/// shelf key, or null when D-Slot has none.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_dmussi_dslot_MainActivity_nativeConsolePhoto(
+    mut env: JNIEnv<'_>, _this: JObject<'_>, dir: JString<'_>,
+) -> jni::sys::jbyteArray {
+    let name: Option<String> = env.get_string(&dir).ok().map(|s| s.to_string_lossy().into_owned());
+    name.and_then(|name| Platform::parse(&name))
+        .and_then(dslot_ui::consoles::console_photo)
+        .and_then(|photo| env.byte_array_from_slice(photo).ok())
+        .map_or(std::ptr::null_mut(), |array| array.into_raw())
+}
+
 /// Search chose a game: queued for the renderer, which moves the shelf.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_dmussi_dslot_MainActivity_nativeSelectCart(

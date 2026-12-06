@@ -63,6 +63,36 @@ pub fn console_ink_png(platform: Platform) -> Option<&'static [u8]> {
     })
 }
 
+/// A photo of the console itself (WebP), for the second screen's system
+/// page: Evan Amos's public-domain photographs (assets/consoles/photos,
+/// PHOTOS.md there; tools/console-photos). None for a system without one,
+/// which shows its controller picture instead.
+pub fn console_photo(platform: Platform) -> Option<&'static [u8]> {
+    Some(match platform {
+        Platform::Gba => include_bytes!("../../../assets/consoles/photos/GBA.webp"),
+        Platform::Gb => include_bytes!("../../../assets/consoles/photos/GB.webp"),
+        Platform::Gbc => include_bytes!("../../../assets/consoles/photos/GBC.webp"),
+        Platform::Nes => include_bytes!("../../../assets/consoles/photos/NES.webp"),
+        Platform::Snes => include_bytes!("../../../assets/consoles/photos/SNES.webp"),
+        Platform::Md => include_bytes!("../../../assets/consoles/photos/MD.webp"),
+        Platform::Sms => include_bytes!("../../../assets/consoles/photos/SMS.webp"),
+        Platform::Gg => include_bytes!("../../../assets/consoles/photos/GG.webp"),
+        Platform::Ngp => include_bytes!("../../../assets/consoles/photos/NGP.webp"),
+        Platform::Ws => include_bytes!("../../../assets/consoles/photos/WS.webp"),
+        Platform::Lynx => include_bytes!("../../../assets/consoles/photos/LYNX.webp"),
+        Platform::NeoGeo => include_bytes!("../../../assets/consoles/photos/NEOGEO.webp"),
+        Platform::Pce => include_bytes!("../../../assets/consoles/photos/PCE.webp"),
+        Platform::Nds => include_bytes!("../../../assets/consoles/photos/NDS.webp"),
+        Platform::N3ds => include_bytes!("../../../assets/consoles/photos/N3DS.webp"),
+        Platform::Psx => include_bytes!("../../../assets/consoles/photos/PSX.webp"),
+        Platform::N64 => include_bytes!("../../../assets/consoles/photos/N64.webp"),
+        Platform::Psp => include_bytes!("../../../assets/consoles/photos/PSP.webp"),
+        Platform::Dc => include_bytes!("../../../assets/consoles/photos/DC.webp"),
+        Platform::Gc => include_bytes!("../../../assets/consoles/photos/GC.webp"),
+        Platform::Pokemini | Platform::Pico8 => return None,
+    })
+}
+
 /// A system's console, decoded: (rgba, width, height).
 pub fn console_face(platform: Platform, light_ground: bool) -> Option<crate::UndoFace> {
     let png = if light_ground { console_ink_png(platform) } else { console_png(platform) }?;
@@ -73,6 +103,14 @@ pub fn console_face(platform: Platform, light_ground: bool) -> Option<crate::Und
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn console_photos_are_webp() {
+        let with = Platform::ALL.into_iter().filter_map(console_photo).inspect(|photo| {
+            assert!(photo.len() > 1000 && &photo[..4] == b"RIFF" && &photo[8..12] == b"WEBP");
+        }).count();
+        assert_eq!(with, Platform::ALL.len() - 2);
+    }
 
     #[test]
     fn every_system_has_its_console() {
