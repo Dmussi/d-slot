@@ -5648,6 +5648,9 @@ mod settings_value_tests {
     fn interface_shelves_reads_scroll_grid_or_off() {
         let mut s = Settings::default();
         let name = |s: &Settings| SETTING_VALUE_NAMES[face(s, SHELVES_LAYOUT_KEY).unwrap()];
+        // A new install starts on the carousel.
+        assert_eq!(name(&s), "CAROUSEL");
+        s.shelves_row = false;
         assert_eq!(name(&s), "SCROLL");
         s.shelves_grid = true;
         assert_eq!(name(&s), "GRID");
@@ -5658,7 +5661,7 @@ mod settings_value_tests {
         s.shelves_off = true;
         assert_eq!(name(&s), "OFF");
         let old: Settings = serde_json::from_str(r#"{"shelves_grid":true}"#).unwrap();
-        assert!(old.shelves_grid && !old.shelves_off);
+        assert!(old.shelves_grid && !old.shelves_off && !old.shelves_row);
     }
 
     #[test]
