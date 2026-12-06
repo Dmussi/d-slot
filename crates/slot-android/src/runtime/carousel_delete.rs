@@ -87,11 +87,7 @@ impl Engine {
                 t.both = true;
                 let shelf = self.shelves.get(self.active);
                 let has_cart = shelf.is_some_and(|s| !s.carts.is_empty());
-                // Splore is no file: there is nothing to delete.
-                if shelf.and_then(|s| s.carts.get(s.index))
-                    .is_some_and(|c| core_selection::is_splore(&c.rom.to_string_lossy())) {
-                    set_message(crate::pico8::SPLORE_KEPT.to_string());
-                } else if has_cart && t.ejecting.is_none() { t.hold = Some(Instant::now()); }
+                if has_cart && t.ejecting.is_none() { t.hold = Some(Instant::now()); }
             }
             return;
         }
@@ -136,7 +132,7 @@ impl Engine {
     /// Every frame on the carousel: the hold ends when it should, the
     /// delete starts once held long enough, the cart leaves.
     pub(super) fn tick_triggers(&mut self) {
-        let idle = self.game.is_none() && !self.inserted && self.progress == 0.0
+        let idle = !self.inserted && self.progress == 0.0
             && matches!(self.overlay, ShelfOverlay::None);
         if !idle {
             self.triggers.hold = None;

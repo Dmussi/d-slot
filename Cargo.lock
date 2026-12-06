@@ -1862,7 +1862,6 @@ dependencies = [
 name = "slot-android"
 version = "0.0.1"
 dependencies = [
- "flate2",
  "jni 0.21.1",
  "libc",
  "lz4_flex",
@@ -1870,14 +1869,11 @@ dependencies = [
  "ring",
  "serde",
  "serde_json",
- "slot-achievements",
  "slot-gfx",
  "slot-power",
- "slot-retro",
  "slot-store",
  "slot-ui",
  "tempfile",
- "ureq",
 ]
 
 [[package]]

@@ -128,7 +128,6 @@ internal object RomLibrary {
         )
 
         val found = ArrayList<Candidate>()
-        val neoGeoBios = ArrayList<Pair<Uri, String>>()
         while (pending.isNotEmpty()) {
             checkActive()
             if (directories >= MAX_DIRECTORIES || found.size >= MAX_CANDIDATES) {
@@ -171,11 +170,9 @@ internal object RomLibrary {
                     // A disc image is a game only in its system's folder (psx...);
                     // there a .bin is a .cue's track, never a cart of its own.
                     if (!Systems.discFile(extension, dir.disc)) continue
-                    // neogeo.zip / aes.zip next to the games: the Neo Geo's BIOS.
-                    if (Systems.isNeoGeoBios(name)) {
-                        neoGeoBios += DocumentsContract.buildDocumentUriUsingTree(treeUri, id) to name
-                        continue
-                    }
+                    // neogeo.zip / aes.zip next to the games: the Neo Geo's
+                    // BIOS, no cart (its emulator reads it there).
+                    if (Systems.isNeoGeoBios(name)) continue
                     // An arcade folder's other games (CPS, MAME...) are no Neo Geo carts.
                     if (dir.arcade && (extension !in NEOGEO_FILES || !NeoGeoSets.isSet(context, name))) continue
                     if (found.size >= MAX_CANDIDATES) {
@@ -201,14 +198,6 @@ internal object RomLibrary {
                 }
             }
             progress?.invoke(found.size, 0)
-        }
-        for ((uri, name) in neoGeoBios) {
-            try {
-                if (BiosLibrary.stageFromRomFolder(context, uri, name))
-                    android.util.Log.i("SlotKonkr", "Neo Geo BIOS staged from the ROM folder: $name")
-            } catch (error: Exception) {
-                android.util.Log.w("SlotKonkr", "Neo Geo BIOS $name not staged", error)
-            }
         }
         val listedAt = android.os.SystemClock.elapsedRealtime()
         // Bound both open SAF streams and in-flight results. Keep listing
@@ -317,7 +306,7 @@ internal object RomLibrary {
         // A disc image outside its system's folder is nobody's game.
         if (!Systems.discFile(extension, disc)) return null
         val resolver = context.contentResolver
-        // neogeo.zip and aes.zip are the Neo Geo's BIOS (BiosLibrary), not games.
+        // neogeo.zip and aes.zip are the Neo Geo's BIOS, not games.
         if (Systems.isNeoGeoBios(name)) return null
         // Keep the shelf title identical to the RetroArch save basename.
         val title = Systems.titleOf(name).trim().take(200)

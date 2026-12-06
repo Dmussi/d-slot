@@ -456,7 +456,7 @@ impl Engine {
     }
 
     pub(super) fn prepare_shelves_grid(&mut self) {
-        if self.game.is_some() || self.inserted || self.progress > 0.0 { return; }
+        if self.inserted || self.progress > 0.0 { return; }
         let open = matches!(self.overlay, ShelfOverlay::Shelves { .. });
         if !open { return; }
         if self.shelf_grid_order().is_empty() {
@@ -1062,7 +1062,7 @@ mod tests {
                         engine.overlay = ShelfOverlay::Shelves { rack: on as usize };
                         engine.shelves_grid.opened = None;
                         for _ in 0..140 {
-                            engine.draw(0, || {});
+                            engine.draw(0);
                             std::thread::sleep(std::time::Duration::from_millis(12));
                         }
                         let rgba = engine.gpu.read_frame();

@@ -234,12 +234,11 @@ internal class SlotFolder(private val activity: MainActivity) {
     fun syncProgress(): IntArray? =
         if (syncRunning && (syncTotal > 0 || syncAsked)) intArrayOf(syncDone, syncTotal) else null
 
-    /** Runs [block] once no game is on (a window, the ROM picker, a reload
-     *  never land on a game, beta38). */
+    /** Runs [block] unless D-Slot is closing (a window, the ROM picker or a
+     *  reload; no game ever plays inside D-Slot). */
     private fun whenFree(block: () -> Unit) {
         if (activity.isDestroyed) return
-        if (!activity.nativeIsPlaying()) block()
-        else activity.window.decorView.postDelayed({ whenFree(block) }, 2_000L)
+        block()
     }
 
     /** Waits, at most [millis], for the copy under way, so a game starts from
@@ -571,10 +570,9 @@ internal class SlotFolder(private val activity: MainActivity) {
                 whenFree {
                     if (report.changedPrivate) activity.nativeReloadAll()
                     // Scenario D1: the ROM folder next to it, if this handheld has
-                    // none, then its BIOS folder (3.0.1-beta12).
+                    // none (3.0.1-beta12).
                     val roms = json?.optString("roms")?.takeIf { it.isNotBlank() }
-                    val bios = json?.optString("bios")?.takeIf { it.isNotBlank() }
-                    if (roms != null || bios != null) activity.suggestRomFolder(roms, bios)
+                    if (roms != null) activity.suggestRomFolder(roms)
                     // Scenario A10: the old folder, once the new one is complete.
                     val (oldTree, oldDoc) = old
                     if (first && oldTree != null && oldDoc != null && oldDoc != doc) offerToClear(oldTree, oldDoc)
@@ -701,7 +699,7 @@ internal class SlotFolder(private val activity: MainActivity) {
                     val ok = try {
                         runSync(pull && activity.nativeCanRefreshLibrary(), announce = announce, scope = scope,
                             shouldYield = { queued.get() != 0 || launchPending.get() > 0 ||
-                                saveCopyQueued.get() || activity.nativeIsPlaying() },
+                                saveCopyQueued.get() },
                             onYield = { yielded = true })
                     } catch (error: Exception) {
                         SlotLog.w(TAG, "Secondary folder copy failed", error); false
@@ -710,8 +708,7 @@ internal class SlotFolder(private val activity: MainActivity) {
                         ui {
                             fun resumeCopy() {
                                 if (activity.isDestroyed || tree() != expectedTree) { finished(false); return }
-                                if (activity.nativeIsPlaying()) activity.window.decorView.postDelayed({ resumeCopy() }, 500L)
-                                else enqueue()
+                                enqueue()
                             }
                             resumeCopy()
                         }

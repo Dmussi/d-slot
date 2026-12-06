@@ -77,7 +77,6 @@ internal class SlotStatusIndicators(
     private val sleep = StatusGlyph(host, StatusGlyph.MOON)
     private val basicsync = StatusGlyph(host, StatusGlyph.SYNC)
     private val syncthing = StatusGlyph(host, StatusGlyph.SYNCTHING)
-    private val ra = StatusGlyph(host, StatusGlyph.TROPHY)
     private val wifi = StatusGlyph(host, StatusGlyph.WIFI)
     private val bluetooth = StatusGlyph(host, StatusGlyph.BLUETOOTH)
     private val worker = Executors.newSingleThreadExecutor { task ->
@@ -115,7 +114,6 @@ internal class SlotStatusIndicators(
     private var lastHealthPoll = 0L
     private var lastBasicRequest = 0L
     private var lastBasicResponse = 0L
-    private var raAccountConfigured = false
     private var installedSleep = false
     @Volatile private var observedSleepRunning = false
     @Volatile private var sleepApiKnown = false
@@ -138,7 +136,6 @@ internal class SlotStatusIndicators(
         add(left, sleep)
         add(left, basicsync)
         add(left, syncthing)
-        add(left, ra)
         add(right, wifi)
         add(right, bluetooth)
         frame.addView(left, FrameLayout.LayoutParams(-2, iconSize, Gravity.TOP or Gravity.START).apply {
@@ -320,9 +317,6 @@ internal class SlotStatusIndicators(
       catch (_: RuntimeException) { false }
 
     private fun refreshInstalled() {
-        // Presence means an account is registered. Network status only belongs
-        // in the actual game-launch notice, not on this top-shelf icon.
-        raAccountConfigured = RaAccount.configuredUser(host.filesDir) != null
         installedSleep = installed("com.med.sleepmanager")
         if (installedSleep) {
             requestSleepStatus()
@@ -451,7 +445,7 @@ internal class SlotStatusIndicators(
         val runningOnly = flags and 128 != 0
         place(flags and 32 != 0, flags and 64 != 0, (flags shr 10) and 0xff, (flags shr 18) and 0xff)
         val darkInk = flags and 256 != 0
-        for (glyph in listOf(sleep, basicsync, syncthing, ra, wifi, bluetooth)) glyph.darkInk = darkInk
+        for (glyph in listOf(sleep, basicsync, syncthing, wifi, bluetooth)) glyph.darkInk = darkInk
         val radios = flags and 6 != 0
         val now = SystemClock.elapsedRealtime()
         if (now - lastStatePoll >= 3000L || lastStatePoll == 0L) {
@@ -481,11 +475,8 @@ internal class SlotStatusIndicators(
                     now - lastBasicResponse < 45000L)
             val syncthingUp = syncthingRunning && forkHealthAttributable
             show(syncthing, installedSyncthing && (!runningOnly || syncthingUp), syncthingUp)
-            // Only the account's configured/unconfigured state matters here.
-            // Display the SAME trophy online and offline.
-            show(ra, raAccountConfigured)
         } else {
-            for (v in listOf(sleep, basicsync, syncthing, ra)) v.visibility = View.GONE
+            for (v in listOf(sleep, basicsync, syncthing)) v.visibility = View.GONE
         }
 
         if (radios) {

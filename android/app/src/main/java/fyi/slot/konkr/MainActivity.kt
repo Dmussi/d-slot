@@ -1,27 +1,14 @@
 package fyi.slot.konkr
 
 import android.app.Activity
-import android.content.ContentValues
 import android.content.Context
-import android.media.AudioAttributes
-import android.media.AudioFormat
-import android.media.AudioTrack
-import android.media.AudioTimestamp
-import android.media.PlaybackParams
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.Build
 import android.os.SystemClock
 import android.os.BatteryManager
-import android.os.VibrationEffect
-import android.os.Vibrator
-import android.hardware.Sensor
-import android.hardware.SensorEvent
-import android.hardware.SensorEventListener
-import android.hardware.SensorManager
 import android.content.IntentFilter
-import android.provider.MediaStore
 import android.util.AtomicFile
 import java.io.File
 import java.util.concurrent.CountDownLatch
@@ -37,17 +24,13 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import android.graphics.BitmapFactory
 import java.io.ByteArrayOutputStream
-import android.view.Gravity
 import android.widget.FrameLayout
 import android.widget.TextView
 import android.widget.Toast
-import android.widget.EditText
 import android.net.Uri
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
-import android.net.wifi.WifiManager
-import java.net.Inet4Address
 import org.json.JSONObject
 import org.json.JSONArray
 import java.util.concurrent.ConcurrentHashMap
@@ -56,7 +39,6 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import android.opengl.GLES20
 import android.opengl.GLSurfaceView
-import android.view.Choreographer
 import android.os.Bundle
 import android.util.Log
 import android.hardware.input.InputManager
@@ -87,12 +69,7 @@ class MainActivity : Activity() {
         private const val LAUNCH_WITH_ACTION = 100
         /** The menu's Search (runtime.rs SEARCH_ACTION). */
         private const val SEARCH_ACTION = 120
-        // Same bits as slot_retro::sensors.
-        private const val SENSOR_ACCELEROMETER = 1
-        private const val SENSOR_GYROSCOPE = 2
-        private const val SENSOR_LIGHT = 4
         private const val FOLDER_REQUEST = 4701
-        private const val BIOS_REQUEST = 4702
         private const val SAVE_REQUEST = 4703
         private const val STATE_REQUEST = 4704
         private const val THEME_REQUEST = 4705
@@ -109,7 +86,6 @@ class MainActivity : Activity() {
         private const val AUTO_LABELS_PER_PULSE = 32
         private const val BIOS_ROOT = "bios_root_uri"
         private const val SAVE_ROOT = "saves_root_uri"
-        private const val SHARE_GBA_SAVES = "share_gba_saves"
         private const val STATE_ROOT = "states_root_uri"
         private const val ROM_CACHE_NAME = "rom-library-cache-v1.json"
         private const val ROM_CACHE_SCHEMA = 1
@@ -137,10 +113,6 @@ class MainActivity : Activity() {
     external fun nativeSetPanelSize(width: Int, height: Int)
     external fun nativeSetDevice(name: String, model: String)
     external fun nativeDrawFrame(vsyncFrameNs: Long)
-    // Beta9 optional actual display present timestamp via EGL. Read-only.
-    external fun nativeEglPresentationReset()
-    external fun nativeEglPresentationTick(pressedNs: Long)
-    external fun nativeEglPresentationReport(): String
     external fun nativeKey(code: Int, pressed: Boolean)
     external fun nativeTouch(action: Int, x: Float, y: Float, timeMs: Long)
     external fun nativeUpdateProgress(percent: Int)
@@ -165,8 +137,6 @@ class MainActivity : Activity() {
     external fun nativeControllers(json: String)
     external fun nativeResetInput()
     external fun nativeExternalReturn()
-    external fun nativePerformanceStats(): String?
-    external fun nativeEmulationDiagnostics(): String?
     external fun nativeShelfIndicatorFlags(): Int
     /** The shelf's selected cart for a second display (Dmussi fork). */
     external fun nativeSelectedCart(): String?
@@ -185,15 +155,11 @@ class MainActivity : Activity() {
         isRetroidPocketClassic: Boolean)
     external fun nativePollLaunchUri(): String?
     external fun nativeLaunchWaiting(): Boolean
-    external fun nativeGameReady(uri: String, path: String)
     external fun nativeGameError(uri: String, message: String)
-    external fun nativeExitGame()
     external fun nativeSuspend()
     external fun nativePresentationResume()
     external fun nativeMenuPalette(): Long
     external fun nativeMenuDarkInk(): Int
-    external fun nativeIsPlaying(): Boolean
-    external fun nativeGameUnpaused(): Boolean
     external fun nativeSlotButtonReleased(held: Boolean)
     external fun nativeLidCover(closed: Boolean)
     /** The lid, with no cover animation (opened straight out of sleep). */
@@ -204,33 +170,11 @@ class MainActivity : Activity() {
     external fun nativeRotateDelays(): IntArray
     external fun nativeRotateSleepState(state: Int)
     external fun nativeCarouselQuiet(): Boolean
-    external fun nativeWarmRomCandidate(): String?
     external fun nativeCanRefreshLibrary(): Boolean
-    external fun nativeAudioClockCounters(): LongArray
-    external fun nativeAudioSampleRate(): Int
-    // RETROARCH pacing: panel refresh (mHz) and AudioTrack fill for rate control.
-    external fun nativeSetDisplayRefresh(millihz: Int)
-    external fun nativeSetAudioOutputDepth(queuedFrames: Int, capacityFrames: Int)
-    external fun nativeAudioQueuedShorts(): Int
-    external fun nativeSetMgbaLinkRecoveryEnabled(enabled: Boolean)
-    external fun nativeDisplaySyncEnabled(): Boolean
-    // Frame Pacing NATIVE: the game wants the swap-paced loop (RetroArch's own).
-    external fun nativeRaSwapLoop(): Boolean
-    external fun nativeAudioSpeedPermille(): Int
-    external fun nativeFastAudioSupported(supported: Boolean)
-    external fun nativeReadAudioInto(samples: ShortArray): Int
     external fun nativePollMessage(): String?
-    external fun nativePollRaNotice(): String?
-    external fun nativeRaStatus(): String?
-    external fun nativeRaNetworkAvailable()
-    external fun nativeRaAccountConfigured()
-    external fun nativeRaPrefetchHash(hash: String, console: Int)
-    external fun nativeRaFlushReady(): Boolean
-    external fun nativeRaStopReady(): Boolean
     external fun nativeSystemStatus(clock: String, batteryPercent: Int, charging: Boolean)
     external fun nativeSystemDate(date: String)
     external fun nativePollUiAction(): Int
-    external fun nativeTakeScreenshot(): ByteArray?
     external fun nativeUpdateStatus(status: Int, installed: String, available: String, automatic: Boolean)
     external fun nativeReloadVisualAssets()
     external fun nativePollCartLabelUri(): String?
@@ -249,37 +193,13 @@ class MainActivity : Activity() {
     external fun nativePollDeleteRequest(): String?
     external fun nativeGameDeleted(uri: String, ok: Boolean)
     external fun nativePollCartSfx(): Int
-    external fun nativePollRumbleStrength(): Int
-    external fun nativeSensorsAvailable(mask: Int)
-    external fun nativeSensorsWanted(): Int
-    external fun nativeSensorEvent(sensor: Int, x: Float, y: Float, z: Float, timestampNs: Long)
     external fun nativeCoreForUri(uri: String): String
     /** A Neo Geo cart's .neo, when its game is also a .zip set, else "". */
     external fun nativeTwinUri(uri: String): String
-    external fun nativePlayOnPico8(filename: String)
-    external fun nativePollSaveFlush(): String?
-    external fun nativeSetNextResumeMode(mode: Int)
-    // The renderer requests LAN only when Host/Join is selected. It never
-    // touches WifiManager, Android UI or permissions from the GL thread.
-    external fun nativeLinkPeerRomDecision(choice: Int)
-    external fun nativeLinkPeerLabel(): String?
-    // Internet Multiplayer: the room-code message to hand to the share sheet.
-    external fun nativeLinkShareText(): String?
-    external fun nativeLinkNetworkReady(ipv4: String)
-    external fun nativeLinkNetworkError(reason: String)
-    external fun nativeLinkNeedsMulticast(): Boolean
-    external fun nativeLinkActive(): Boolean
-    external fun nativeHomeNetplayActive(): Boolean
 
     private var pendingCartLabelUri: String? = null
     private lateinit var cartSounds: CartSounds
     private val scanner = Executors.newSingleThreadExecutor()
-    /** Saves Splore's favourites in the ROM folder; see Pico8Favourites. */
-    private val pico8Worker = Executors.newSingleThreadExecutor()
-    private var pico8Favourites: android.os.FileObserver? = null
-    // Accessed only by the PICO-8 worker: never nag a read-only ROM library
-    // unless Splore has a favourite waiting to be imported.
-    private var pico8ReadOnlyWarned: String? = null
     /** Folder scans asked and not finished. */
     private val scansRunning = AtomicInteger()
     /** RomM's downloads that came during a folder scan: added once it ends,
@@ -307,12 +227,6 @@ class MainActivity : Activity() {
     private lateinit var taskIndicators: SlotShelfTaskIndicators
     private lateinit var libraryRefreshIndicator: SlotLibraryRefreshIndicator
     private lateinit var autoLabelIndicator: SlotAutoLabelIndicator
-    private val raLoginWorker = Executors.newSingleThreadExecutor()
-    private val screenshotWorker = Executors.newSingleThreadExecutor()
-    private val raSmartWorker = Executors.newSingleThreadExecutor { runnable ->
-        Thread(runnable, "slot-ra-smart-cache").apply { priority = Thread.MIN_PRIORITY }
-    }
-    private val raSmartRunning = AtomicBoolean(false)
     private val gameLoader = Executors.newSingleThreadExecutor()
     /** The copies of a game's saves to the RetroArch folders, after its
      *  save (3.2 perf): one at a time, in order, on their own worker. A
@@ -326,16 +240,8 @@ class MainActivity : Activity() {
     private val exportsPending = java.util.concurrent.ConcurrentHashMap<String, Int>()
     private val exportsLock = Object()
 
-    private fun exportKey(target: RetroArchStorage.Target) = target.stem.lowercase(java.util.Locale.ROOT)
 
-    private fun exportQueued(key: String) = synchronized(exportsLock) {
-        exportsPending.merge(key, 1, Int::plus)
-    }
 
-    private fun exportDone(key: String) = synchronized(exportsLock) {
-        exportsPending.computeIfPresent(key) { _, n -> if (n <= 1) null else n - 1 }
-        exportsLock.notifyAll()
-    }
 
     /** Waits until [key]'s exports (or every game's, with null) are done:
      *  its save is in the folders before the launch reads them. */
@@ -403,7 +309,7 @@ class MainActivity : Activity() {
         else if (manualArtworkRefresh.get() && autoLabelsRunning.get()) {
             tasks.add(TaskPill.Task(TaskPill.LABELS, "LABELS", -1f))
         }
-        TaskPill.spec(tasks, nativeIsPlaying())?.let { nativeSetTaskPill(it) }
+        TaskPill.spec(tasks, false)?.let { nativeSetTaskPill(it) }
     }
 
     private fun rommLater(target: RetroArchStorage.Target, upload: Boolean, work: () -> String?) {
@@ -431,11 +337,6 @@ class MainActivity : Activity() {
             SlotLog.w(TAG, "RomM save work not queued", error)
         }
     }
-    // Optional I/O must never delay a real ROM launch or pending save exports.
-    private val romWarmWorker = Executors.newSingleThreadExecutor { task ->
-        Thread(task, "slot-kpa-rom-warm").apply { priority = Thread.MIN_PRIORITY }
-    }
-    private val warmedCandidate = java.util.concurrent.atomic.AtomicReference<String?>(null)
     /** Cart Studio's art requests: one cart's real label and logo at a time. */
     private val studioArtWorker = Executors.newSingleThreadExecutor()
     private val autoLabelsWorker = Executors.newSingleThreadExecutor { task ->
@@ -446,7 +347,6 @@ class MainActivity : Activity() {
     private val artworkRefreshRequested = AtomicBoolean(false)
     private val manualArtworkRefresh = AtomicBoolean(false)
     private val manualRefreshSerial = AtomicInteger(0)
-    private val manualBiosFailed = AtomicBoolean(false)
     private val manualCatalogueFailed = AtomicBoolean(false)
     private val manualOfflineNotice = AtomicBoolean(false)
     private val autoLabelsNeedSync = AtomicBoolean(false)
@@ -461,8 +361,6 @@ class MainActivity : Activity() {
     /** The network was validated at its last change (onCapabilitiesChanged). */
     @Volatile private var labelsNetworkValidated = false
     @Volatile private var autoLabelsLastProgress = -1L
-    /** Last pulse's game state: leaving a game resumes the label passes. */
-    private var autoLabelsWasPlaying = false
     // Paint fresh labels only when all moving carts and pending GPU uploads
     // have settled. The renderer's manual reload path is synchronous.
     private val autoLabelUpdates = java.util.concurrent.ConcurrentLinkedQueue<String>()
@@ -470,7 +368,6 @@ class MainActivity : Activity() {
      *  gives them, kept until each is on its cart, whether the games reach
      *  the shelf by an add or by a folder scan (Siham 2026-11-16). */
     private val rommLabels = java.util.concurrent.ConcurrentHashMap<String, Pair<File, String>>()
-    private val activeTargets = ConcurrentHashMap<String, RetroArchStorage.Target>()
     private val uiHandler = Handler(Looper.getMainLooper())
     private val romm: RommPage by lazy {
         RommPage(this) {
@@ -696,41 +593,18 @@ class MainActivity : Activity() {
         }
     } catch (_: Exception) { null }
 
-    /** A slot folder's BIOS folder, asked for once its ROM folder is chosen. */
-    private var biosAfterRoms: String? = null
-
     /** Scenario D1: a slot folder from another handheld names its ROM
-     *  folder; with none chosen here, the picker opens right on it, then on
-     *  its BIOS folder when it names one too (3.0.1-beta12). */
-    internal fun suggestRomFolder(path: String?, bios: String?) {
+     *  folder; with none chosen here, the picker opens right on it
+     *  (3.0.1-beta12). */
+    internal fun suggestRomFolder(path: String?) {
         val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
         val volume = slotFolder.volume() ?: return
-        biosAfterRoms = bios?.takeIf { !prefs.contains(BIOS_ROOT) }
-        if (path == null || prefs.getString(ROM_ROOT, null) != null) {
-            suggestBiosFolder()
-            return
-        }
+        if (path == null || prefs.getString(ROM_ROOT, null) != null) return
         SlotToast.makeText(this, "Now choose your ROM folder.", Toast.LENGTH_LONG).show()
         openRomFolderPicker(android.provider.DocumentsContract.buildDocumentUri(
             "com.android.externalstorage.documents", "$volume:$path"))
     }
 
-    /** The slot folder's BIOS folder, the picker opened right on it. A new
-     *  installation is never asked: BIOS are added in Library when wanted
-     *  (Siham 2026-11-25). */
-    private fun suggestBiosFolder() {
-        val path = biosAfterRoms ?: return
-        biosAfterRoms = null
-        // D-Slot's APK has no built-in cores to stage BIOS for (Library has
-        // no BIOS folder row there): the folder isn't asked for.
-        if (!carriesCores) return
-        if (getSharedPreferences(PREFS, MODE_PRIVATE).contains(BIOS_ROOT) || isDestroyed || nativeIsPlaying()) return
-        val volume = slotFolder.volume() ?: return
-        SlotToast.makeText(this, "Now choose your BIOS folder.", Toast.LENGTH_LONG).show()
-        nativeExternalBegin()
-        openBiosFolderPicker(android.provider.DocumentsContract.buildDocumentUri(
-            "com.android.externalstorage.documents", "$volume:$path"))
-    }
 
     /** Install was pressed before Android let slot. install updates: the
      *  download starts once the player comes back with it allowed. */
@@ -741,7 +615,7 @@ class MainActivity : Activity() {
      *  notes (an older release) the install starts at once, as before. */
     private fun showUpdateNotes() {
         val notes = slotUpdater.notes()
-        if (notes.isBlank() || nativeIsPlaying()) { installUpdate(); return }
+        if (notes.isBlank()) { installUpdate(); return }
         var installing = false
         try {
             nativeExternalBegin()
@@ -767,7 +641,6 @@ class MainActivity : Activity() {
     /** Asks Android's "install unknown apps" for slot. first, so the
      *  installer follows the download at once (Siham 2026-11-15). */
     private fun installUpdate() {
-        if (nativeIsPlaying()) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             !packageManager.canRequestPackageInstalls()) {
             try {
@@ -789,7 +662,7 @@ class MainActivity : Activity() {
             }
         }
         slotUpdater.downloadAndInstall { apk ->
-            if (!isDestroyed && resumed && !nativeIsPlaying()) {
+            if (!isDestroyed && resumed) {
                 try {
                     slotUpdater.startInstaller(apk)
                 } catch (error: Exception) {
@@ -801,75 +674,17 @@ class MainActivity : Activity() {
             }
         }
     }
-    private val audioRunning = AtomicBoolean(false)
-    // Each AudioTrack worker owns a unique generation; a stopped or crashed
-    // worker must never resume because a newer game has set audioRunning=true.
-    private val audioWorkerGeneration = AtomicInteger(0)
-    private val audioRetryNotBeforeMs = java.util.concurrent.atomic.AtomicLong(0L)
-    // A single pending wakeup is enough. GLSurfaceView never waits for audio.
-    private var lastEmulationReportPollAt = 0L
     private var lastLibraryStatePoll = 0L
-    @Volatile private var diagnosticAudioUnderruns = 0
-    // Prevent an empty-read 8ms sleep from missing a freshly produced frame.
-    private val audioFrameSignal = java.util.concurrent.Semaphore(0)
-    // Invoked on GLSurfaceView's GL thread after a real core frame has
-    // queued PCM but BEFORE Run-Ahead's speculative frames and GLES
-    // presentation, so the audio worker can write during them.
-    private val earlyPcmWakes = AtomicInteger(0)
-    @Suppress("unused")
-    private fun onNativePcmReady() {
-        if (audioRunning.get() && audioFrameSignal.availablePermits() == 0) {
-            audioFrameSignal.release()
-            earlyPcmWakes.incrementAndGet()
-        }
-    }
-    private val vibrator by lazy { getSystemService(VIBRATOR_SERVICE) as? Vibrator }
-    private var lastRumbleAt = 0L
-    private var lastRumbleAmplitude = 0
-    private var rumbleUntil = 0L
-    private val rumblePulse = object : Runnable {
-        override fun run() {
-            if (!resumed || isDestroyed) { stopRumble(); return }
-            pollRumble()
-            uiHandler.postDelayed(this, if (nativeGameUnpaused()) 16L else 100L)
-        }
-    }
-    // Tilt, gyro and solar cartridges: the core switches sensors on and
-    // Android listens only while it wants them, like RetroArch.
-    private val sensorManager by lazy { getSystemService(SENSOR_SERVICE) as? SensorManager }
-    private val sensorTypes = listOf(
-        SENSOR_ACCELEROMETER to Sensor.TYPE_ACCELEROMETER,
-        SENSOR_GYROSCOPE to Sensor.TYPE_GYROSCOPE,
-        SENSOR_LIGHT to Sensor.TYPE_LIGHT,
-    )
-    private var sensorsListening = 0
-    private val sensorListener = object : SensorEventListener {
-        override fun onSensorChanged(event: SensorEvent) {
-            val sensor = sensorTypes.firstOrNull { it.second == event.sensor.type }?.first ?: return
-            val v = event.values
-            // Differentiate motion using the sample time, not the UI thread's
-            // delivery time: Android can deliver several readings together.
-            nativeSensorEvent(sensor, v[0], v.getOrElse(1) { 0f }, v.getOrElse(2) { 0f }, event.timestamp)
-        }
-        override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) {}
-    }
     @Volatile private var resumed = false
     /** adb's shelf bench (SlotBench): never during a game. */
-    private val bench by lazy { SlotBench(this) { resumed && !nativeIsPlaying() } }
-    private val raSmartForeground = java.lang.Object()
+    private val bench by lazy { SlotBench(this) { resumed } }
     private var carouselDozing = false
     private var lastCarouselHeartbeat = 0L
     // A key may still be queued for the GL thread while the shelf reports
     // quiet: keep rendering every frame until the engine has consumed it.
     private var carouselAwakeUntil = 0L
     private var returnFromSlotChild = false
-    private lateinit var performanceHud: TextView
     private lateinit var shelfStatus: SlotStatusIndicators
-    private var lastPerfPoll = 0L
-    @Volatile private var displaySyncApplied = false
-    // Frame Pacing NATIVE: render continuously and let the blocking buffer
-    // swap pace the core, as RetroArch does.
-    @Volatile private var raSwapLoopApplied = false
     // Last D-pad hat position (-1, 0, 1) of each controller reporting one.
     private val hats = HashMap<Int, IntArray>()
     // Controllers last sent to slot. (nativeControllers), by device id.
@@ -880,76 +695,7 @@ class MainActivity : Activity() {
         override fun onInputDeviceChanged(deviceId: Int) = pushControllers()
     }
     private var stickForwarded = false
-    @Volatile private var latestVsyncFrameNs = 0L
-    // Beta10 read-only Choreographer delivery telemetry (UI thread).
-    // These are UI callbacks, never confirmed display-present timestamps.
-    @Volatile private var latestVsyncSequence = 0L
-    private var previousUiVsyncFrameNs = 0L
-    private val uiVsyncCallbacks = java.util.concurrent.atomic.AtomicLong(0L)
-    private val uiVsyncOver25ms = java.util.concurrent.atomic.AtomicLong(0L)
-    private val uiVsyncOver40ms = java.util.concurrent.atomic.AtomicLong(0L)
-    // RA cached game details can be ready before Slot's seating/CRT sequence
-    // has set PLAYING=true. Hold that notice, then reveal it on actual gameplay.
-    // Distinguish that legitimate startup from a stale notice after eject.
-    private var raLaunchPending = false
-    private var raLaunchRequestedAt = 0L
-    private var raWasPlaying = false
-    private var raPendingGameNotice: RaAchievementOverlay.Notice? = null
 
-    // Only attached while Frame Pacing RESPONSIVE runs a solo game: NATIVE
-    // and the shelf render continuously.
-    private val vsyncCallback = object : Choreographer.FrameCallback {
-        override fun doFrame(frameTimeNanos: Long) {
-            if (!displaySyncApplied || raSwapLoopApplied || !resumed || isDestroyed) return
-            recordVsync(frameTimeNanos)
-            view.requestRender()
-            Choreographer.getInstance().postFrameCallback(this)
-        }
-    }
-    private fun recordVsync(frameTimeNanos: Long) {
-        // One fixed-time record per scheduler VSync; avoid allocations,
-        // network calls, EGL queries and render-policy changes.
-        val previous = previousUiVsyncFrameNs
-        if (previous > 0L && frameTimeNanos > previous) {
-            val uiGap = frameTimeNanos - previous
-            if (uiGap > 25_000_000L) uiVsyncOver25ms.incrementAndGet()
-            if (uiGap > 40_000_000L) uiVsyncOver40ms.incrementAndGet()
-        }
-        previousUiVsyncFrameNs = frameTimeNanos
-        latestVsyncFrameNs = frameTimeNanos
-        latestVsyncSequence++
-        uiVsyncCallbacks.incrementAndGet()
-    }
-    // RETROARCH pacing clocks the core from the panel, so it needs the
-    // current refresh rate (it can change with the display mode).
-    private fun publishDisplayRefresh() {
-        val hz = display?.refreshRate ?: 0f
-        nativeSetDisplayRefresh(if (hz > 0f) (hz * 1000f).toInt() else 0)
-    }
-    private fun updateDisplaySyncMode() {
-        if (!::view.isInitialized) return
-        val enabled = resumed && nativeIsPlaying() && nativeDisplaySyncEnabled()
-        val swapLoop = enabled && nativeRaSwapLoop()
-        if (enabled == displaySyncApplied && swapLoop == raSwapLoopApplied) return
-        if (enabled) publishDisplayRefresh()
-        // Diagnostic-only event: a switch from continuous GL rendering to
-        // Choreographer during the first 100ms of gameplay could explain
-        // an isolated startup hitch. Do not change frame scheduling here.
-        SlotLog.i(TAG, "Game display pacing transition: " +
-            (if (swapLoop) "Swap-paced" else if (enabled) "Choreographer" else "Continuous") +
-            ", playing=${nativeIsPlaying()}")
-        displaySyncApplied = enabled
-        raSwapLoopApplied = swapLoop
-        if (enabled && !swapLoop) {
-            view.renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
-            Choreographer.getInstance().removeFrameCallback(vsyncCallback)
-            Choreographer.getInstance().postFrameCallback(vsyncCallback)
-        } else {
-            Choreographer.getInstance().removeFrameCallback(vsyncCallback)
-            previousUiVsyncFrameNs = 0L
-            view.renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
-        }
-    }
 
     // The engine still runs every frame while animating, scrolling, playing,
     // or preparing cartridge art. A settled shelf is refreshed at 4 Hz for
@@ -974,7 +720,7 @@ class MainActivity : Activity() {
 
     private fun updateCarouselPacing() {
         if (!::view.isInitialized || !resumed) return
-        val canDoze = !displaySyncApplied && !nativeIsPlaying() && nativeCarouselQuiet()
+        val canDoze = nativeCarouselQuiet()
             && SystemClock.uptimeMillis() >= carouselAwakeUntil
         if (!canDoze) {
             if (carouselDozing) wakeCarouselRender()
@@ -1005,231 +751,44 @@ class MainActivity : Activity() {
         wakeCarouselRender()
     }
 
-    /** This APK carries slot.'s cores (the fork's carries none, so it never
-     *  copies a ROM ahead for a game that will play in another app). */
-    private val carriesCores by lazy {
-        File(applicationInfo.nativeLibraryDir ?: "", "libmgba_libretro.so").isFile
-    }
 
-    private fun updateRomWarmCandidate() {
-        if (!carriesCores) return
-        val next = if (nativeIsPlaying()) null else nativeWarmRomCandidate()
-        if (warmedCandidate.getAndSet(next) == next || next == null) return
-        try {
-            romWarmWorker.execute {
-                RomWarmCache.prepare(applicationContext, next,
-                    shouldContinue = { resumed && !nativeIsPlaying() && warmedCandidate.get() == next },
-                    superseded = { warmedCandidate.get().let { it != null && it != next } })
-            }
-        } catch (_: java.util.concurrent.RejectedExecutionException) { /* shutting down */ }
-    }
 
-    private var audioThread: Thread? = null
-    private var raConnectivity: ConnectivityManager? = null
-    private var activeRaPanel: Pair<RaPanelDialog, String>? = null
-    private fun refreshRaConnectivityOnScreen() {
-        // ConnectivityManager may call us from a binder thread: touch views
-        // only on main, and reuse the already scanned account snapshot.
-        runOnUiThread {
-            val (panel, user) = activeRaPanel ?: return@runOnUiThread
-            if (panel.isShowing()) {
-                RaDiagnostics.lastSnapshot(user)?.let { snapshot ->
-                    panel.update(retroAchievementsStatus(), hasValidatedInternet(), snapshot)
-                }
-            }
-        }
-    }
-    private var linkMulticastLock: WifiManager.MulticastLock? = null
 
-    /** The LAN need not have Internet: the two handhelds only need the same Wi-Fi.
-     *  Resolve the actual interface's IPv4 address, never use the default
-     *  network's mobile/VPN address or a hardcoded 10.42.0.1 Linux radio. */
-    private fun linkWifiAddress(): String? {
-        val cm = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return null
-        for (network in cm.allNetworks) {
-            val capabilities = cm.getNetworkCapabilities(network) ?: continue
-            if (!capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
-                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue
-            val links = cm.getLinkProperties(network) ?: continue
-            val interfaceName = links.interfaceName ?: continue
-            val iface = try {
-                java.net.NetworkInterface.getByName(interfaceName)
-            } catch (error: java.net.SocketException) {
-                SlotLog.w(TAG, "Link Wi-Fi could not inspect interface $interfaceName", error)
-                null
-            } ?: continue
-            val addresses = try {
-                if (!iface.isUp) continue
-                val values = mutableSetOf<String>()
-                val registered = iface.inetAddresses
-                while (registered.hasMoreElements()) {
-                    val address = registered.nextElement()
-                    if (address is Inet4Address) values.add(address.hostAddress)
-                }
-                values
-            } catch (error: java.net.SocketException) {
-                SlotLog.w(TAG, "Link Wi-Fi interface $interfaceName unavailable", error)
-                continue
-            }
-            for (address in links.linkAddresses) {
-                val ip = address.address
-                if (ip is Inet4Address && !ip.isLoopbackAddress &&
-                    !ip.isLinkLocalAddress && !ip.isMulticastAddress &&
-                    !ip.isAnyLocalAddress && addresses.contains(ip.hostAddress)) {
-                    SlotLog.i(TAG, "Link Wi-Fi selected: interface=$interfaceName ipv4=${ip.hostAddress}")
-                    return ip.hostAddress
-                }
-            }
-            SlotLog.w(TAG, "Link Wi-Fi skipped stale address on interface=$interfaceName")
-        }
-        SlotLog.w(TAG, "Link Wi-Fi could not find a live interface with a matching IPv4 address")
-        return null
-    }
 
-    private fun releaseLinkMulticast() {
-        val current = linkMulticastLock
-        linkMulticastLock = null
-        try { if (current?.isHeld == true) current.release() }
-        catch (error: RuntimeException) { SlotLog.w(TAG, "Link multicast release failed", error) }
-        releaseLinkLowLatency()
-    }
 
-    private var linkLowLatencyLock: WifiManager.WifiLock? = null
 
-    /** Wi-Fi power save holds packets for the next beacon (~100 ms), which
-     *  stalls a lockstep link and pushes its input delay up. Keep the radio
-     *  awake only while a Link session plays. */
-    private fun holdLinkLowLatency(active: Boolean) {
-        if (!active) { releaseLinkLowLatency(); return }
-        if (linkLowLatencyLock != null) return
-        try {
-            val manager = applicationContext.getSystemService(WIFI_SERVICE) as WifiManager
-            val lock = manager.createWifiLock(
-                WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "slot-konkr-link")
-            lock.setReferenceCounted(false)
-            lock.acquire()
-            linkLowLatencyLock = lock
-            SlotLog.i(TAG, "Link Wi-Fi low latency on")
-        } catch (error: RuntimeException) {
-            SlotLog.w(TAG, "Link Wi-Fi low latency unavailable", error)
-        }
-    }
 
-    private fun releaseLinkLowLatency() {
-        val current = linkLowLatencyLock ?: return
-        linkLowLatencyLock = null
-        try { if (current.isHeld) current.release() }
-        catch (error: RuntimeException) { SlotLog.w(TAG, "Link Wi-Fi lock release failed", error) }
-    }
 
-    /** The peer has proven possession of an installation-bound Ed25519 key
-     * before this UI appears. A14 never trusts IPs or legacy lab flags.
-     * Keys are remembered only by Rust after a verified ROM exchange.
-     */
-    /** Internet host: hand the room code to WhatsApp, SMS or anything else.
-     *  The code is also copied, so it can be pasted by hand. The room stays
-     *  open while slot. is in the background (see Rust Input::Suspend). */
-    private fun shareLinkCode() {
-        val text = nativeLinkShareText() ?: return
-        try {
-            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE)
-                as android.content.ClipboardManager
-            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("D-Slot room code", text))
-        } catch (error: Exception) {
-            SlotLog.w(TAG, "Cannot copy the room code", error)
-        }
-        try {
-            val send = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_TEXT, text)
-            }
-            startActivity(Intent.createChooser(send, "Send the room code"))
-        } catch (error: Exception) {
-            SlotLog.w(TAG, "No app can share the room code", error)
-            SlotToast.makeText(this, "Code copied. Send it to your friend.",
-                Toast.LENGTH_LONG).show()
-        }
-    }
 
-    private fun showPeerCartridgeConsent() {
-        if (!resumed || isDestroyed || isFinishing) {
-            nativeLinkPeerRomDecision(0)
-            return
-        }
-        val answered = AtomicBoolean(false)
-        fun reply(choice: Int) {
-            if (answered.compareAndSet(false, true)) nativeLinkPeerRomDecision(choice)
-        }
-        try {
-            val peer = nativeLinkPeerLabel().orEmpty().take(36)
-                .ifBlank { "UNRECOGNIZED DEVICE" }
-            val dialog = SlotModalDialog(
-                this,
-                "LINK — SHARE CARTRIDGE",
-                "Share this cartridge with $peer over Wi-Fi? " +
-                    "Only allow a console you trust.",
-                onDismiss = { reply(0) }
-            )
-            dialog.addButton("CANCEL") { reply(0); dialog.dismiss() }
-            dialog.addButton("ALLOW ONCE") { reply(1); dialog.dismiss() }
-            dialog.addButton("ALWAYS ALLOW") { reply(2); dialog.dismiss() }
-            dialog.show()
-        } catch (error: Exception) {
-            SlotLog.w(TAG, "Cannot show Slot peer permission", error)
-            reply(0)
-        }
-    }
 
-    private fun requestLinkWifi() {
-        if (!resumed) {
-            nativeLinkNetworkError("Return to D-Slot before starting Multiplayer.")
-            return
-        }
-        val address = linkWifiAddress()
-        if (address == null) {
-            nativeLinkNetworkError("Connect both consoles to the same Wi-Fi.")
-            return
-        }
-        try {
-            releaseLinkMulticast()
-            val manager = applicationContext.getSystemService(WIFI_SERVICE) as WifiManager
-            val lock = manager.createMulticastLock("slot-konkr-multiplayer")
-            lock.setReferenceCounted(false)
-            lock.acquire()
-            linkMulticastLock = lock
-            // Lock must be held before the Rust discovery worker starts.
-            nativeLinkNetworkReady(address)
-        } catch (error: Exception) {
-            releaseLinkMulticast()
-            SlotLog.w(TAG, "Unable to acquire LAN discovery lock", error)
-            nativeLinkNetworkError("Couldn't search for other consoles on this Wi-Fi.")
-        }
-    }
-    private val raConnectivityCallback = object : ConnectivityManager.NetworkCallback() {
+    private var labelsConnectivity: ConnectivityManager? = null
+    /** The label passes start again when a network comes back. */
+    private val labelsConnectivityCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
-            // Signals only that a network appeared. Rust still verifies RA HTTPS.
-            if (!isDestroyed) {
-                nativeRaNetworkAvailable()
-                startRaSmartCache()
-                startAutoCartLabels()
-                refreshRaConnectivityOnScreen()
-            }
+            if (!isDestroyed) startAutoCartLabels()
         }
         override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
             if (!isDestroyed) {
                 val validated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-                if (validated) startRaSmartCache()
                 // Android repeats this callback (signal, link speed...): a
                 // label pass only when the network has just been validated,
                 // not one every few seconds (beta41).
                 if (validated && !labelsNetworkValidated) startAutoCartLabels()
                 labelsNetworkValidated = validated
-                refreshRaConnectivityOnScreen()
             }
         }
         override fun onLost(network: Network) {
             labelsNetworkValidated = false
-            if (!isDestroyed) refreshRaConnectivityOnScreen()
+        }
+    }
+    private fun startLabelsNetworkWatch() {
+        try {
+            val manager = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager
+                ?: return
+            manager.registerDefaultNetworkCallback(labelsConnectivityCallback)
+            labelsConnectivity = manager
+        } catch (error: Exception) {
+            SlotLog.w(TAG, "Network reconnect callback unavailable")
         }
     }
     private val pulse = object : Runnable {
@@ -1249,20 +808,11 @@ class MainActivity : Activity() {
                 // Library feedback and START are rendered inside Slot's
                 // GL carousel, not overlaid by an Android TextView.
             }
-            updateSensors()
-            updateDisplaySyncMode()
             updateCarouselPacing()
             publishAutoLabelsWhenIdle()
-            val labelsPlaying = nativeIsPlaying()
-            if (autoLabelsWasPlaying && !labelsPlaying) {
-                // Back on the carousel after a game: carry on where the
-                // label passes stopped (Siham 2026-11-04).
-                startAutoCartLabels()
-            }
-            autoLabelsWasPlaying = labelsPlaying
             if (::taskIndicators.isInitialized) {
                 // RomM's downloads go on with its page left: top right.
-                val downloads = if (labelsPlaying) null else romm.downloadProgress()
+                val downloads = romm.downloadProgress()
                 // An empty shelf shows the downloads in its middle, as the
                 // first scan, not NO GAMES FOUND (Siham 2026-11-16).
                 val onEmpty = downloads != null && shelfCarts == 0 && scansRunning.get() == 0
@@ -1285,9 +835,7 @@ class MainActivity : Activity() {
                 }
             }
             if (::autoLabelIndicator.isInitialized) {
-                if (nativeIsPlaying()) {
-                    autoLabelIndicator.hide()
-                } else if (autoLabelsRunning.get() && !autoLabelsQuiet) {
+                if (autoLabelsRunning.get() && !autoLabelsQuiet) {
                     // The scanner only writes one immutable, lock-free
                     // snapshot. No Handler post or UI work per cartridge.
                     val progress = AutoCartLabelDiagnostics.snapshot()
@@ -1300,14 +848,6 @@ class MainActivity : Activity() {
                 }
             }
             publishTaskPill()
-            updateRomWarmCandidate()
-            val playing = resumed && nativeIsPlaying() && !(::lidCover.isInitialized && lidCover.closed)
-            if (playing) {
-                if (!audioRunning.get()) startAudio()
-            } else if (audioRunning.get()) {
-                stopAudio()
-            }
-            keepScreenOn(playing && nativeGameUnpaused())
             pollLaunch()
             romm.poll()
             deleteRequestedGames()
@@ -1315,19 +855,6 @@ class MainActivity : Activity() {
             when (nativePollUiAction()) {
                 1 -> openRomFolderPicker()
                 2 -> refreshLibrary()
-                3 -> {
-                    try {
-                        // Dialog.show() returns before Android's first
-                        // composited frame. The RA dialog's dismiss callback,
-                        // not this call, owns closing the native Slot Menu.
-                        openRetroAchievementsAccount()
-                    } catch (error: Exception) {
-                        nativeExternalReturn()
-                        SlotLog.e(TAG, "Unable to open RetroAchievements", error)
-                        SlotToast.makeText(this@MainActivity,
-                            "Couldn't open RetroAchievements.", Toast.LENGTH_SHORT).show()
-                    }
-                }
                 5 -> openSharedFolderPicker(SAVE_REQUEST)
                 7 -> openVisualPicker(THEME_REQUEST)
                 8 -> openVisualPicker(WALLPAPER_REQUEST)
@@ -1354,7 +881,6 @@ class MainActivity : Activity() {
                             Toast.LENGTH_SHORT).show()
                     }
                 }
-                16 -> requestLinkWifi()
                 LAUNCH_WITH_ACTION -> openLaunchWith()
                 SEARCH_ACTION -> openSearch()
                 90 -> try {
@@ -1388,9 +914,6 @@ class MainActivity : Activity() {
                     }
                     nativeSetRommSync(RommSaves.state(this@MainActivity))
                 }
-                18 -> showPeerCartridgeConsent()
-                23 -> shareLinkCode()
-                40 -> saveScreenshot()
                 80 -> exportLogs()
                 19 -> slotUpdater.check(true)
                 20 -> slotUpdater.openNotes()
@@ -1401,12 +924,6 @@ class MainActivity : Activity() {
                     if (enabled) slotUpdater.check(false)
                 }
             }
-            // Multicast is required during discovery, not for ongoing TCP
-            // emulation. Release on success, cancellation and timeout.
-            if (linkMulticastLock != null && !nativeLinkNeedsMulticast()) {
-                releaseLinkMulticast()
-            }
-            if (resumed) holdLinkLowLatency(nativeLinkActive())
             val nowPerf = android.os.SystemClock.uptimeMillis()
             if (resumed && slotFolderPullDeferred && nativeCanRefreshLibrary()) {
                 slotFolderPullDeferred = false
@@ -1420,23 +937,6 @@ class MainActivity : Activity() {
                 nativeSetRomsMissing(romCardMissing())
                 slotFolder.cardCheck(resumed && nativeCanRefreshLibrary())
             }
-            if (resumed && nowPerf - lastEmulationReportPollAt >= 1_000L) {
-                lastEmulationReportPollAt = nowPerf
-                val playing = nativeIsPlaying()
-                EmulationDiagnostics.report(playing,
-                    if (playing) nativeEmulationDiagnostics() else null,
-                    if (playing) nativeAudioQueuedShorts() else 0,
-                    if (playing) nativeAudioSampleRate() else 0,
-                    diagnosticAudioUnderruns)
-            }
-            if (resumed && nowPerf - lastPerfPoll >= 250) {
-                lastPerfPoll = nowPerf
-                val value = nativePerformanceStats()
-                performanceHud.visibility = if (value.isNullOrBlank()) View.GONE else View.VISIBLE
-                if (!value.isNullOrBlank() && performanceHud.text.toString() != value) {
-                    performanceHud.text = value
-                }
-            }
             nativePollMessage()?.let { message ->
                 // Keep the complete diagnostic in Logcat. Actionable failures
                 // receive a longer on-screen warning rather than vanishing
@@ -1449,67 +949,6 @@ class MainActivity : Activity() {
                 ).any { concise.contains(it, ignoreCase = true) }
                 SlotToast.makeText(this@MainActivity, concise,
                     if (needsAction) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
-            }
-            // RetroArch-like achievement widget: cached official badge and
-            // original Slot label font. Foreground-only, in our Activity frame,
-            // never a system Toast that Android may place at screen bottom.
-            if (resumed) {
-                val gameActive = nativeIsPlaying()
-                // On a real game start, flush any cached early RA status.
-                // Only a PLAYING -> stopped edge means a game was ejected.
-                // Earlier Beta19 incorrectly treated loading as ejected.
-                if (gameActive && !raWasPlaying) {
-                    raLaunchPending = false
-                    raPendingGameNotice?.let { raAchievementOverlay.push(it) }
-                    raPendingGameNotice = null
-                } else if (!gameActive && raWasPlaying) {
-                    raLaunchPending = false
-                    raPendingGameNotice = null
-                    raAchievementOverlay.dismissGameLaunchNotices()
-                } else if (!gameActive && raLaunchPending &&
-                    SystemClock.elapsedRealtime() - raLaunchRequestedAt > 12_000L) {
-                    // Failed or cancelled launches must not preserve a stale
-                    // pre-launch notice indefinitely.
-                    raLaunchPending = false
-                    raPendingGameNotice = null
-                }
-                raWasPlaying = gameActive
-                repeat(4) {
-                    val raw = nativePollRaNotice() ?: return@repeat
-                    try {
-                        val notice = JSONObject(raw)
-                        val title = notice.optString("title", "").take(100)
-                        val detail = notice.optString("detail", "").take(160)
-                        if (title.isNotBlank()) {
-                            val earned = notice.optBoolean("earned", false)
-                            // This line is only for a recognized game's launch
-                            // notification. Never decorate unlock/error notices.
-                            val isGameReady = !earned &&
-                                detail.startsWith("You have ") &&
-                                detail.contains(" achievements unlocked")
-                            val uiNotice = RaAchievementOverlay.Notice(
-                                title = title,
-                                detail = detail,
-                                earned = earned,
-                                badge = notice.optString("badge", "").takeIf { it.isNotBlank() },
-                                onlineMode = if (isGameReady) hasValidatedInternet() else null
-                            )
-                            if (isGameReady && !gameActive) {
-                                // During the cartridge seating/CRT animation,
-                                // native RA's cached game can already be ready.
-                                // Don't discard that valid launch notification.
-                                // But never display an old status after ejection.
-                                if (raLaunchPending) raPendingGameNotice = uiNotice
-                            } else {
-                                raAchievementOverlay.push(uiNotice)
-                            }
-                        }
-                    } catch (_: Exception) {
-                        SlotLog.w(TAG, "Ignoring malformed RetroAchievements notice")
-                    }
-                }
-                // Ejection cleanup is edge-triggered above, not performed
-                // every idle/loading poll (which suppressed RA in Beta19).
             }
             if (!isDestroyed && resumed) uiHandler.postDelayed(this, 100L)
         }
@@ -1564,14 +1003,8 @@ class MainActivity : Activity() {
     }
 
     private fun pollLaunch() {
-        drainPendingSaveFlush()
         val request = nativePollLaunchUri()
-        if (request != null) {
-            raLaunchPending = true
-            raLaunchRequestedAt = SystemClock.elapsedRealtime()
-            raPendingGameNotice = null
-            loadGameFromSaf(request)
-        }
+        if (request != null) loadGameFromSaf(request)
     }
 
     private val launchSoonPosted = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -1580,85 +1013,7 @@ class MainActivity : Activity() {
         if (!isDestroyed && resumed) pollLaunch()
     }
 
-    // Runs on the main thread, queueing real storage I/O on saveExports.
-    // Called at the 100ms foreground pulse AND after the final suspend save,
-    // so stopping the UI timer cannot strand an export until next resume.
-    private fun drainPendingSaveFlush() {
-        // Flush requests before accepting a new ROM launch to preserve
-        // save-before-load ordering: the launch waits for its own game's
-        // exports registered here (awaitExports).
-        var completed = nativePollSaveFlush()
-        while (completed != null) {
-            try {
-                val payload = JSONObject(completed)
-                val uri = payload.getString("uri")
-                val core = Systems.folderForKey(payload.getString("core"))
-                val target = activeTargets[uri]
-                if (target != null && target.core == core) {
-                    val exportQueuedAt = SystemClock.elapsedRealtime()
-                    val key = exportKey(target)
-                    exportQueued(key)
-                    try { saveExports.execute {
-                        try {
-                        val exportAt = SystemClock.elapsedRealtime()
-                        val stamp = payload.optString("manual_stamp", "")
-                        val deleted = payload.optString("deleted_stamp", "")
-                        val failures = if (stamp.isNotEmpty()) {
-                            RetroArchStorage.exportManualState(this@MainActivity, target, stamp)
-                        } else if (deleted.isNotEmpty()) {
-                            RetroArchStorage.deleteManualState(this@MainActivity, target, deleted)
-                        } else {
-                            runOnUiThread {
-                                // The slot. folder catches up shortly after.
-                                uiHandler.removeCallbacks(slotFolderPush)
-                                uiHandler.postDelayed(slotFolderPush, 5_000L)
-                            }
-                            RetroArchStorage.exportAfterSave(this@MainActivity, target).also {
-                                // Then to RomM, when Sync Saves with RomM is on:
-                                // on its own queue, the next launch doesn't wait.
-                                // The resume state follows its save (Sync States, 3.0).
-                                if (RommSaves.enabled(this@MainActivity)) rommLater(target, upload = true) {
-                                    var saveUploaded = false
-                                    var stateUploaded = false
-                                    val save = RommSaves.afterSave(this@MainActivity, target) { saveUploaded = true }
-                                    val state = RommStates.afterSave(this@MainActivity, target) { stateUploaded = true }
-                                    // Both transfers use this one worker. Report them only after
-                                    // both finished; an unchanged or deferred file never counts.
-                                    TaskPill.rommSyncWords(saveUploaded, stateUploaded)?.let { TaskPill.confirm(it) }
-                                    save ?: state
-                                }
-                            }
-                        }
-                        SlotLog.i(TAG, "Save export: ${SystemClock.elapsedRealtime() - exportAt}ms for " +
-                            "${target.core}/${target.stem} (waited ${exportAt - exportQueuedAt}ms to start)")
-                        handleExportFailures(failures)
-                        } finally { exportDone(key) }
-                    } } catch (error: java.util.concurrent.RejectedExecutionException) {
-                        exportDone(key)
-                    }
-                }
-            } catch (error: Exception) {
-                SlotLog.e(TAG, "Invalid save sync notification", error)
-            }
-            completed = nativePollSaveFlush()
-        }
-    }
 
-    private fun handleExportFailures(failures: List<String>) {
-        if (failures.isEmpty()) return
-        runOnUiThread {
-            if (!isDestroyed) {
-                SlotLog.w(TAG, "Save export warnings: " + failures.joinToString(" | "))
-                val onlyMirrors = failures.all {
-                    it.startsWith("Shared GBA save sync deferred")
-                }
-                val notice = if (onlyMirrors)
-                    "Game saved. The copy for the other core will be made later."
-                else exportNotice(failures)
-                SlotToast.makeText(this@MainActivity, notice, Toast.LENGTH_LONG).show()
-            }
-        }
-    }
 
     private val scanSerial = AtomicInteger()
     private var lastStatusPoll: Long = -15000L
@@ -1681,7 +1036,6 @@ class MainActivity : Activity() {
 
     private lateinit var view: SlotPresenter
     private var startupSplash: View? = null
-    private lateinit var raAchievementOverlay: RaAchievementOverlay
     private lateinit var lidCover: LidCover
     /** RG Rotate's middle button is down: a Home Android sends meanwhile is
      *  its long press, the slot. button held. */
@@ -1704,8 +1058,6 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         getSystemService(InputManager::class.java)
             ?.registerInputDeviceListener(controllerListener, Handler(Looper.getMainLooper()))
-        // A staged sign-out must finish before any native HTTP worker is started.
-        val cleanSignOut = RaAccount.finishPendingSignOut(filesDir)
         // Device-specific *initial preference* only. Existing persisted
         // global/per-cartridge choices are never rewritten.
         // The Retroid Pocket Classic reports its maker as "Moorechip"
@@ -1726,11 +1078,6 @@ class MainActivity : Activity() {
                 requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_NOSENSOR
             }
         }
-        // App-private A12 A/B marker; no save or ROM folders are touched.
-        val a12Recovery = !File(filesDir, "a12-mgba-legacy-pacing.flag").exists()
-        nativeSetMgbaLinkRecoveryEnabled(a12Recovery)
-        SlotLog.i(TAG, "A12 recovery mode: " + if (a12Recovery) "a11" else "legacy")
-        if (cleanSignOut && RaAccount.configuredUser(filesDir) != null) nativeRaAccountConfigured()
         cartSounds = CartSounds(this)
         val renderer = object : GLSurfaceView.Renderer {
             var ready = false
@@ -1755,47 +1102,21 @@ class MainActivity : Activity() {
                 }
                 return restored
             }
-            private var probeStartNs = 0L
-            private var lastDrawNs = 0L
-            private var callbacks = 0
-            private var gapOver25ms = 0
-            private var gapOver40ms = 0
-            private var gapUsMax = 0L
-            private var nativeUsMax = 0L
-            private var nativeOver16ms = 0
-            private var nativeOver33ms = 0
-            private var vsyncAgeTotalUs = 0L
-            private var vsyncAgeMaxUs = 0L
-            private var vsyncAgeCount = 0
-            private val glPacingCorrelation = FramePacingCorrelation()
-            fun resetTiming() {
-                probeStartNs = 0L; lastDrawNs = 0L; callbacks = 0
-                gapOver25ms = 0; gapOver40ms = 0; gapUsMax = 0L
-                nativeUsMax = 0L; nativeOver16ms = 0; nativeOver33ms = 0
-                vsyncAgeTotalUs = 0L; vsyncAgeMaxUs = 0L; vsyncAgeCount = 0
-                glPacingCorrelation.reset()
-                previousUiVsyncFrameNs = 0L
-                latestVsyncFrameNs = 0L
-                uiVsyncCallbacks.set(0L); uiVsyncOver25ms.set(0L); uiVsyncOver40ms.set(0L)
-            }
             override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
                 // This GL thread asks for more CPU while a cart goes in
                 // (Android 13+, LaunchBoost); a new one starts over.
                 LaunchBoost.reset()
                 LaunchBoost.join(this@MainActivity)
-                // The GL thread runs the core: give it Android's render-thread
-                // priority so background work never delays a frame.
+                // Android's render-thread priority for the GL thread, so
+                // background work never delays a frame.
                 try {
                     android.os.Process.setThreadPriority(
                         android.os.Process.THREAD_PRIORITY_DISPLAY)
                 } catch (error: Exception) {
                     SlotLog.w(TAG, "GL thread display priority unavailable", error)
                 }
-                resetTiming()
-                nativeEglPresentationReset()
                 graphicsRecovery.reset()
                 ready = restoreGraphics()
-                glPacingCorrelation.reset()
             }
             override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
                 surfaceWidth = width
@@ -1804,35 +1125,8 @@ class MainActivity : Activity() {
             }
             override fun onDrawFrame(gl: GL10?) {
                 if (!ready) ready = restoreGraphics()
-                val a12StartedNs = SystemClock.elapsedRealtimeNanos()
-                // Beta8 observer: age of last Choreographer timestamp
-                // when GL starts, not a measured display-present time.
-                val vsyncStamp = latestVsyncFrameNs
-                if (nativeIsPlaying() && vsyncStamp > 0) {
-                    val ageUs = (System.nanoTime() - vsyncStamp) / 1000L
-                    if (ageUs in 0L..200_000L) {
-                        vsyncAgeTotalUs += ageUs
-                        vsyncAgeMaxUs = maxOf(vsyncAgeMaxUs, ageUs)
-                        vsyncAgeCount++
-                    }
-                }
-                // Press read by this callback, timed to its display present.
-                var pressedNs = 0L
-                if (nativeIsPlaying()) pressedNs = EmulationDiagnostics.frame()
-                var a12NativeUs = 0L
                 if (ready) {
-                    val beginNativeNs = SystemClock.elapsedRealtimeNanos()
-                    // Swap-paced loop: this call's start time, right after
-                    // the previous blocking swap, stands in for the VSync.
-                    nativeDrawFrame(if (raSwapLoopApplied) System.nanoTime()
-                        else if (displaySyncApplied) latestVsyncFrameNs else 0L)
-                    a12NativeUs = (SystemClock.elapsedRealtimeNanos() - beginNativeNs) / 1000L
-                    if (nativeIsPlaying()) LaunchBoost.frame(a12NativeUs * 1000L)
-                    // Notify the existing AudioTrack worker that libretro
-                    // may have produced samples. Never block GL on audio.
-                    if (audioRunning.get() && nativeIsPlaying() &&
-                        audioFrameSignal.availablePermits() == 0
-                    ) audioFrameSignal.release()
+                    nativeDrawFrame(0L)
                     // A cart just went in: Android takes its launch now, not
                     // at the next 100 ms pulse (3.2 perf).
                     if (nativeLaunchWaiting() && launchSoonPosted.compareAndSet(false, true)) {
@@ -1847,79 +1141,6 @@ class MainActivity : Activity() {
                 } else {
                     GLES20.glClearColor(0f, 0f, 0f, 1f)
                     GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
-                }
-                // RetroArch's GPU Hard Sync in the swap-paced loop: queue only
-                // a finished picture, so the compositor never waits on our GPU.
-                if (raSwapLoopApplied) GLES20.glFinish()
-                // Beta9: record the ID of the frame swapped AFTER this
-                // callback and query earlier EGL presentation timestamps.
-                // Driver can report unsupported; no rendering changes.
-                if (ready && displaySyncApplied && nativeIsPlaying()) {
-                    nativeEglPresentationTick(pressedNs)
-                }
-                // Diagnostic-only. EGL swaps after this callback returns:
-                // callback gaps are not true presentation timestamps.
-                if (ready && nativeIsPlaying()) {
-                    if (probeStartNs == 0L) probeStartNs = a12StartedNs
-                    var correlationGlGapUs = 0L
-                    if (lastDrawNs != 0L) {
-                        val gapUs = (a12StartedNs - lastDrawNs) / 1000L
-                        correlationGlGapUs = gapUs
-                        gapUsMax = maxOf(gapUsMax, gapUs)
-                        if (gapUs > 25_000L) gapOver25ms++
-                        if (gapUs > 40_000L) gapOver40ms++
-                    }
-                    lastDrawNs = a12StartedNs
-                    glPacingCorrelation.record(correlationGlGapUs, a12NativeUs,
-                        if (displaySyncApplied) latestVsyncSequence else 0L)
-                    callbacks++
-                    nativeUsMax = maxOf(nativeUsMax, a12NativeUs)
-                    if (a12NativeUs > 16_667L) nativeOver16ms++
-                    if (a12NativeUs > 33_333L) nativeOver33ms++
-                    val spanNs = SystemClock.elapsedRealtimeNanos() - probeStartNs
-                    if (spanNs >= 5_000_000_000L) {
-                        val fpsX10 = callbacks.toLong() * 10_000_000_000L / spanNs
-                        SlotLog.i(TAG, "GL callback pacing: callbacks=$callbacks fps_x10=$fpsX10 " +
-                            "gap_over_25ms=$gapOver25ms gap_over_40ms=$gapOver40ms " +
-                            "gap_us_max=$gapUsMax native_us_max=$nativeUsMax " +
-                            "native_over_16ms=$nativeOver16ms native_over_33ms=$nativeOver33ms " +
-                            "vsync_gl_age_mean_us=${if (vsyncAgeCount > 0) vsyncAgeTotalUs / vsyncAgeCount else -1} " +
-                            "vsync_gl_age_max_us=$vsyncAgeMaxUs " +
-                            "early_pcm_wakes_5s=${earlyPcmWakes.getAndSet(0)}")
-                        val frameCorrelation = glPacingCorrelation.snapshotAndReset()
-                        SlotLog.i(TAG, "GL vsync correlation: scheduler=ui " +
-                            "ui_vsync_callbacks=${uiVsyncCallbacks.getAndSet(0L)} " +
-                            "ui_vsync_over25=${uiVsyncOver25ms.getAndSet(0L)} " +
-                            "ui_vsync_over40=${uiVsyncOver40ms.getAndSet(0L)} " +
-                            "gl_gap_over25=${frameCorrelation.slowGaps} " +
-                            "gl_gap_prior_native_over16=${frameCorrelation.slowGapsAfterExpensiveNative} " +
-                            "gl_gap_prior_native_normal=${frameCorrelation.slowGapsAfterNormalNative} " +
-                            "gl_gap_current_native_over16=${frameCorrelation.slowGapsWithExpensiveCurrentNative} " +
-                            "gl_reused_vsync=${frameCorrelation.glCallbacksWithRepeatedVsync} " +
-                            "ui_vsync_without_gl=${frameCorrelation.vsyncCallbacksWithoutGl} " +
-                            "not_actual_present_time=true")
-                        if (displaySyncApplied) {
-                            SlotLog.i(TAG, nativeEglPresentationReport())
-                        }
-                        probeStartNs = a12StartedNs
-                        callbacks = 0
-                        gapOver25ms = 0
-                        gapOver40ms = 0
-                        gapUsMax = 0L
-                        nativeUsMax = 0L
-                        nativeOver16ms = 0
-                        nativeOver33ms = 0
-                        vsyncAgeTotalUs = 0L
-                        vsyncAgeMaxUs = 0L
-                        vsyncAgeCount = 0
-                    }
-                } else {
-                    probeStartNs = 0L
-                    lastDrawNs = 0L
-                    glPacingCorrelation.reset()
-                    uiVsyncCallbacks.getAndSet(0L)
-                    uiVsyncOver25ms.getAndSet(0L)
-                    uiVsyncOver40ms.getAndSet(0L)
                 }
             }
         }
@@ -1936,26 +1157,6 @@ class MainActivity : Activity() {
         autoLabelIndicator = taskIndicators.labels
         // A game now unzipped shows its .zip's label at once (3.2.2).
         CartLabelPaths.carried = { uri -> autoLabelUpdates.add(uri) }
-        // There is no Android status view: the native Slot renderer owns all
-        // shelf messages and controller hints, even during ROM rescanning.
-        performanceHud = TextView(this).apply {
-            typeface = SlotUi.font(this@MainActivity)
-            textSize = 10.5f
-            letterSpacing = .05f
-            setTextColor(Color.argb(230, 242, 242, 245))
-            // Subtle translucent HUD; keep the game visible behind it.
-            setBackgroundColor(Color.argb(166, 23, 22, 25))
-            setPadding(10, 5, 10, 5)
-            isClickable = false
-            isFocusable = false
-            visibility = View.GONE
-        }
-        frame.addView(performanceHud,
-            FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply {
-                rightMargin = (12 * resources.displayMetrics.density).toInt()
-                bottomMargin = (12 * resources.displayMetrics.density).toInt()
-            })
-        raAchievementOverlay = RaAchievementOverlay(this, frame)
         lidCover = LidCover(this) { if (::shelfStatus.isInitialized) shelfStatus else null }
         if (RgRotate.device) {
             // Android's own rotation (Anbernic "Direction follows system")
@@ -1971,30 +1172,7 @@ class MainActivity : Activity() {
         setContentView(frame)
         immersive()
         uiHandler.post(pulse)
-        uiHandler.removeCallbacks(rumblePulse)
-        uiHandler.post(rumblePulse)
-        if (!cleanSignOut) {
-            uiHandler.postDelayed({
-                SlotToast.makeText(this,
-                    "RA sign-out unfinished. Unlocks safe.",
-                    Toast.LENGTH_LONG).show()
-            }, 800L)
-        }
-        startRaNetworkWatch()
-        startRaSmartCache()
-        // Stage BIOS files before the first queued ROM launch, using the same
-        // worker that loads ROMs; no race between BIOS import and core startup.
-        getSharedPreferences(PREFS, MODE_PRIVATE).getString(BIOS_ROOT, null)
-            ?.let { savedBios ->
-                val uri = Uri.parse(savedBios)
-                if (contentResolver.persistedUriPermissions.any { perm ->
-                        perm.uri == uri && perm.isReadPermission
-                    }) {
-                    importBiosFolder(uri, persistSelection = false)
-                } else {
-                    SlotLog.w(TAG, "BIOS folder access expired; choose it again")
-                }
-            }
+        startLabelsNetworkWatch()
         val saved = getSharedPreferences(PREFS, MODE_PRIVATE).getString(ROM_ROOT, null)
         if (saved != null) {
             val uri = Uri.parse(saved)
@@ -2013,50 +1191,8 @@ class MainActivity : Activity() {
             // The native first-run keycap appears on an empty shelf.
             nativeSetShelfStatus(shelfNone)
         }
-        pico8Favourites = Pico8Favourites.watch(this) { syncPico8Favourites() }
-        syncPico8Favourites()
     }
 
-    /** Splore's favourites not yet in the ROM folder are saved there, then
-     *  put on the shelf without a folder scan (as RomM's downloads are). */
-    private fun syncPico8Favourites() {
-        pico8Worker.execute {
-            val saved = getSharedPreferences(PREFS, MODE_PRIVATE).getString(ROM_ROOT, null)
-                ?: return@execute
-            val root = Uri.parse(saved)
-            val grant = contentResolver.persistedUriPermissions.firstOrNull { it.uri == root }
-            val readable = grant?.isReadPermission == true
-            val writable = grant?.isWritePermission == true
-            SlotLog.i(TAG, "PICO-8 favourites: ROM folder read=$readable write=$writable")
-            val files = try {
-                if (!readable || !writable) {
-                    val pending = Pico8Favourites.pendingCount(this)
-                    if (pending > 0) {
-                        SlotLog.w(TAG, "PICO-8 favourites: $pending pending; ROM folder lacks write access")
-                        if (pico8ReadOnlyWarned != saved) {
-                            pico8ReadOnlyWarned = saved
-                            runOnUiThread {
-                                if (!isDestroyed) SlotToast.makeText(this,
-                                    "ROM folder is read-only. Choose ROM Folder again to import Splore favourites.",
-                                    Toast.LENGTH_LONG).show()
-                            }
-                        }
-                    }
-                    return@execute
-                }
-                pico8ReadOnlyWarned = null
-                // Splore's carts play on the player's own PICO-8.
-                Pico8Favourites.sync(this, root) { name -> nativePlayOnPico8(name) }
-            } catch (error: Exception) {
-                SlotLog.w(TAG, "PICO-8 favourites not saved", error)
-                emptyList()
-            }
-            if (files.isNotEmpty()) runOnUiThread {
-                if (!isDestroyed && getSharedPreferences(PREFS, MODE_PRIVATE)
-                        .getString(ROM_ROOT, null) == saved) addDownloadedGames(files)
-            }
-        }
-    }
 
     /** The unmodified, original Slot v1.5.0 firmware bootlogo.bmp is a 24-bit BMP.
      *  Decode its BGR rows explicitly: Android BitmapFactory does not promise BMP support.
@@ -2164,9 +1300,7 @@ class MainActivity : Activity() {
             return true
         }
         SlotBuildBehavior.emulatorButton(keyCode)?.let { button ->
-            EmulationDiagnostics.input(keyCode, true, event, button)
             if (event.repeatCount == 0) {
-                warmedCandidate.set(null)
                 wakeCarouselRender()
                 nativeKey(button, true)
             }
@@ -2184,8 +1318,6 @@ class MainActivity : Activity() {
                     uiHandler.removeCallbacks(rotateMiddleHold)
                     uiHandler.postDelayed(rotateMiddleHold, RgRotate.HOLD_MS)
                 }
-                EmulationDiagnostics.input(keyCode, true, event, KeyEvent.KEYCODE_BUTTON_MODE)
-                warmedCandidate.set(null)
                 // Stage the key before waking a dozing shelf: no stale frame.
                 nativeKey(KeyEvent.KEYCODE_BUTTON_MODE, true)
                 wakeCarouselRender()
@@ -2212,8 +1344,6 @@ class MainActivity : Activity() {
             return super.onKeyDown(keyCode, event)
         }
         if (event.repeatCount == 0) {
-            EmulationDiagnostics.input(keyCode, true, event, keyCode)
-            warmedCandidate.set(null)
             wakeCarouselRender()
             sendKey(event, keyCode, true, fromStick(event))
         }
@@ -2286,19 +1416,6 @@ class MainActivity : Activity() {
 
     /** Keys slot. reads: its own, plus any gamepad button a controller may
      *  send instead (C, Z, 1-16...), which Settings > Controls can map. */
-    private var screenKeptOn = false
-
-    /** A game running (not paused, not under the closed RG Rotate's cover)
-     *  keeps the screen on: a cut-scene or a slow puzzle without a press no
-     *  longer sends the console to sleep (Siham, 2026-11-14). Menus and the
-     *  shelf keep Android's own screen timeout. */
-    private fun keepScreenOn(on: Boolean) {
-        if (on == screenKeptOn) return
-        screenKeptOn = on
-        if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-    }
-
     private fun readsKey(keyCode: Int): Boolean =
         keyCode in BUTTONS || KeyEvent.isGamepadButton(keyCode)
 
@@ -2317,19 +1434,6 @@ class MainActivity : Activity() {
         }
     }
 
-    /** What a failed copy to the save folders says: which copy (Daniel
-     *  Byon, 2026-11-15). The full reasons go to logcat. */
-    private fun exportNotice(failures: List<String>): String {
-        val kinds = failures.filterNot { it.startsWith("Shared GBA save sync deferred") }
-        val saves = kinds.any { it.startsWith("Save sync") || it.startsWith("RTC sync") }
-        val states = kinds.any { it.startsWith("State sync") || it.startsWith("Manual state") }
-        return when {
-            saves && states -> "Game saved in D-Slot, but it couldn't be copied to your save folders."
-            saves -> "Game saved in D-Slot, but the save couldn't be copied to your save folder."
-            states -> "Game saved in D-Slot, but the save state couldn't be copied to your state folder."
-            else -> "Game saved, but some copies to your save folders failed."
-        }
-    }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (::lidCover.isInitialized && lidCover.closed) {
@@ -2346,7 +1450,6 @@ class MainActivity : Activity() {
      *  finger cancels. */
     private fun sendTouch(event: MotionEvent) {
         if (!::view.isInitialized) return
-        val playing = nativeIsPlaying()
         val w = view.surfaceView.width.toFloat()
         val h = view.surfaceView.height.toFloat()
         if (w <= 0f || h <= 0f) return
@@ -2366,7 +1469,7 @@ class MainActivity : Activity() {
             }
         }
         nativeTouch(action, event.getX(0) / w, event.getY(0) / h, event.eventTime)
-        if (!playing) wakeCarouselRender()
+        wakeCarouselRender()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -2402,8 +1505,6 @@ class MainActivity : Activity() {
         val hatX = hat[0]
         val hatY = hat[1]
         if (x != hatX || y != hatY) {
-            EmulationDiagnostics.hat(event, (x != 0 && x != hatX) || (y != 0 && y != hatY))
-            warmedCandidate.set(null)
             wakeCarouselRender()
             if (x != hatX) {
                 if (hatX < 0) sendKey(event, KeyEvent.KEYCODE_DPAD_LEFT, false)
@@ -2449,15 +1550,11 @@ class MainActivity : Activity() {
         }
         if (lidSwallowed.remove(keyCode)) return true
         SlotBuildBehavior.emulatorButton(keyCode)?.let { button ->
-            EmulationDiagnostics.input(keyCode, false, event, button)
-            warmedCandidate.set(null)
             wakeCarouselRender()
             nativeKey(button, false)
             return true
         }
         if (isRetroidSlotKey(keyCode, event) || RgRotate.middleKey(keyCode, event)) {
-            EmulationDiagnostics.input(keyCode, false, event, KeyEvent.KEYCODE_BUTTON_MODE)
-            warmedCandidate.set(null)
             wakeCarouselRender()
             val middle = RgRotate.middleKey(keyCode, event)
             if (middle) {
@@ -2483,8 +1580,6 @@ class MainActivity : Activity() {
             SlotLog.i(TAG, "KONKR MENU BTN_MODE up: Android code=" + keyCode)
         }
         if (!readsKey(keyCode)) return super.onKeyUp(keyCode, event)
-        EmulationDiagnostics.input(keyCode, false, event, keyCode)
-        warmedCandidate.set(null)
         wakeCarouselRender()
         sendKey(event, keyCode, false, fromStick(event))
         return true
@@ -2499,343 +1594,22 @@ class MainActivity : Activity() {
 
     @Deprecated("Android 12 back key")
     override fun onBackPressed() {
-        warmedCandidate.set(null)
         wakeCarouselRender()
-        if (nativeIsPlaying()) {
-            nativeExitGame()
-        } else {
-            nativeKey(KeyEvent.KEYCODE_BUTTON_B, true)
-            nativeKey(KeyEvent.KEYCODE_BUTTON_B, false)
-        }
+        nativeKey(KeyEvent.KEYCODE_BUTTON_B, true)
+        nativeKey(KeyEvent.KEYCODE_BUTTON_B, false)
     }
 
-    private enum class SharedGbaChoice { MGBA, GPSP, CANCEL }
 
-    /** Three-way conflict arbitration. Nothing is written to either
-     * cartridge while the dialog is open; Cancel must abort ROM launch.
-     */
-    private fun askSharedGbaConflict(): SharedGbaChoice {
-        val ready = CountDownLatch(1)
-        val selected = java.util.concurrent.atomic.AtomicReference(SharedGbaChoice.CANCEL)
-        runOnUiThread {
-            if (isDestroyed || isFinishing) { ready.countDown(); return@runOnUiThread }
-            try {
-                val dialog = SlotModalDialog(this, "SAVE CONFLICT",
-                    "mGBA and gpSP have different saves for this game. Choose which one to keep. " +
-                        "Both are backed up.",
-                    onDismiss = { ready.countDown() })
-                // Default to the safe action: accidental A never changes SRAM.
-                dialog.addButton("CANCEL") { dialog.dismiss() }
-                dialog.addButton("KEEP mGBA SAVE") {
-                    selected.set(SharedGbaChoice.MGBA)
-                    dialog.dismiss()
-                }
-                dialog.addButton("KEEP gpSP SAVE") {
-                    selected.set(SharedGbaChoice.GPSP)
-                    dialog.dismiss()
-                }
-                dialog.show()
-            } catch (error: Exception) {
-                SlotLog.e(TAG, "Cannot open shared-save choice", error)
-                ready.countDown()
-            }
-        }
-        return if (ready.await(120L, TimeUnit.SECONDS)) selected.get()
-            else SharedGbaChoice.CANCEL
-    }
 
-    /** Both RomM and this handheld have a newer save for the game: the
-     *  player picks one, the other is kept beside it. Keeping this handheld's
-     *  is the default, so an accidental A never replaces a save. */
-    private fun askRommConflict(): RommSaves.Choice {
-        val askedAt = SystemClock.elapsedRealtime()
-        val ready = CountDownLatch(1)
-        val selected = java.util.concurrent.atomic.AtomicReference(RommSaves.Choice.KEEP_HANDHELD)
-        runOnUiThread {
-            if (isDestroyed || isFinishing) { ready.countDown(); return@runOnUiThread }
-            try {
-                val dialog = SlotModalDialog(this, "ROMM SAVE",
-                    "RomM and this handheld both have a newer save for this game. " +
-                        "Which one do you want to play? The other one is kept.",
-                    onDismiss = { ready.countDown() })
-                dialog.addButton("KEEP THIS ONE") { dialog.dismiss() }
-                dialog.addButton("USE ROMM'S") {
-                    selected.set(RommSaves.Choice.USE_SERVER)
-                    dialog.dismiss()
-                }
-                dialog.show()
-            } catch (error: Exception) {
-                SlotLog.e(TAG, "Cannot open the RomM save choice", error)
-                ready.countDown()
-            }
-        }
-        val answer = if (ready.await(120L, TimeUnit.SECONDS)) selected.get()
-            else RommSaves.Choice.KEEP_HANDHELD
-        nativeLaunchAsked(SystemClock.elapsedRealtime() - askedAt)
-        return answer
-    }
 
-    /**
-     * A save or save state deleted outside slot. (in the RetroArch folders,
-     * or by hand in the slot. folder), asked before the game starts (Siham
-     * 2026-11-18): PUT IT BACK as before, or DELETE IT everywhere. False:
-     * cancelled (B), the game doesn't start.
-     */
-    private fun settleDeletedOutside(target: RetroArchStorage.Target): Boolean {
-        val retroArch = RetroArchStorage.goneFromRetroArch(this, target)
-        val inFolder = SaveDeletes.forGame(slotFolder.gonePaths(), target.core, target.stem,
-            target.romIdentity, target.isGba && target.shareGbaSaves, target.saveCore)
-        val kinds = retroArch + inFolder.values
-        if (kinds.isEmpty()) return true
-        val where = buildSet {
-            if (retroArch.isNotEmpty()) add(SaveDeletes.Where.RETROARCH)
-            if (inFolder.isNotEmpty()) add(SaveDeletes.Where.SLOT_FOLDER)
-        }
-        val gone = SaveDeletes.Gone(kinds, where, inFolder.keys)
-        SlotLog.i(TAG, "Deleted outside D-Slot: ${target.core}/${target.stem} $kinds from $where")
-        // A save alone: its game's save state holds it too, and would bring
-        // it back at the next launch (Siham 2026-11-18).
-        val withState = SaveDeletes.Kind.SAVE in kinds && SaveDeletes.Kind.STATE !in kinds &&
-            RetroArchStorage.hasOwnState(this, target)
-        when (askDeleted(SaveDeletes.message(target.stem, gone, withState))) {
-            null -> return false
-            SaveDeletes.Choice.PUT_BACK -> {
-                if (retroArch.isNotEmpty()) {
-                    RetroArchStorage.exportAfterSave(this, target).forEach { SlotLog.w(TAG, "Put back: $it") }
-                }
-                slotFolder.putBack(inFolder.keys)
-            }
-            SaveDeletes.Choice.DELETE -> {
-                val all = if (withState) kinds + SaveDeletes.Kind.STATE else kinds
-                RetroArchStorage.deleteEverywhere(this, target, all)
-                if (SaveDeletes.Kind.SAVE in kinds) rommLater(target, upload = false) {
-                    RommSaves.deleted(this, target)
-                    null
-                }
-                if (SaveDeletes.Kind.STATE in all) rommLater(target, upload = false) {
-                    RommStates.deleted(this, target)
-                    null
-                }
-                slotFolder.deleted(inFolder.keys)
-            }
-        }
-        return true
-    }
 
-    /** Which of a game's two saves to play (beta39): true for this
-     *  handheld's, false for the folder's; null when cancelled (B). */
-    private fun askTwoSaves(title: String, two: SlotFolder.TwoSavesFound): Boolean? {
-        val askedAt = SystemClock.elapsedRealtime()
-        val ready = CountDownLatch(1)
-        val selected = java.util.concurrent.atomic.AtomicReference<Boolean?>(null)
-        val day = java.text.SimpleDateFormat("d MMM HH:mm", java.util.Locale.ENGLISH)
-        runOnUiThread {
-            if (isDestroyed || isFinishing) { ready.countDown(); return@runOnUiThread }
-            try {
-                val dialog = SlotModalDialog(this, "TWO SAVES",
-                    "Two saves for $title: one from this handheld (${day.format(java.util.Date(two.handheldModified))}), " +
-                        "one from your D-Slot folder (${day.format(java.util.Date(two.folderModified))}). " +
-                        "Which one should D-Slot use? The other one is kept.",
-                    onDismiss = { ready.countDown() })
-                dialog.addButton("THIS HANDHELD'S") {
-                    selected.set(true)
-                    dialog.dismiss()
-                }
-                dialog.addButton("THE FOLDER'S") {
-                    selected.set(false)
-                    dialog.dismiss()
-                }
-                dialog.show()
-            } catch (error: Exception) {
-                SlotLog.e(TAG, "Cannot open the two saves choice", error)
-                ready.countDown()
-            }
-        }
-        val answer = if (ready.await(120L, TimeUnit.SECONDS)) selected.get() else null
-        nativeLaunchAsked(SystemClock.elapsedRealtime() - askedAt)
-        return answer
-    }
 
-    /** A save another handheld deleted, seen through RomM (beta39): true
-     *  to delete it here too; B or no answer keeps it. */
-    /** Sync States with RomM (3.0): both the server's resume state and this
-     *  handheld's changed since they last met. */
-    private fun askRommStateConflict(): RommStates.Choice {
-        val askedAt = SystemClock.elapsedRealtime()
-        val ready = CountDownLatch(1)
-        val selected = java.util.concurrent.atomic.AtomicReference(RommStates.Choice.KEEP_HANDHELD)
-        runOnUiThread {
-            if (isDestroyed || isFinishing) { ready.countDown(); return@runOnUiThread }
-            try {
-                val dialog = SlotModalDialog(this, "ROMM STATE",
-                    "This game was also played from a state on another handheld. " +
-                        "Which one do you want to resume? The other one is kept.",
-                    onDismiss = { ready.countDown() })
-                dialog.addButton("KEEP THIS ONE") { dialog.dismiss() }
-                dialog.addButton("USE ROMM'S") {
-                    selected.set(RommStates.Choice.USE_SERVER)
-                    dialog.dismiss()
-                }
-                dialog.show()
-            } catch (error: Exception) {
-                SlotLog.e(TAG, "Cannot open the RomM state choice", error)
-                ready.countDown()
-            }
-        }
-        val answer = if (ready.await(120L, TimeUnit.SECONDS)) selected.get()
-            else RommStates.Choice.KEEP_HANDHELD
-        nativeLaunchAsked(SystemClock.elapsedRealtime() - askedAt)
-        return answer
-    }
 
-    /** Sync States with RomM (3.0): the game's resume state is gone from
-     *  the server. True to delete it here too. */
-    private fun askStateDeletedElsewhere(title: String): Boolean {
-        val askedAt = SystemClock.elapsedRealtime()
-        val ready = CountDownLatch(1)
-        val delete = java.util.concurrent.atomic.AtomicBoolean(false)
-        runOnUiThread {
-            if (isDestroyed || isFinishing) { ready.countDown(); return@runOnUiThread }
-            try {
-                val dialog = SlotModalDialog(this, "DELETED",
-                    "The save state of $title was deleted from RomM. Delete it here too, " +
-                        "or keep this handheld's?",
-                    onDismiss = { ready.countDown() })
-                dialog.addButton("DELETE IT") {
-                    delete.set(true)
-                    dialog.dismiss()
-                }
-                dialog.addButton("KEEP IT") { dialog.dismiss() }
-                dialog.show()
-            } catch (error: Exception) {
-                SlotLog.e(TAG, "Cannot open the state deleted elsewhere choice", error)
-                ready.countDown()
-            }
-        }
-        val answer = ready.await(120L, TimeUnit.SECONDS) && delete.get()
-        nativeLaunchAsked(SystemClock.elapsedRealtime() - askedAt)
-        return answer
-    }
 
-    private fun askDeletedElsewhere(title: String): Boolean {
-        val askedAt = SystemClock.elapsedRealtime()
-        val ready = CountDownLatch(1)
-        val delete = java.util.concurrent.atomic.AtomicBoolean(false)
-        runOnUiThread {
-            if (isDestroyed || isFinishing) { ready.countDown(); return@runOnUiThread }
-            try {
-                val dialog = SlotModalDialog(this, "DELETED",
-                    "The save of $title was deleted from RomM. Delete it here too, " +
-                        "or keep this handheld's?",
-                    onDismiss = { ready.countDown() })
-                dialog.addButton("DELETE IT") {
-                    delete.set(true)
-                    dialog.dismiss()
-                }
-                dialog.addButton("KEEP IT") { dialog.dismiss() }
-                dialog.show()
-            } catch (error: Exception) {
-                SlotLog.e(TAG, "Cannot open the deleted elsewhere choice", error)
-                ready.countDown()
-            }
-        }
-        val answer = ready.await(120L, TimeUnit.SECONDS) && delete.get()
-        nativeLaunchAsked(SystemClock.elapsedRealtime() - askedAt)
-        return answer
-    }
 
-    /** The window of [settleDeletedOutside]. Null: cancelled (B). */
-    private fun askDeleted(message: String): SaveDeletes.Choice? {
-        val askedAt = SystemClock.elapsedRealtime()
-        val ready = CountDownLatch(1)
-        val selected = java.util.concurrent.atomic.AtomicReference<SaveDeletes.Choice?>(null)
-        runOnUiThread {
-            if (isDestroyed || isFinishing) { ready.countDown(); return@runOnUiThread }
-            try {
-                val dialog = SlotModalDialog(this, "DELETED", message, onDismiss = { ready.countDown() })
-                dialog.addButton("PUT IT BACK") {
-                    selected.set(SaveDeletes.Choice.PUT_BACK)
-                    dialog.dismiss()
-                }
-                dialog.addButton("DELETE IT") {
-                    selected.set(SaveDeletes.Choice.DELETE)
-                    dialog.dismiss()
-                }
-                dialog.show()
-            } catch (error: Exception) {
-                SlotLog.e(TAG, "Cannot open the deleted save choice", error)
-                ready.countDown()
-            }
-        }
-        val answer = if (ready.await(120L, TimeUnit.SECONDS)) selected.get() else null
-        nativeLaunchAsked(SystemClock.elapsedRealtime() - askedAt)
-        return answer
-    }
 
-    /** Issue #116. Null: cancelled (B), the game doesn't start. */
-    private fun askFolderSave(): RetroArchStorage.FolderSaveChoice? {
-        val askedAt = SystemClock.elapsedRealtime()
-        val ready = CountDownLatch(1)
-        val selected = java.util.concurrent.atomic.AtomicReference<RetroArchStorage.FolderSaveChoice?>(null)
-        runOnUiThread {
-            if (isDestroyed || isFinishing) { ready.countDown(); return@runOnUiThread }
-            try {
-                val dialog = SlotModalDialog(this, "SAVE FOLDER",
-                    "Your save folder has a different game save from where you left off in D-Slot.",
-                    onDismiss = { ready.countDown() })
-                dialog.addButton("USE THE FOLDER'S SAVE") {
-                    selected.set(RetroArchStorage.FolderSaveChoice.USE_FOLDER)
-                    dialog.dismiss()
-                }
-                dialog.addButton("RESUME WHERE YOU LEFT OFF") {
-                    selected.set(RetroArchStorage.FolderSaveChoice.RESUME)
-                    dialog.dismiss()
-                }
-                dialog.show()
-            } catch (error: Exception) {
-                SlotLog.e(TAG, "Cannot open the save folder choice", error)
-                ready.countDown()
-            }
-        }
-        val answer = if (ready.await(120L, TimeUnit.SECONDS)) selected.get() else null
-        nativeLaunchAsked(SystemClock.elapsedRealtime() - askedAt)
-        return answer
-    }
 
-    private enum class CoreStateChoice { EXISTING, SHARED, CANCEL }
 
-    /** This dialog is deliberately rare: only Share Saves ON, actual core
-     *  change, and an existing destination-core auto-state. The ROM loader
-     *  worker waits while the UI thread remains free to handle the answer.
-     */
-    private fun askCoreSwitchResume(core: String): CoreStateChoice {
-        val ready = CountDownLatch(1)
-        val selected = java.util.concurrent.atomic.AtomicReference(CoreStateChoice.CANCEL)
-        runOnUiThread {
-            if (isDestroyed || isFinishing) { ready.countDown(); return@runOnUiThread }
-            try {
-                val dialog = SlotModalDialog(this, "SAVE STATE",
-                    "The $core save state may be older than your in-game save. " +
-                        "Choose which one to load.",
-                    onDismiss = { ready.countDown() })
-                dialog.addButton("CANCEL") { dialog.dismiss() }
-                dialog.addButton("IN-GAME SAVE") {
-                    selected.set(CoreStateChoice.SHARED)
-                    dialog.dismiss()
-                }
-                dialog.addButton("$core SAVE STATE") {
-                    selected.set(CoreStateChoice.EXISTING)
-                    dialog.dismiss()
-                }
-                dialog.show()
-            } catch (error: Exception) {
-                SlotLog.e(TAG, "Cannot open core-state choice", error)
-                ready.countDown()
-            }
-        }
-        return if (ready.await(120L, TimeUnit.SECONDS)) selected.get()
-            else CoreStateChoice.CANCEL
-    }
 
     private fun loadGameFromSaf(rawUri: String) {
         val uri = try { Uri.parse(rawUri) } catch (_: Exception) {
@@ -2843,8 +1617,6 @@ class MainActivity : Activity() {
             return
         }
         val queuedAt = SystemClock.elapsedRealtime()
-        // Its warm copy, when one is under way, goes on for this launch.
-        RomWarmCache.launching.set(rawUri)
         LaunchBoost.loadUp()
         gameLoader.execute {
             LaunchBoost.join(this@MainActivity)
@@ -2855,913 +1627,103 @@ class MainActivity : Activity() {
                 SlotLog.i(TAG, "Slot launch queue delay: ${queueWait}ms (waiting for the game loader)")
             }
             // Which step failed, for the message on screen (runtime.rs).
-            var step = "rom"
+            val step = "rom"
             try {
                 // Document-provider IDs may contain the complete tree path:
-                // keep only the terminal basename before using it for a
-                // RetroArch save target, never a provider path or colon prefix.
+                // keep only the terminal basename, never a provider path or
+                // colon prefix.
                 // A Neo Geo game found both as a set (.zip) and as a .neo is
                 // one cart, its .zip's (Siham 2026-11-28): on Geolith the
                 // .neo is read, everything else stays the cart's.
-                val twin = if (rawUri != Systems.SPLORE_URI && nativeCoreForUri(rawUri) == "geolith")
+                val twin = if (nativeCoreForUri(rawUri) == "geolith")
                     nativeTwinUri(rawUri).takeIf { it.isNotEmpty() }?.let { text ->
                         try { Uri.parse(text) } catch (_: Exception) { null }
                     } else null
                 val source = twin ?: uri
                 val name = source.lastPathSegment.orEmpty().substringAfterLast('/')
-                // SAF ZIPs contain an actual cartridge, not a libretro ZIP
-                // input. Inspect the embedded extension before selecting a
-                // core, a save target or a private cache extension.
-                val splore = rawUri == Systems.SPLORE_URI
+                // SAF ZIPs contain an actual cartridge: the embedded
+                // extension names the system.
                 // A Neo Geo set is the whole ZIP: on its shelf FinalBurn Neo
                 // plays it (the native side imposes it), else its first chip
                 // names it.
-                val neoGeoSet = !splore && RomSource.isContainer(name) &&
-                    nativeCoreForUri(rawUri) == "fbneo"
-                val inspectAt = SystemClock.elapsedRealtime()
-                // A ZIP whose cartridge is already in the ROM cache isn't
-                // opened again to learn its type (3.2 perf): its type was
-                // noted beside the cache the first time.
-                val romDir = File(cacheDir, "rom-cache")
-                val zipNote = File(romDir, GameKeys.digest(rawUri) + ".type")
-                val noted = if (!splore && !neoGeoSet && RomSource.isContainer(name)) try {
-                    zipNote.takeIf { it.isFile }?.readText()?.trim()?.takeIf {
-                        it in Systems.ROM_EXTENSIONS &&
-                            File(romDir, GameKeys.digest(rawUri) + ".$it").let { cached ->
-                                cached.isFile && cached.length() >= Systems.minRomBytes(it)
-                            }
-                    }
-                } catch (_: java.io.IOException) { null } else null
-                val ext = if (splore) "p8" else if (neoGeoSet) Systems.NEOGEO_SET
-                else if (noted != null) noted else if (RomSource.isContainer(name)) {
+                val neoGeoSet = RomSource.isContainer(name) && nativeCoreForUri(rawUri) == "fbneo"
+                val ext = if (neoGeoSet) Systems.NEOGEO_SET else if (RomSource.isContainer(name)) {
                     try {
                         contentResolver.openInputStream(source)?.use { input ->
                             RomSource.inspect(input, name).extension
-                        }?.also { found ->
-                            try { romDir.mkdirs(); zipNote.writeText(found) } catch (_: java.io.IOException) { }
                         } ?: error("Cannot inspect cartridge ZIP")
                     } catch (_: RomSource.NeoGeoSet) { Systems.NEOGEO_SET }
                 } else name.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT)
                 require(ext in Systems.ROM_EXTENSIONS || ext == Systems.NEOGEO_SET) { "Unsupported ROM type" }
-                // Library > Emulators (Dmussi fork): a system the player hands
-                // to RetroArch leaves slot. here, before any save or state
-                // import, and runs with RetroArch's own settings and folders.
-                // A disc image's system is its shelf's, which the native side
-                // knows (its folder named it): its board's core says which.
-                val platform = if (!splore && Systems.folderDecided(ext))
+                // Library > Emulators: every system plays in the player's own
+                // RetroArch or a standalone emulator, with its own settings
+                // and folders. A disc image's system is its shelf's, which
+                // the native side knows (its folder named it).
+                val platform = if (Systems.folderDecided(ext))
                     Systems.platformForCore(nativeCoreForUri(rawUri)) ?: RetroArchLaunch.platformForExt(ext)
                 else RetroArchLaunch.platformForExt(ext)
+                if (platform == null) {
+                    nativeGameError(rawUri, "say:Install an emulator for this system, then choose it in Library > Emulators.")
+                    return@execute
+                }
                 // The game's own emulator (LAUNCH WITH), by its portable key.
-                val launchKey = if (splore) null else GameKeys.key(rawUri)
-                if (!splore && RetroArchLaunch.leavesSlot(this@MainActivity, platform, launchKey)) {
-                    val core = nativeCoreForUri(rawUri)
-                    // Sync Saves with RomM: the server's newer save, while the cart seats.
-                    val saveSync = externalSavesBefore(rawUri, source, name, platform!!)
-                    // The cart seats first: the insert animation plays out
-                    // on the shelf before the emulator covers the screen.
-                    val seatLeft = EXTERNAL_INSERT_MS - (SystemClock.elapsedRealtime() - queuedAt)
-                    if (seatLeft > 0) try { Thread.sleep(seatLeft) } catch (_: InterruptedException) { }
-                    RommExternalSaves.await(saveSync?.second)
-                    // The Guide page up on a dual-screen handheld: the game's
-                    // guide opens on the second screen beside it, BEFORE the
-                    // emulator, so the emulator's screen is the one Android
-                    // gives the controller (the last one started). A guide
-                    // already up for this game stays, at its place.
-                    val game = SecondScreenArt.gameName(rawUri)
-                    val guideBeside = SecondScreen.guideWanted(this@MainActivity) &&
-                        SecondScreen.available(this@MainActivity) &&
-                        !RetroArchLaunch.drawsBothScreens(this@MainActivity, platform!!, launchKey) &&
-                        !GuideActivity.isOpenFor(game)
-                    val system = RetroArchLaunch.SYSTEM_NAMES.firstOrNull { it.first == platform }?.second.orEmpty()
-                    val sent = java.util.concurrent.CountDownLatch(1)
-                    var problem: String? = null
-                    runOnUiThread {
-                        if (guideBeside) GuideActivity.open(this@MainActivity, game, system, besideGame = true)
-                        problem = RetroArchLaunch.launch(this@MainActivity, source, name, platform!!, core, launchKey)
-                        // The cart stays in while the game plays elsewhere,
-                        // and ejects on the shelf when D-Slot comes back.
-                        if (problem == null) {
-                            externalGame = rawUri
-                            externalSaveGame = saveSync?.first
-                            externalPlayStarted(rawUri)
-                            uiHandler.removeCallbacks(externalGameFallback)
-                            uiHandler.postDelayed(externalGameFallback, 5_000L)
-                        }
-                        sent.countDown()
+                val launchKey = GameKeys.key(rawUri)
+                val core = nativeCoreForUri(rawUri)
+                // Sync Saves with RomM: the server's newer save, while the cart seats.
+                val saveSync = externalSavesBefore(rawUri, source, name, platform)
+                // The cart seats first: the insert animation plays out
+                // on the shelf before the emulator covers the screen.
+                val seatLeft = EXTERNAL_INSERT_MS - (SystemClock.elapsedRealtime() - queuedAt)
+                if (seatLeft > 0) try { Thread.sleep(seatLeft) } catch (_: InterruptedException) { }
+                RommExternalSaves.await(saveSync?.second)
+                // The Guide page up on a dual-screen handheld: the game's
+                // guide opens on the second screen beside it, BEFORE the
+                // emulator, so the emulator's screen is the one Android
+                // gives the controller (the last one started). A guide
+                // already up for this game stays, at its place.
+                val game = SecondScreenArt.gameName(rawUri)
+                val guideBeside = SecondScreen.guideWanted(this@MainActivity) &&
+                    SecondScreen.available(this@MainActivity) &&
+                    !RetroArchLaunch.drawsBothScreens(this@MainActivity, platform, launchKey) &&
+                    !GuideActivity.isOpenFor(game)
+                val system = RetroArchLaunch.SYSTEM_NAMES.firstOrNull { it.first == platform }?.second.orEmpty()
+                val sent = java.util.concurrent.CountDownLatch(1)
+                var problem: String? = null
+                runOnUiThread {
+                    if (guideBeside) GuideActivity.open(this@MainActivity, game, system, besideGame = true)
+                    problem = RetroArchLaunch.launch(this@MainActivity, source, name, platform, core, launchKey)
+                    // The cart stays in while the game plays elsewhere,
+                    // and ejects on the shelf when D-Slot comes back.
+                    if (problem == null) {
+                        externalGame = rawUri
+                        externalSaveGame = saveSync?.first
+                        externalPlayStarted(rawUri)
+                        uiHandler.removeCallbacks(externalGameFallback)
+                        uiHandler.postDelayed(externalGameFallback, 5_000L)
                     }
-                    sent.await(10L, TimeUnit.SECONDS)
-                    val why = problem
-                    if (why != null) nativeGameError(rawUri, "say:$why")
-                    return@execute
+                    sent.countDown()
                 }
-                // Saves, states and the cache by the game's portable name
-                // (slot. 2.5), its files from 2.4 carried over first.
-                val digest = GameKeys.digest(rawUri)
-                val carryAt = SystemClock.elapsedRealtime()
-                // The 2.4 names carried over once per game (3.2 perf): the
-                // Saves folder isn't listed at every launch any more.
-                val carried = File(noBackupFilesDir, "carried/$digest")
-                if (!carried.isFile &&
-                    GameKeys.carryGameFiles(File(filesDir, "Saves"), GameKeys.legacyDigest(rawUri), digest)) {
-                    try { carried.parentFile?.mkdirs(); carried.createNewFile() } catch (_: java.io.IOException) { }
-                }
-                val copyAt = SystemClock.elapsedRealtime()
-                val dir = File(cacheDir, "rom-cache").apply { mkdirs() }
-                val target = File(dir, "$digest.$ext")
-                // Always open via Android SAF; no assumptions about physical filesystem paths.
-                // A warm copy of this ROM under way is waited for, not made twice.
-                // Splore is no file: PICO-8 opens it with -splore, and the
-                // cart it is given only names it.
-                if (splore && !target.isFile) target.writeText(Systems.SPLORE_CART)
-                if (twin == null && (!target.isFile || target.length() < Systems.minRomBytes(ext))) RomWarmCache.awaitCopy(rawUri, target)
-                if (!target.isFile || target.length() < Systems.minRomBytes(ext)) {
-                    val temp = File(dir, "$digest.tmp")
-                    try {
-                        if (ext == Systems.NEOGEO_SET) contentResolver.openInputStream(source)?.use { input ->
-                            RomSource.copyNeoGeoSet(input, temp)
-                        } ?: error("Cannot read this ROM")
-                        else contentResolver.openInputStream(source)?.use { input ->
-                            RomSource.useRom(input, name) { raw, embeddedExt ->
-                                require(embeddedExt == ext) { "ZIP cartridge type changed" }
-                                temp.outputStream().buffered().use { output ->
-                                    val buffer = ByteArray(64 * 1024)
-                                    var copied = 0L
-                                    while (true) {
-                                        val n = raw.read(buffer)
-                                        if (n < 0) break
-                                        copied += n
-                                        require(copied <= RomSource.maxRomBytes(ext)) {
-                                            "ROM exceeds ${RomSource.maxRomBytes(ext) shr 20} MiB"
-                                        }
-                                        output.write(buffer, 0, n)
-                                    }
-                                    require(copied >= Systems.minRomBytes(ext)) { "ROM too small" }
-                                }
-                            }
-                        } ?: error("Cannot read this ROM")
-                        check(temp.renameTo(target)) { "Cannot cache ROM" }
-                    } finally { temp.delete() }
-                }
-                RomWarmCache.launching.compareAndSet(rawUri, null)
-                RomWarmCache.played(target)
-                step = "saves"
-                val romReadyAt = SystemClock.elapsedRealtime()
-                val savedCore = nativeCoreForUri(rawUri)
-                // The native pick when it runs this system, else its default core.
-                val core = Systems.coreFolder(savedCore, ext)
-                val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
-                val storage = SlotBuildBehavior.storagePolicy(
-                    packageName,
-                    prefs.getString(SAVE_ROOT, null),
-                    prefs.getString(STATE_ROOT, null),
-                    prefs.getBoolean(SHARE_GBA_SAVES, false)
-                )
-                val saves = storage.savesRoot?.let(Uri::parse)
-                val states = storage.statesRoot?.let(Uri::parse)
-                val shared = RetroArchStorage.target(this, rawUri, core, saves, states,
-                    scannedFileName = if (splore) "Splore.p8" else if (ext == Systems.NEOGEO_SET || twin != null) name
-                        else if (RomSource.isContainer(name)) RomSource.archiveSaveFilename(name, ext) else null,
-                    shareGbaSaves = storage.shareGbaSaves)
-                // A save folder that can't be read no longer stops the game
-                // (amadeus12, 2026-11-15): it starts with slot.'s own saves,
-                // and nothing is copied to the folder this time, so a save
-                // there that slot. couldn't read is never overwritten.
-                // A save put in the folder outside slot. while slot. would
-                // resume its own state: the player chooses (issue #116).
-                // A save or state deleted outside slot.: the player says
-                // first, put back or deleted everywhere (Siham 2026-11-18).
-                // A copy with the slot. folder under way (slot. just came
-                // back, the card just went in) finishes first: the game
-                // starts from what it brings, and its deletions are known.
-                // A whole copy (a folder just chosen) can take minutes: the
-                // player is told instead of waiting (beta38). A copy that
-                // only writes to the folder isn't waited for.
-                // This game's saves still being copied to the RetroArch
-                // folders (its last eject): the launch reads them whole.
-                // Another game's copy goes on meanwhile (3.2 perf).
-                awaitExports(exportKey(shared)).takeIf { it > 20 }?.let {
-                    SlotLog.i(TAG, "Slot launch waited ${it}ms for ${shared.stem}'s save export")
-                }
-                slotFolder.copyPercent()?.let { percent ->
-                    nativeGameError(rawUri, when (percent) {
-                        101 -> "say:Preparing your D-Slot folder…"
-                        100 -> "say:Finalizing your D-Slot folder…"
-                        else -> "say:Copying to your D-Slot folder… $percent%"
-                    })
-                    return@execute
-                }
-                val folderWaitAt = SystemClock.elapsedRealtime()
-                val targetMs = folderWaitAt - romReadyAt
-                // Only this game's saves, states, cheats and settings are
-                // waited for (3.0.1-beta11): the copy takes them first, the
-                // other games' follow after the launch. A game whose own
-                // files haven't come in doesn't start without them.
-                if (slotFolder.launchFilesPending()) {
-                    val own = setOf(shared.stem, GameKeys.digest(rawUri), GameKeys.legacyDigest(rawUri),
-                        GameKeys.key(rawUri), GameKeys.legacyKey(rawUri))
-                    if (!slotFolder.awaitGameFiles(own, 15_000L)) {
-                        SlotLog.w(TAG, "Slot folder still bringing ${shared.stem}'s files: not launched")
-                        nativeGameError(rawUri, "say:Still copying this game's saves from your D-Slot folder. Try again in a moment.")
-                        return@execute
-                    }
-                }
-                (SystemClock.elapsedRealtime() - folderWaitAt).takeIf { it > 20 }?.let {
-                    SlotLog.i(TAG, "Slot launch waited ${it}ms for the D-Slot folder")
-                }
-                val importAt = SystemClock.elapsedRealtime()
-                if (!settleDeletedOutside(shared)) {
-                    nativeGameError(rawUri, "quiet:Deleted save choice cancelled")
-                    return@execute
-                }
-                // Two different saves met in the slot. folder (beta39): the
-                // player says which one this game starts from.
-                slotFolder.twoSavesFor(shared)?.let { two ->
-                    val handheldWanted = askTwoSaves(shared.stem, two) ?: run {
-                        nativeGameError(rawUri, "quiet:Two saves choice cancelled")
-                        return@execute
-                    }
-                    val useSetAside = handheldWanted == two.handheldSetAside
-                    slotFolder.settleTwoSaves(two, useSetAside)
-                    if (useSetAside) {
-                        RetroArchStorage.markFolderSave(filesDir, shared.saveCore, shared.stem)
-                        RetroArchStorage.applyFolderSaveMark(filesDir, shared.saveCore, shared.stem,
-                            shared.romIdentity, shared.core)
-                    }
-                    SlotLog.i(TAG, "Two saves of ${shared.stem}: " +
-                        (if (handheldWanted) "this handheld's" else "the folder's") + " chosen")
-                }
-                var folderChoice: RetroArchStorage.FolderSaveChoice? = null
-                val folderFailed = try {
-                    var importing = true
-                    var conflictResolved = false
-                    while (importing) {
-                        try {
-                            RetroArchStorage.importBeforeLaunch(this@MainActivity, shared, folderChoice)
-                            importing = false
-                        } catch (error: RetroArchStorage.FolderSaveChanged) {
-                            folderChoice = askFolderSave()
-                            if (folderChoice == null) {
-                                nativeGameError(rawUri, "Save choice cancelled")
-                                return@execute
-                            }
-                        } catch (error: RetroArchStorage.SaveConflict) {
-                            // Asked once, as before: still in conflict, the
-                            // folder is treated as unreadable below.
-                            if (conflictResolved) throw error
-                            conflictResolved = true
-                            SlotLog.w(TAG, "Conflicting mGBA/gpSP SRAM needs explicit choice", error)
-                            when (val choice = askSharedGbaConflict()) {
-                                SharedGbaChoice.CANCEL -> {
-                                    nativeGameError(rawUri, "Shared save selection cancelled")
-                                    return@execute
-                                }
-                                SharedGbaChoice.MGBA, SharedGbaChoice.GPSP -> {
-                                    val source = if (choice == SharedGbaChoice.MGBA)
-                                        "mGBA" else "gpSP"
-                                    RetroArchStorage.resolveSharedGbaConflict(
-                                        this@MainActivity, shared, source)
-                                }
-                            }
-                        }
-                    }
-                    false
-                } catch (error: Exception) {
-                    if (shared.savesTree == null && shared.statesTree == null) throw error
-                    SlotLog.e(TAG, "Save folder unreadable; starting with D-Slot's own saves", error)
-                    true
-                }
-                if (folderFailed) {
-                    runOnUiThread {
-                        if (!isDestroyed) SlotToast.makeText(this@MainActivity,
-                            "Save folder unreadable: D-Slot's save used.",
-                            Toast.LENGTH_LONG).show()
-                    }
-                }
-                // Sync Saves with RomM (2.5): the server's newer save comes
-                // in first. Never stops the game.
-                // Not while this game's save is still going up: it's the newest.
-                val rommStartAt = SystemClock.elapsedRealtime()
-                if (rommBusy.containsKey(rommKey(shared))) {
-                    SlotLog.i(TAG, "RomM: ${shared.stem}'s save is still being sent; launching with it")
-                } else {
-                    val rommAt = SystemClock.elapsedRealtime()
-                    val romm = RommSaves.beforeLaunch(this@MainActivity, shared, { askRommConflict() },
-                        { askDeletedElsewhere(shared.stem) })
-                    if (romm.deleteHere) {
-                        // Another handheld deleted it (DELETE IT): gone here
-                        // too, with its state, which holds it as well.
-                        val kinds = if (RetroArchStorage.hasOwnState(this@MainActivity, shared))
-                            setOf(SaveDeletes.Kind.SAVE, SaveDeletes.Kind.STATE) else setOf(SaveDeletes.Kind.SAVE)
-                        RetroArchStorage.deleteEverywhere(this@MainActivity, shared, kinds)
-                        if (SaveDeletes.Kind.STATE in kinds) rommLater(shared, upload = false) {
-                            RommStates.deleted(this@MainActivity, shared)
-                            null
-                        }
-                    }
-                    // Sync States with RomM (3.0, beta): the server's newer
-                    // resume state, for this core, in what's left of the wait.
-                    // One wait for both, 2 s at most: none left, the
-                    // handheld's state, checked again at the next launch.
-                    val left = RommSaves.LAUNCH_BUDGET_MS - (SystemClock.elapsedRealtime() - rommAt)
-                    val stateNote = if (romm.deleteHere || !RommStates.enabled(this@MainActivity)) null
-                    else if (left < 150L) {
-                        RommStates.unchecked(this@MainActivity, shared)
-                        null
-                    } else {
-                        val states = RommStates.beforeLaunch(this@MainActivity, shared, romm, left,
-                            { askRommStateConflict() }, { askStateDeletedElsewhere(shared.stem) })
-                        if (states.deleteHere) {
-                            RetroArchStorage.deleteEverywhere(this@MainActivity, shared, setOf(SaveDeletes.Kind.STATE))
-                        }
-                        states.message
-                    }
-                    (romm.message ?: stateNote)?.let { note ->
-                        runOnUiThread {
-                            if (!isDestroyed) SlotToast.makeText(this@MainActivity, note, Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                }
-                val rommMs = SystemClock.elapsedRealtime() - rommStartAt
-                step = "core"
-                // Share Saves never silently chooses an old same-core state
-                // over freshly imported cross-core SRAM. A direct same-core
-                // launch has no dialogue and behaves exactly as before.
-                val previous = if (ext == "gba")
-                    (prefs.getString("last_gba_core_$digest", null)
-                        ?: prefs.getString("last_gba_core_${GameKeys.legacyDigest(rawUri)}", null)) else null
-                val switched = !folderFailed && ext == "gba" && shared.shareGbaSaves &&
-                    previous != null && previous != core
-                var resumeChoice = -1 // Existing default Slot behavior.
-                if (switched) {
-                    val exists = RetroArchStorage.hasCoreAutoState(this@MainActivity, shared)
-                    if (RetroArchStorage.shouldOfferCoreResume(
-                            shared.shareGbaSaves, previous, core, exists)) {
-                        when (askCoreSwitchResume(core)) {
-                            CoreStateChoice.CANCEL -> {
-                                nativeGameError(rawUri, "Core switch cancelled")
-                                return@execute
-                            }
-                            CoreStateChoice.EXISTING -> {
-                                // Do not delete the one-shot SRAM guard until
-                                // an explicitly requested external RetroArch
-                                // state has actually been decoded and staged.
-                                // Existing protected generations remain higher
-                                // priority than stale external auto-states.
-                                RetroArchStorage.importExplicitExistingState(
-                                    this@MainActivity, shared)
-                                val lower = RetroArchStorage.coreLower(core)
-                                // The previous SRAM-first attempt may have
-                                // allocated a generation but never written a
-                                // state (e.g. Android killed the app before
-                                // Save & Eject). Explicitly choosing the OLD
-                                // state must not be masked by that empty
-                                // redirect. Completed generations stay valid.
-                                val genIndex = File(filesDir,
-                                    "Saves/$digest.$lower.state-generation.active")
-                                if (genIndex.isFile) {
-                                    val name = genIndex.readText()
-                                    val valid = name.startsWith("$digest.$lower.gen-") &&
-                                        name.matches(Regex("[a-zA-Z0-9.-]{1,180}"))
-                                    val genState = File(filesDir, "Saves/$name.state")
-                                    if (!valid) error("Invalid protected state generation")
-                                    if (!genState.isFile) {
-                                        if (!genIndex.delete()) {
-                                            error("Cannot select existing state over empty generation")
-                                        }
-                                        val hold = File(filesDir,
-                                            "Saves/$digest.$lower.state-export-protected")
-                                        if (hold.isFile && !hold.delete()) {
-                                            error("Cannot clear empty generation export guard")
-                                        }
-                                    }
-                                }
-                                val skipped = File(filesDir,
-                                    "Saves/$digest.$lower.skip-resume.once")
-                                if (skipped.isFile && !skipped.delete()) {
-                                    error("Cannot restore existing state while SRAM guard is active")
-                                }
-                                resumeChoice = 1
-                            }
-                            CoreStateChoice.SHARED -> {
-                                val lower = RetroArchStorage.coreLower(core)
-                                RetroArchStorage.stage(File(filesDir,
-                                    "Saves/$digest.$lower.skip-resume.once"), byteArrayOf(1))
-                                resumeChoice = 0
-                            }
-                        }
-                    } else {
-                        // No old state on the new core: start from shared
-                        // SRAM, not a state from the previous emulator.
-                        resumeChoice = 0
-                    }
-                }
-                if (folderFailed) activeTargets.remove(rawUri) else activeTargets[rawUri] = shared
-                val readyAt = SystemClock.elapsedRealtime()
-                SlotLog.i(TAG, "Slot launch preparation: ROM cache=${romReadyAt - launchStart}ms, " +
-                    "RetroArch import=${readyAt - romReadyAt}ms, total=${readyAt - launchStart}ms")
-                SlotLog.i(TAG, "Slot launch steps: queue=${queueWait}ms, zip check=${carryAt - inspectAt}ms, " +
-                    "old names=${copyAt - carryAt}ms, ROM copy=${romReadyAt - copyAt}ms, save target=${targetMs}ms, " +
-                    "D-Slot folder=${importAt - folderWaitAt}ms, RetroArch folders=${rommStartAt - importAt}ms, " +
-                    "RomM=${rommMs}ms, rest=${readyAt - rommStartAt - rommMs}ms")
-                nativeSetNextResumeMode(resumeChoice)
-                nativeGameReady(rawUri, target.absolutePath)
-                if (ext == "gba") prefs.edit().putString("last_gba_core_$digest", core).apply()
+                sent.await(10L, TimeUnit.SECONDS)
+                val why = problem
+                if (why != null) nativeGameError(rawUri, "say:$why")
             } catch (error: Exception) {
                 SlotLog.e(TAG, "Could not prepare ROM ($step)", error)
                 nativeGameError(rawUri, "$step: " + (error.message ?: "Cannot open ROM"))
-            } finally {
-                RomWarmCache.launching.compareAndSet(rawUri, null)
             }
         }
     }
 
-    private fun publishSensors() {
-        val manager = sensorManager
-        val mask = sensorTypes.sumOf { (bit, type) ->
-            if (manager?.getDefaultSensor(type) != null) bit else 0
-        }
-        nativeSensorsAvailable(mask)
-    }
 
-    private fun updateSensors() {
-        val wanted = if (resumed && nativeIsPlaying()) nativeSensorsWanted() else 0
-        if (wanted == sensorsListening) return
-        val manager = sensorManager ?: return
-        manager.unregisterListener(sensorListener)
-        for ((bit, type) in sensorTypes) {
-            if (wanted and bit == 0) continue
-            val sensor = manager.getDefaultSensor(type) ?: continue
-            manager.registerListener(sensorListener, sensor, SensorManager.SENSOR_DELAY_GAME)
-        }
-        sensorsListening = wanted
-        SlotLog.i(TAG, "Sensors listening: $wanted")
-    }
 
-    private fun stopSensors() {
-        if (sensorsListening == 0) return
-        sensorManager?.unregisterListener(sensorListener)
-        sensorsListening = 0
-    }
 
-    private fun stopRumble() {
-        if (lastRumbleAmplitude != 0) {
-            try { vibrator?.cancel() } catch (_: RuntimeException) { }
-        }
-        lastRumbleAmplitude = 0
-        lastRumbleAt = 0L
-        rumbleUntil = 0L
-    }
 
-    private fun pollRumble() {
-        if (!resumed || !nativeGameUnpaused()) { stopRumble(); return }
-        val packet = nativePollRumbleStrength()
-        val current = packet and 0xffff
-        val peak = packet ushr 16
-        val strength = maxOf(current, peak)
-        val now = SystemClock.elapsedRealtime()
-        if (strength == 0) {
-            if (now >= rumbleUntil) stopRumble()
-            return
-        }
-        val device = vibrator ?: return
-        if (!device.hasVibrator()) return
-        try {
-            val intensity = if (device.hasAmplitudeControl())
-                ((strength + 256) / 257).coerceIn(1, 255)
-            else VibrationEffect.DEFAULT_AMPLITUDE
-            // A transient gets a brief physical pulse. Renew a sustained
-            // signal before expiry, without restarting it on every frame.
-            if (peak > current) rumbleUntil = maxOf(rumbleUntil, now + 32L)
-            if (intensity != lastRumbleAmplitude || now - lastRumbleAt >= 32L) {
-                device.vibrate(VibrationEffect.createOneShot(48L, intensity))
-                lastRumbleAt = now
-                lastRumbleAmplitude = intensity
-            }
-            if (current != 0) rumbleUntil = maxOf(rumbleUntil, now + 16L)
-        } catch (error: RuntimeException) {
-            stopRumble()
-            SlotLog.w(TAG, "KONKR rumble unavailable", error)
-        }
-    }
 
-    private fun startAudio() {
-        if (SystemClock.elapsedRealtime() < audioRetryNotBeforeMs.get()) return
-        if (!audioRunning.compareAndSet(false, true)) return
-        val myGeneration = audioWorkerGeneration.incrementAndGet()
-        audioFrameSignal.drainPermits()
-        audioThread = Thread({
-            // Android's streaming AudioTrack is fed from this app-owned
-            // worker. Prefer the platform's documented audio scheduling
-            // priority so transient GL/Wi-Fi activity cannot preempt the
-            // PCM writer unnecessarily. Do NOT change the playback buffer
-            // or add latency to hide actual missing linked game frames.
-            try {
-                android.os.Process.setThreadPriority(
-                    android.os.Process.THREAD_PRIORITY_AUDIO)
-                SlotLog.i(TAG, "Audio worker: THREAD_PRIORITY_AUDIO enabled")
-            } catch (error: Exception) {
-                SlotLog.w(TAG, "Audio priority unavailable; using default worker priority", error)
-            }
-            var player: AudioTrack? = null
-            // F9: the worker owns one reusable PCM buffer (8192 bytes). A
-            // JNI read supplies the valid sample count; only that prefix is
-            // submitted to AudioTrack, including on a short final read.
-            val samples = ShortArray(4096)
-            // Do not start the PCM output clock while no libretro samples
-            // exist. On the first chunk, preload into AudioTrack then play.
-            var awaitingFirstPcm = false
-            var rate = 0
-            var requestedSpeed = 0
-            var observedUnderruns = 0
-            var audioProbeAt = 0L
-            var emptyAudioReads = 0
-            var playedShorts = 0L
-            var audioBufferBytes = 0
-            // Android's fast mixer (low-latency output) cannot time-stretch,
-            // so Fast Forward runs on an ordinary track instead.
-            var playerLowLatency = false
-            var playerHomeNetplay = false
-            var preloadTargetFrames = 0
-            // The Fast Forward speed the track's buffer was sized for.
-            var playerSpeedRoom = 1000
-            // Diagnostic only: how fast AudioTrack's own playback-head clock
-            // advances relative to submitted PCM. No buffer or DSP changes.
-            var playbackHeadAtProbe = 0L
-            // Read-only beta8 AudioTrack output headroom probe. Capacity is
-            // not occupancy; use cumulative submitted frames - playback head.
-            var submittedFramesSinceTrackCreate = 0L
-            var minimumOutputFrames = Long.MAX_VALUE
-            var maximumOutputFrames = 0L
-            var outputDepthSamples = 0
-            // Native PCM FIFO loss, sampled on this SAME 5s window.
-            // These observations never alter the AudioTrack write path.
-            var nativeClockBaseline = LongArray(0)
-            // Beta9: AudioTrack's hardware timestamp describes its playback
-            // clock independently of the emulation and GLSurfaceView clocks.
-            val hardwareTimestamp = AudioTimestamp()
-            var priorHardwareFrame = -1L
-            var priorHardwareTimeNs = -1L
-            try {
-                while (audioRunning.get() &&
-                    audioWorkerGeneration.get() == myGeneration) {
-                    val wanted = nativeAudioSampleRate()
-                    if (wanted <= 0) {
-                        player?.pause()
-                        SystemClock.sleep(35)
-                        continue
-                    }
-                    val speedNow = nativeAudioSpeedPermille().coerceIn(1000, 6000)
-                    val lowLatency = speedNow <= 1000
-                    val homeNetplay = lowLatency && nativeHomeNetplayActive()
-                    if (player == null || rate != wanted || lowLatency != playerLowLatency ||
-                        homeNetplay != playerHomeNetplay ||
-                        (!lowLatency && speedNow > playerSpeedRoom)) {
-                        player?.release()
-                        val minBytes = AudioTrack.getMinBufferSize(
-                            wanted, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT
-                        )
-                        if (minBytes <= 0) {
-                            SystemClock.sleep(100)
-                            continue
-                        }
-                        // Preserve the validated low-latency legacy AudioTrack buffer.
-                        // Fast Forward: Android time-stretches only with a buffer
-                        // of at least its minimum times the speed (3.2.1-beta4: at
-                        // 3x and more the 16 KiB one was refused, FF silent).
-                        val bufferBytes = if (lowLatency) maxOf(16384, minBytes * 2)
-                            else maxOf(16384, minBytes * 2,
-                                ((minBytes.toLong() * speedNow * 5 / 4000 + 3) / 4 * 4).toInt())
-                        playerSpeedRoom = if (lowLatency) 1000 else speedNow
-                        audioBufferBytes = bufferBytes
-                        nativeSetAudioOutputDepth(0, bufferBytes / 4)
-                        SlotLog.i(TAG, "Audio diagnostic: rate=$wanted Hz, " +
-                            "minBuffer=$minBytes bytes, allocated=$bufferBytes bytes")
-                        player = AudioTrack.Builder()
-                            .setAudioAttributes(AudioAttributes.Builder()
-                                .setUsage(AudioAttributes.USAGE_GAME)
-                                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
-                            .setAudioFormat(AudioFormat.Builder()
-                                .setSampleRate(wanted)
-                                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                                .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).build())
-                            .setBufferSizeInBytes(bufferBytes)
-                            .setTransferMode(AudioTrack.MODE_STREAM)
-                            .apply {
-                                // Like RetroArch's audio at the panel rate: skip
-                                // the normal mixer's extra buffering.
-                                if (lowLatency) setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
-                            }
-                            .build()
-                        playerLowLatency = lowLatency
-                        // Rate control must target the buffer Android really gave us.
-                        val capacityFrames = player.bufferCapacityInFrames
-                        if (capacityFrames > 0 && capacityFrames != bufferBytes / 4) {
-                            audioBufferBytes = capacityFrames * 4
-                            nativeSetAudioOutputDepth(0, capacityFrames)
-                        }
-                        playerHomeNetplay = homeNetplay
-                        val writableFrames = player.bufferSizeInFrames.takeIf { it > 0 }
-                            ?: (audioBufferBytes / 4)
-                        preloadTargetFrames = if (homeNetplay) AudioWritePolicy.homePreloadFrames(
-                            wanted, minOf(writableFrames, audioBufferBytes / 4)) else 0
-                        SlotLog.i(TAG, "Audio output: low_latency_requested=$lowLatency " +
-                            "performance_mode=${player.performanceMode} " +
-                            "capacity_frames=$capacityFrames home_netplay=$homeNetplay " +
-                            "preload_target_frames=$preloadTargetFrames")
-                        rate = wanted
-                        requestedSpeed = 0
-                        observedUnderruns = 0
-                        diagnosticAudioUnderruns = 0
-                        emptyAudioReads = 0
-                        playedShorts = 0L
-                        audioProbeAt = SystemClock.elapsedRealtime()
-                        awaitingFirstPcm = true
-                        playbackHeadAtProbe = 0L
-                        submittedFramesSinceTrackCreate = 0L
-                        minimumOutputFrames = Long.MAX_VALUE
-                        maximumOutputFrames = 0L
-                        outputDepthSamples = 0
-                        nativeClockBaseline = nativeAudioClockCounters()
-                        priorHardwareFrame = -1L
-                        priorHardwareTimeNs = -1L
-                    } else if (!awaitingFirstPcm &&
-                        player.playState != AudioTrack.PLAYSTATE_PLAYING) {
-                        // A paused legacy buffer is reused when the next game has
-                        // the same sample rate; it still must be resumed.
-                        player.play()
-                    }
-                    val speed = nativeAudioSpeedPermille().coerceIn(1000, 6000)
-                    // A low-latency track always plays at 1x and may refuse
-                    // playback parameters; Fast Forward recreates the track.
-                    if (speed != requestedSpeed && !playerLowLatency) {
-                        requestedSpeed = speed
-                        try {
-                            // Android time-stretches at the selected speed while preserving
-                            // the ORIGINAL sample pitch (not chipmunk audio).
-                            // If the Audio HAL cannot stretch, mute rather
-                            // than silently playing an incorrect-pitch stream.
-                            val params = PlaybackParams()
-                                .setSpeed(speed / 1000f)
-                                .setPitch(1.0f)
-                                .setAudioFallbackMode(PlaybackParams.AUDIO_FALLBACK_MODE_MUTE)
-                            player.playbackParams = params
-                            nativeFastAudioSupported(true)
-                            SlotLog.i(TAG, "FF audio: speed=${speed / 1000f}x, pitch=1.0x")
-                        } catch (error: Exception) {
-                            SlotLog.w(TAG, "Pitch-preserving FF unsupported; silent fallback", error)
-                            nativeFastAudioSupported(false)
-                            try {
-                                player.playbackParams = PlaybackParams()
-                                    .setSpeed(1.0f).setPitch(1.0f)
-                            } catch (_: Exception) { }
-                        }
-                    }
-                    val sampleCount = nativeReadAudioInto(samples)
-                    if (sampleCount < 0 || sampleCount > samples.size) {
-                        throw IllegalStateException("Invalid native PCM read count: $sampleCount")
-                    }
-                    EmulationDiagnostics.audio(samples, sampleCount)
-                    if (sampleCount == 0) {
-                        emptyAudioReads++
-                        // Event-driven wakeup instead of sleeping blindly for 8ms:
-                        // GLSurfaceView signals after each libretro callback.
-                        // The 30ms timeout is a safety fallback for paused frames.
-                        try {
-                            audioFrameSignal.tryAcquire(30, TimeUnit.MILLISECONDS)
-                        } catch (_: InterruptedException) {
-                            Thread.currentThread().interrupt()
-                            break
-                        }
-                        audioFrameSignal.drainPermits()
-                        continue
-                    }
-                    audioFrameSignal.drainPermits()
-                    // Immutable reference for the inlined PCM writer. Avoid
-                    // capturing a mutable nullable AudioTrack in hot-path lambdas.
-                    val track = player ?: continue
-                    // Observe output depth BEFORE writing: post-write depth
-                    // alone hides a playback starvation just before a fresh
-                    // libretro chunk arrives. This is a read-only sample.
-                    if (!awaitingFirstPcm) {
-                        val headBefore = track.playbackHeadPosition.toLong() and 0xffffffffL
-                        val depthBefore = (submittedFramesSinceTrackCreate - headBefore)
-                            .coerceIn(0L, audioBufferBytes.toLong() / 4L)
-                        minimumOutputFrames = minOf(minimumOutputFrames, depthBefore)
-                        maximumOutputFrames = maxOf(maximumOutputFrames, depthBefore)
-                        outputDepthSamples++
-                        // RETROARCH dynamic rate control reads this fill level.
-                        nativeSetAudioOutputDepth(depthBefore.toInt(), audioBufferBytes / 4)
-                    }
-                    // WRITE_BLOCKING can still return a positive *partial*
-                    // count (e.g. on a route change). Never silently discard
-                    // that PCM suffix, as it would insert an audible gap.
-                    // The helper inlines the lambda: no new hot-path objects.
-                    // A WRITE_BLOCKING write before play() must never be
-                    // larger than the dormant track can hold: an oversized
-                    // first burst could deadlock waiting for a playback clock
-                    // we have intentionally not started yet. At most 2048
-                    // interleaved shorts (~15.6ms at 65,536Hz stereo) are
-                    // preloaded; remaining samples are drained AFTER play().
-                    val firstLength = if (awaitingFirstPcm) {
-                        if (preloadTargetFrames > 0) AudioWritePolicy.homePreloadShorts(
-                            sampleCount, submittedFramesSinceTrackCreate, preloadTargetFrames)
-                        else minOf(sampleCount, 2048)
-                    } else sampleCount
-                    val firstWritten = AudioWritePolicy.writeComplete(
-                        samples, start = 0, length = firstLength
-                    ) { offset, remaining ->
-                        track.write(samples, offset, remaining, AudioTrack.WRITE_BLOCKING)
-                            .also { if (it < 0) throw IllegalStateException("AudioTrack write failed: $it") }
-                    }
-                    if (awaitingFirstPcm && firstWritten > 0 &&
-                        (preloadTargetFrames == 0 ||
-                            submittedFramesSinceTrackCreate + firstWritten / 2L >= preloadTargetFrames)) {
-                        track.play()
-                        awaitingFirstPcm = false
-                        if (preloadTargetFrames > 0) SlotLog.i(TAG,
-                            "Home netplay audio preloaded: ${submittedFramesSinceTrackCreate + firstWritten / 2L} frames")
-                        audioProbeAt = SystemClock.elapsedRealtime()
-                        playbackHeadAtProbe =
-                            track.playbackHeadPosition.toLong() and 0xffffffffL
-                    }
-                    val written = if (!awaitingFirstPcm && firstWritten == firstLength &&
-                        sampleCount > firstLength && audioRunning.get()) {
-                        firstWritten + AudioWritePolicy.writeComplete(
-                            samples, start = firstLength,
-                            length = sampleCount - firstLength
-                        ) { offset, remaining ->
-                            track.write(samples, offset, remaining, AudioTrack.WRITE_BLOCKING)
-                                .also { if (it < 0) throw IllegalStateException("AudioTrack write failed: $it") }
-                        }
-                    } else firstWritten
-                    if (written < sampleCount && audioRunning.get()) {
-                        SlotLog.w(TAG, "AudioTrack incomplete PCM write: " +
-                            "$written/${sampleCount} shorts")
-                    }
-                    playedShorts += written.toLong()
-                    submittedFramesSinceTrackCreate += written.toLong() / 2L
-                    // Sampling after each successful PCM submission is
-                    // diagnostic only. No changed writes, latency or clock.
-                    val outputHead = track.playbackHeadPosition.toLong() and 0xffffffffL
-                    val outputDepth = (submittedFramesSinceTrackCreate - outputHead)
-                        .coerceIn(0L, audioBufferBytes.toLong() / 4L)
-                    minimumOutputFrames = minOf(minimumOutputFrames, outputDepth)
-                    maximumOutputFrames = maxOf(maximumOutputFrames, outputDepth)
-                    outputDepthSamples++
-                    // Diagnostic only; do not modify audio queue, buffer size or
-                    // event-driven wakeup. A rise here distinguishes Android
-                    // playback underruns from mGBA mixer discontinuities.
-                    val probeNow = SystemClock.elapsedRealtime()
-                    if (probeNow - audioProbeAt >= 5_000L) {
-                        val underflows = player.underrunCount
-                        diagnosticAudioUnderruns = underflows
-                        if (underflows > observedUnderruns) {
-                            SlotLog.i(TAG, "AudioTrack underruns: +${underflows - observedUnderruns}" +
-                                " over 5s (total=$underflows, rate=$wanted Hz)")
-                        }
-                        if (underflows > observedUnderruns) {
-                            SlotLog.i(TAG, "Audio diagnostic: rate=$wanted, " +
-                                "bufferBytes=$audioBufferBytes, " +
-                                "writtenShorts=$playedShorts over 5s, " +
-                                "emptyReads=$emptyAudioReads, " +
-                                "underrunDelta=${underflows - observedUnderruns}")
-                        }
-                        val spanMs = (probeNow - audioProbeAt).coerceAtLeast(1L)
-                        val expected = wanted.toLong() * 2L * spanMs / 1000L
-                        val nativeClockNow = nativeAudioClockCounters()
-                        val nativeWindow = AudioClockWindow.between(
-                            nativeClockBaseline, nativeClockNow)
-                        nativeClockBaseline = nativeClockNow
-                        // Report the exact source of FIFO sample loss. This
-                        // is one 5s log line, never a per-audio-read probe.
-                        if (nativeWindow != null) {
-                            SlotLog.i(TAG, "Audio FIFO loss: " +
-                                "overflow_events=${nativeWindow.fifoOverflowEvents} " +
-                                "dropped_shorts=${nativeWindow.fifoDroppedShorts} " +
-                                "queued_now_shorts=${nativeAudioQueuedShorts()}")
-                        }
-                        val playbackHead = player.playbackHeadPosition.toLong() and 0xffffffffL
-                        // Playback position is 32-bit and can wrap. Count actual
-                        // advanced frames, not wall-clock guesses. On certain HALs
-                        // this freezes during underrun, which is useful evidence.
-                        val playbackFrames = (playbackHead - playbackHeadAtProbe) and 0xffffffffL
-                        playbackHeadAtProbe = playbackHead
-                        // Report even when there are no underruns, to isolate
-                        // PCM producer starvation from AudioTrack HAL behaviour.
-                        var hardwareRatePpm = Double.NaN
-                        var hardwareSpanMs = 0L
-                        if (track.getTimestamp(hardwareTimestamp)) {
-                            if (priorHardwareFrame >= 0L &&
-                                hardwareTimestamp.framePosition > priorHardwareFrame &&
-                                hardwareTimestamp.nanoTime > priorHardwareTimeNs) {
-                                val hardwareFrames = hardwareTimestamp.framePosition - priorHardwareFrame
-                                val hardwareNs = hardwareTimestamp.nanoTime - priorHardwareTimeNs
-                                hardwareSpanMs = hardwareNs / 1_000_000L
-                                hardwareRatePpm = (
-                                    hardwareFrames.toDouble() * 1_000_000_000.0 /
-                                    hardwareNs.toDouble() / wanted.toDouble() - 1.0
-                                ) * 1_000_000.0
-                            }
-                            priorHardwareFrame = hardwareTimestamp.framePosition
-                            priorHardwareTimeNs = hardwareTimestamp.nanoTime
-                        }
-                        SlotLog.i(TAG, "AudioTrack hardware clock: " +
-                            "rate_delta_ppm=${if (hardwareRatePpm.isFinite()) hardwareRatePpm else -1.0} " +
-                            "hardware_span_ms=$hardwareSpanMs")
-                        SlotLog.i(TAG, "AudioTrack queue depth: " +
-                            "sample_count=$outputDepthSamples " +
-                            "minimum_ms=${if (minimumOutputFrames == Long.MAX_VALUE) -1.0 else minimumOutputFrames * 1000.0 / wanted} " +
-                            "maximum_ms=${maximumOutputFrames * 1000.0 / wanted} " +
-                            "buffer_capacity_ms=${audioBufferBytes * 250.0 / wanted}")
-                        SlotLog.i(TAG, "A12 PCM pacing: rate=$wanted span_ms=$spanMs " +
-                            "written_shorts=$playedShorts expected_shorts=$expected " +
-                            "playback_frames=$playbackFrames submitted_frames=${playedShorts / 2L} " +
-                            "speed_permille=$requestedSpeed " +
-                            "empty_reads=$emptyAudioReads queued_shorts=${nativeAudioQueuedShorts()} " +
-                            "underruns=${underflows - observedUnderruns}")
-                        observedUnderruns = underflows
-                        playedShorts = 0L
-                        minimumOutputFrames = Long.MAX_VALUE
-                        maximumOutputFrames = 0L
-                        outputDepthSamples = 0
-                        emptyAudioReads = 0
-                        audioProbeAt = probeNow
-                    }
-                }
-            } catch (error: Exception) {
-                if (audioRunning.get() && audioWorkerGeneration.get() == myGeneration) {
-                    // A fatal negative write, route loss or stream exception
-                    // gets a bounded 1s recovery delay. No UI-thread join or
-                    // expanded PCM buffers; the existing heartbeat restarts it.
-                    audioRetryNotBeforeMs.set(SystemClock.elapsedRealtime() + 1_000L)
-                    SlotLog.e(TAG, "Android AudioTrack error; worker will recover", error)
-                }
-            } finally {
-                runCatching { player?.stop() }.onFailure {
-                    SlotLog.w(TAG, "AudioTrack stop cleanup failed", it)
-                }
-                runCatching { player?.release() }.onFailure {
-                    SlotLog.w(TAG, "AudioTrack release cleanup failed", it)
-                }
-                if (audioWorkerGeneration.get() == myGeneration) {
-                    audioRunning.set(false)
-                    audioThread = null
-                }
-            }
-        }, "SlotKONKR-Audio").apply { isDaemon = true; start() }
-    }
 
-    private fun stopAudio() {
-        audioWorkerGeneration.incrementAndGet() // revoke previous thread ownership
-        audioRunning.set(false)
-        // Unblock the audio worker if it is waiting on a video frame.
-        audioFrameSignal.release()
-        audioThread?.interrupt()
-        audioThread = null
-    }
 
-    /**
-     * Read SAF ROM fingerprints exclusively off UI/audio/GL threads. Only
-     * the complete ROM MD5 is forwarded to the native RA preparation queue.
-     */
-    private fun startRaSmartCache() {
-        if (isDestroyed || RaAccount.configuredUser(filesDir) == null) return
-        if (!raSmartRunning.compareAndSet(false, true)) return
-        try {
-            raSmartWorker.execute {
-                try {
-                    val manager = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager
-                    val caps = manager?.getNetworkCapabilities(manager.activeNetwork)
-                    if (caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) != true)
-                        return@execute
-                    RaSmartCache.indexAndPrefetch(applicationContext, filesDir,
-                        isPlaying = { nativeIsPlaying() },
-                        awaitForeground = {
-                            // While Android is asleep, keep already submitted HTTP
-                            // cache downloads going, but park the SAF indexer.
-                            synchronized(raSmartForeground) {
-                                while (!resumed && !Thread.currentThread().isInterrupted) {
-                                    raSmartForeground.wait()
-                                }
-                            }
-                            if (Thread.currentThread().isInterrupted)
-                                throw InterruptedException()
-                        },
-                        submit = { hash, console -> nativeRaPrefetchHash(hash, console) })
-                } catch (_: Exception) {
-                    SlotLog.w(TAG, "RA Smart Cache indexing postponed")
-                } finally {
-                    raSmartRunning.set(false)
-                }
-            }
-        } catch (_: java.util.concurrent.RejectedExecutionException) {
-            raSmartRunning.set(false)
-        }
-    }
 
     /** Label passes run on the carousel, never in a game. */
     private fun autoLabelsMayRun(): Boolean =
-        resumed && !isDestroyed && !nativeIsPlaying()
+        resumed && !isDestroyed
 
     private fun requestArtworkRefresh() {
         manualArtworkRefresh.set(true)
@@ -3885,7 +1847,7 @@ class MainActivity : Activity() {
                             autoLabelsQuiet = true
                             uiHandler.post {
                                 if (::autoLabelIndicator.isInitialized) {
-                                    if (resumed && !isDestroyed && !nativeIsPlaying())
+                                    if (resumed && !isDestroyed)
                                         autoLabelIndicator.finished(added)
                                     else autoLabelIndicator.hide()
                                 }
@@ -3906,7 +1868,7 @@ class MainActivity : Activity() {
                                 "other_error=${report.otherError}")
                         uiHandler.post {
                             if (::autoLabelIndicator.isInitialized) {
-                                if (resumed && !isDestroyed && !nativeIsPlaying())
+                                if (resumed && !isDestroyed)
                                     autoLabelIndicator.finished(added)
                                 else autoLabelIndicator.hide()
                             }
@@ -3943,7 +1905,6 @@ class MainActivity : Activity() {
                                             val errors = report.networkError + report.otherError
                                             val message = when {
                                                 !ok -> "Library scanned. Folder sync pending."
-                                                manualBiosFailed.get() -> "Scanned. BIOS folder unavailable."
                                                 manualCatalogueFailed.get() || errors > 0 -> "Library scanned. Some labels unchecked."
                                                 else -> "Library is up to date."
                                             }
@@ -3972,279 +1933,16 @@ class MainActivity : Activity() {
         }
     }
 
-    /** Android-confirmed internet access, not Wi-Fi enabled or cached RA metadata.
-     * Snapshotted when the game-ready notice is queued; no HTTP request on UI.
-     */
-    private fun hasValidatedInternet(): Boolean = try {
-        val manager = raConnectivity
-            ?: (getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager)
-        val capabilities = manager?.getNetworkCapabilities(manager.activeNetwork)
-        capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true &&
-            capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
-    } catch (_: RuntimeException) {
+ catch (_: RuntimeException) {
         false
     }
 
-    private fun startRaNetworkWatch() {
-        try {
-            val manager = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager
-                ?: return
-            manager.registerDefaultNetworkCallback(raConnectivityCallback)
-            raConnectivity = manager
-        } catch (error: Exception) {
-            // No background polling fallback: the HTTP engine already retries
-            // with bounded exponential backoff when notifications are unavailable.
-            SlotLog.w(TAG, "RA network reconnect callback unavailable")
-        }
-    }
 
-    /** Snapshot provided by the native renderer, never a network operation. */
-    private fun retroAchievementsStatus(): String {
-        val raw = nativeRaStatus() ?: return "Syncing"
-        return try {
-            val json = JSONObject(raw)
-            // One or two words saying exactly what the worker is doing.
-            val detail = json.optString("detail", "None")
-            when (json.optString("state", "Disabled")) {
-                "Ready" -> "Online"
-                "Syncing" -> when (detail) {
-                    "Games" -> "Caching games"
-                    "Badges" -> "Caching badges"
-                    "Retrying" -> "Retrying"
-                    else -> "Syncing"
-                }
-                "Offline" -> "Offline"
-                "Attention" -> when (detail) {
-                    "Login" -> "Check login"
-                    "Server" -> "Server error"
-                    "Storage" -> "Storage error"
-                    else -> "Needs attention"
-                }
-                else -> "Inactive"
-            }
-        } catch (_: Exception) { "Unknown" }
-    }
 
-    private fun refreshRaPanel(panel: RaPanelDialog, username: String) {
-        scanner.execute {
-            val hasPrevious = RaDiagnostics.lastSnapshot(username) != null
-            val snapshot = RaDiagnostics.inspect(
-                filesDir, username,
-                onRulesReady = if (hasPrevious) null else { partial ->
-                    runOnUiThread {
-                        if (!isDestroyed) panel.update(retroAchievementsStatus(), hasValidatedInternet(), partial)
-                    }
-                }
-            )
-            runOnUiThread {
-                if (!isDestroyed) panel.update(retroAchievementsStatus(), hasValidatedInternet(), snapshot)
-            }
-        }
-    }
 
-    /**
-     * Confirm flush of earned awards, then await BOTH account-scoped native
-     * workers before revoking credentials. Keep Slot running throughout.
-     */
-    private fun confirmRaSignOut(panel: RaPanelDialog, username: String) {
-        if (nativeIsPlaying()) {
-            SlotToast.makeText(this, "Eject your game before signing out.",
-                Toast.LENGTH_LONG).show()
-            return
-        }
-        scanner.execute {
-            val pending = RaDiagnostics.pendingForSignOut(filesDir, username)
-            runOnUiThread {
-                if (isDestroyed) return@runOnUiThread
-                val message = when {
-                    pending == null ->
-                        "Couldn't check for unlocks waiting to sync. They stay on this console. " +
-                            "Sign in as $username again to sync them."
-                    pending > 0 ->
-                        "$pending unlocks are waiting to sync for $username. " +
-                            "They stay on this console. Sign in again to sync them; " +
-                            "very old unlocks may expire."
-                    else ->
-                        "Sign out of $username? Your unlocks and downloaded game data stay on this console."
-                }
-                val confirm = SlotModalDialog(
-                    this,
-                    "SIGN OUT",
-                    "$message"
-                )
-                confirm.addButton("STAY SIGNED IN") { confirm.dismiss() }
-                confirm.addButton("SIGN OUT") {
-                    val unsaved = runCatching {
-                        JSONObject(nativeRaStatus() ?: "{}").optBoolean("unsaved", false)
-                    }.getOrDefault(false)
-                    if (unsaved) {
-                        confirm.setError("Unlocks are still being saved. " +
-                            "Try again in a moment.")
-                    } else {
-                        confirm.dismiss()
-                        flushRaBeforeSignOut(panel, username, 0)
-                    }
-                }
-                confirm.show()
-            }
-        }
-    }
 
-    /** Try up to ~2.5s without blocking the UI or the game/emulator threads. */
-    private fun flushRaBeforeSignOut(panel: RaPanelDialog, username: String, attempt: Int) {
-        if (isDestroyed || nativeIsPlaying()) return
-        if (attempt >= 25) {
-            SlotToast.makeText(this,
-                "Unlocks saving. Sign-out cancelled.",
-                Toast.LENGTH_LONG).show()
-            return
-        }
-        view.queueEvent {
-            val ready = nativeRaFlushReady()
-            runOnUiThread {
-                if (isDestroyed) return@runOnUiThread
-                if (ready) {
-                    stopRaBeforeSignOut(panel, username, 0)
-                } else {
-                    uiHandler.postDelayed({
-                        flushRaBeforeSignOut(panel, username, attempt + 1)
-                    }, 100L)
-                }
-            }
-        }
-    }
 
-    /**
-     * Native stop is asynchronous: wait for the evaluator AND for any HTTPS
-     * request already in progress, before deleting the old session token.
-     * On failure/timeout, leave the account configured and its awards intact.
-     */
-    private fun stopRaBeforeSignOut(panel: RaPanelDialog, username: String, attempt: Int) {
-        if (isDestroyed || nativeIsPlaying()) return
-        if (attempt >= 150) {
-            SlotToast.makeText(this,
-                "Couldn't sign out. Restart D-Slot.",
-                Toast.LENGTH_LONG).show()
-            return
-        }
-        view.queueEvent {
-            val ready = nativeRaStopReady()
-            runOnUiThread {
-                if (isDestroyed) return@runOnUiThread
-                if (!ready) {
-                    uiHandler.postDelayed({
-                        stopRaBeforeSignOut(panel, username, attempt + 1)
-                    }, 100L)
-                    return@runOnUiThread
-                }
-                // The old-account workers have acknowledged termination.
-                // Retain cached awards and game data for later sync.
-                val success = RaAccount.beginSignOut(filesDir, username)
-                    && RaAccount.finishPendingSignOut(filesDir)
-                if (success) {
-                    panel.dismiss()
-                    SlotToast.makeText(this,
-                        "Signed out of RA. Unlocks kept.",
-                        Toast.LENGTH_LONG).show()
-                    openRetroAchievementsAccount()
-                } else {
-                    SlotToast.makeText(this,
-                        "Sign-out unfinished. Unlocks kept.",
-                        Toast.LENGTH_LONG).show()
-                }
-            }
-        }
-    }
 
-    /** The account panel uses the exact Slot label font instead of Android's AlertDialog. */
-    private fun openRetroAchievementsAccount() {
-        val existing = RaAccount.configuredUser(filesDir)
-        if (existing != null) {
-            lateinit var panel: RaPanelDialog
-            panel = RaPanelDialog(
-                activity = this, username = existing,
-                onRefresh = { refreshRaPanel(panel, existing) },
-                onSignOut = { confirmRaSignOut(panel, existing) },
-                onDismiss = {
-                    activeRaPanel = null
-                    nativeExternalReturn()
-                }
-            )
-            activeRaPanel = panel to existing
-            panel.show()
-            // Show last known values immediately when reopening the dashboard.
-            // They are refreshed safely in the background on every opening.
-            RaDiagnostics.lastSnapshot(existing)?.let {
-                panel.update(retroAchievementsStatus(), hasValidatedInternet(), it)
-            }
-            refreshRaPanel(panel, existing)
-            // Badge downloads continue in the native HTTP worker; update this
-            // read-only dashboard automatically without requiring a new tap.
-            val liveUpdates = object : Runnable {
-                override fun run() {
-                    if (isDestroyed || !panel.isShowing()) return
-                    refreshRaPanel(panel, existing)
-                    uiHandler.postDelayed(this, 15_000L)
-                }
-            }
-            uiHandler.postDelayed(liveUpdates, 15_000L)
-            return
-        }
-
-        // A successful login transitions directly to the RA dashboard.
-        var openingDashboard = false
-        val login = SlotModalDialog(
-            this,
-            "RETROACHIEVEMENTS",
-            "Sign in to earn achievements (Casual mode).",
-            onDismiss = { if (!openingDashboard) nativeExternalReturn() }
-        )
-        val username = login.addInput("USERNAME", "RetroAchievements username")
-        val password = login.addInput("PASSWORD", "Password (not saved)", password = true)
-        // Primary action first, then Cancel, in both visual and D-pad order.
-        val signIn = login.addButton("SIGN IN") {
-            val name = username.text.toString().trim()
-            val secret = password.text.toString()
-            if (name.isEmpty() || secret.isEmpty()) {
-                login.setError("Enter both your RetroAchievements username and password.")
-            } else {
-                password.text.clear() // Don't leave credentials in the visible form.
-                login.setError("Signing in…")
-                login.setBusy(true)
-                raLoginWorker.execute {
-                    val result = RaAccount.authenticateAndSave(filesDir, name, secret)
-                    runOnUiThread {
-                        if (isDestroyed) return@runOnUiThread
-                        when (result) {
-                            is RaAccount.Result.Connected -> {
-                                openingDashboard = true
-                                login.dismiss()
-                                nativeRaAccountConfigured()
-                                startRaSmartCache()
-                                openRetroAchievementsAccount()
-                                SlotToast.makeText(this,
-                                    "Signed in as " + result.username +
-                                        ". Preparing achievements…",
-                                    Toast.LENGTH_LONG).show()
-                            }
-                            is RaAccount.Result.Failed -> {
-                                login.setBusy(false)
-                                login.setError(result.message)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        login.addButton("CANCEL") { login.dismiss() }
-        password.setOnEditorActionListener { _, actionId, _ ->
-            if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) {
-                signIn.performClick()
-                true
-            } else false
-        }
-        login.show()
-    }
 
     /** The clock and battery now (the Rotate woken shut: no old time). */
     internal fun refreshSystemStatus() {
@@ -4291,20 +1989,9 @@ class MainActivity : Activity() {
             return
         }
         manualRefreshSerial.incrementAndGet()
-        manualBiosFailed.set(false)
         manualCatalogueFailed.set(false)
         manualOfflineNotice.set(false)
-        getSharedPreferences(PREFS, MODE_PRIVATE).getString(BIOS_ROOT, null)?.let { savedBios ->
-            val bios = Uri.parse(savedBios)
-            if (contentResolver.persistedUriPermissions.any { it.uri == bios && it.isReadPermission }) {
-                importBiosFolder(bios, persistSelection = false, quietRetries = 0, manualRefresh = true)
-            } else {
-                manualBiosFailed.set(true)
-                SlotLog.w(TAG, "BIOS folder access expired; previous BIOS kept")
-            }
-        }
         scanFolder(uri, refreshArtwork = true)
-        syncPico8Favourites()
     }
 
     private fun openSharedFolderPicker(requestCode: Int) {
@@ -4328,77 +2015,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun openBiosFolderPicker(initial: Uri? = null) {
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
-            addFlags(
-                Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
-            )
-            if (initial != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
-                putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, initial)
-        }
-        try {
-            @Suppress("DEPRECATION")
-            startActivityForResult(intent, BIOS_REQUEST)
-        } catch (error: ActivityNotFoundException) {
-            nativeExternalReturn()
-            SlotToast.makeText(this, "Couldn't open the folder picker.", Toast.LENGTH_LONG).show()
-        }
-    }
 
-    /** Runs sequentially with ROM materialization, never on the UI/GL thread. */
-    private fun importBiosFolder(uri: Uri, persistSelection: Boolean, quietRetries: Int = 3, manualRefresh: Boolean = false) {
-        // The BIOS folder's card is out (beta41): the staged copy is used,
-        // nothing is read, no retries filling the log.
-        if (!persistSelection && !SlotFolder.volumeMounted(this, SlotFolder.volumeOf(uri))) {
-            SlotLog.i(TAG, "BIOS folder's card is out: the copy already in D-Slot is used")
-            if (manualRefresh) manualBiosFailed.set(true)
-            return
-        }
-        gameLoader.execute {
-            try {
-                val imported = BiosLibrary.importFrom(this, uri, allowEmpty = !persistSelection)
-                SlotLog.i(TAG, "BIOS imported (${imported.size}): ${imported.joinToString()}")
-                // PICO-8 staged: its shelf and Splore show now, not at the
-                // next start (Siham 2026-11-28). The same carts: nothing moves.
-                if ("PICO-8" in imported) nativeTouchLibrary()
-                // Restoring the already selected BIOS at startup stays silent.
-                val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
-                if (persistSelection) {
-                    prefs.edit().putString(BIOS_ROOT, uri.toString()).apply()
-                }
-                if (persistSelection) runOnUiThread {
-                    if (!isDestroyed) {
-                        TaskPill.confirm("BIOS READY")
-                        SlotToast.makeText(this, "BIOS ready. Used from your next game.",
-                            Toast.LENGTH_LONG).show()
-                    }
-                }
-            } catch (error: Exception) {
-                SlotLog.e(TAG, "BIOS folder import failed", error)
-                if (manualRefresh) manualBiosFailed.set(true)
-                runOnUiThread {
-                    if (isDestroyed) return@runOnUiThread
-                    if (manualRefresh) {
-                        SlotToast.makeText(this, "BIOS folder unavailable. BIOS kept.", Toast.LENGTH_LONG).show()
-                    } else if (!persistSelection) {
-                        // Silent startup restore: right after a reboot (slot.
-                        // as home app) the storage provider may not be ready
-                        // yet. The previously staged BIOS copy is kept, so
-                        // retry quietly instead of showing an error.
-                        if (quietRetries > 0) {
-                            uiHandler.postDelayed({
-                                if (!isDestroyed) importBiosFolder(uri, false, quietRetries - 1)
-                            }, 5_000L)
-                        }
-                    } else {
-                        SlotToast.makeText(this, "Couldn't import BIOS. Check the folder.",
-                            Toast.LENGTH_LONG).show()
-                    }
-                }
-            }
-        }
-    }
 
     private fun openRomFolderPicker(initial: Uri? = null) {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
@@ -4457,42 +2074,6 @@ class MainActivity : Activity() {
         }
     }
 
-    /** The Screenshot hotkey (Siham 2026-11-09): the PNG Rust read from the
-     * screen, filed where Android keeps its own, Pictures/Screenshots. */
-    private fun saveScreenshot() {
-        val png = nativeTakeScreenshot() ?: return
-        screenshotWorker.execute {
-            val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US)
-                .format(java.util.Date())
-            val values = ContentValues().apply {
-                put(MediaStore.Images.Media.DISPLAY_NAME, "slot_$stamp.png")
-                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-                put(MediaStore.Images.Media.RELATIVE_PATH,
-                    Environment.DIRECTORY_PICTURES + "/Screenshots")
-                put(MediaStore.Images.Media.IS_PENDING, 1)
-            }
-            val saved = runCatching {
-                val uri = contentResolver.insert(
-                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-                    ?: error("No media entry")
-                try {
-                    contentResolver.openOutputStream(uri)?.use { it.write(png) }
-                        ?: error("No media stream")
-                    contentResolver.update(uri, ContentValues().apply {
-                        put(MediaStore.Images.Media.IS_PENDING, 0)
-                    }, null, null)
-                } catch (error: Exception) {
-                    contentResolver.delete(uri, null, null)
-                    throw error
-                }
-            }.onFailure { SlotLog.w(TAG, "Cannot save screenshot", it) }.isSuccess
-            runOnUiThread {
-                if (!isDestroyed) SlotToast.makeText(this,
-                    if (saved) "Screenshot saved." else "Couldn't save the screenshot.",
-                    Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
 
     private fun visualFile(kind: Int): File {
         if (kind == THEME_REQUEST) return File(filesDir, "Config/theme.txt")
@@ -4788,12 +2369,12 @@ class MainActivity : Activity() {
             }
             return
         }
-        if (requestCode in setOf(FOLDER_REQUEST, BIOS_REQUEST, SAVE_REQUEST, STATE_REQUEST,
+        if (requestCode in setOf(FOLDER_REQUEST, SAVE_REQUEST,
                 THEME_REQUEST, WALLPAPER_REQUEST, LABEL_REQUEST, STUDIO_PICTURE_REQUEST)) {
-            // A ROM or BIOS folder chosen: back to the shelf, to see it fill.
+            // A ROM folder chosen: back to the shelf, to see it fill.
             // Cancelled, or any other picker: back to its menu row.
             val chosen = resultCode == RESULT_OK && data?.data != null
-            if (chosen && (requestCode == FOLDER_REQUEST || requestCode == BIOS_REQUEST)) nativeExternalClose()
+            if (chosen && requestCode == FOLDER_REQUEST) nativeExternalClose()
             else nativeExternalReturn()
             wakeCarouselRender()
         }
@@ -4822,12 +2403,10 @@ class MainActivity : Activity() {
         if (requestCode == FOLDER_REQUEST && (resultCode != RESULT_OK || data?.data == null)) {
             romm.folderCancelled()
         }
-        if (requestCode !in setOf(FOLDER_REQUEST, BIOS_REQUEST,
-                SAVE_REQUEST, STATE_REQUEST) || resultCode != RESULT_OK) return
+        if (requestCode !in setOf(FOLDER_REQUEST, SAVE_REQUEST) || resultCode != RESULT_OK) return
         val uri = data?.data ?: return
         try {
-            val writable = requestCode == SAVE_REQUEST || requestCode == STATE_REQUEST ||
-                requestCode == FOLDER_REQUEST
+            val writable = requestCode == SAVE_REQUEST || requestCode == FOLDER_REQUEST
             val flags = if (writable) {
                 Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
             } else {
@@ -4843,7 +2422,6 @@ class MainActivity : Activity() {
             when (requestCode) {
                 FOLDER_REQUEST -> {
                     val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
-                    val firstRomFolder = !prefs.contains(ROM_ROOT)
                     val same = prefs.getString(ROM_ROOT, null) == uri.toString()
                     prefs.edit().putString(ROM_ROOT, uri.toString()).apply()
                     // The same folder chosen again for RomM: only the right
@@ -4852,15 +2430,7 @@ class MainActivity : Activity() {
                     // From RomM the folder is often still empty: its own
                     // "games added" message speaks once the downloads land.
                     if (!(same && forRomm)) scanFolder(uri, quiet = forRomm, shown = true)
-                    // A read-only folder may just have received write access:
-                    // import already queued Splore favourites without a restart.
-                    syncPico8Favourites()
-                    // A slot folder's BIOS folder follows; a new installation
-                    // is never asked (3.0.1-beta12).
-                    if (firstRomFolder && !forRomm && !prefs.contains(BIOS_ROOT))
-                        uiHandler.post { suggestBiosFolder() }
                 }
-                BIOS_REQUEST -> importBiosFolder(uri, persistSelection = true)
                 SAVE_REQUEST, STATE_REQUEST -> {
                     val key = if (requestCode == SAVE_REQUEST) SAVE_ROOT else STATE_ROOT
                     getSharedPreferences(PREFS, MODE_PRIVATE).edit()
@@ -5049,14 +2619,13 @@ class MainActivity : Activity() {
         }
         shelfCarts = count
         nativeSetShelfStatus(if (count == 0) shelfEmpty else shelfNone)
-        // Index persistence and RA diagnostics remain on background workers.
+        // Index persistence remains on a background worker.
         scanner.execute {
             if (scanSerial.get() != next.serial) return@execute
             try {
                 storeCachedLibrary(next.root, next.json)
                 // RomM's games still coming: one search once they're all in.
                 if (!(next.silent && romm.downloading())) {
-                    startRaSmartCache()
                     if (next.refreshArtwork) requestArtworkRefresh() else startAutoCartLabels()
                 }
             } catch (error: Exception) {
@@ -5251,33 +2820,21 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         if (::lidCover.isInitialized) lidCover.onDestroy()
         getSystemService(InputManager::class.java)?.unregisterInputDeviceListener(controllerListener)
-        releaseLinkMulticast()
-        Choreographer.getInstance().removeFrameCallback(vsyncCallback)
-        raConnectivity?.let { manager ->
-            try { manager.unregisterNetworkCallback(raConnectivityCallback) }
+        labelsConnectivity?.let { manager ->
+            try { manager.unregisterNetworkCallback(labelsConnectivityCallback) }
             catch (_: Exception) { /* Callback may have already been removed. */ }
         }
-        raConnectivity = null
+        labelsConnectivity = null
         scanSerial.incrementAndGet()
         pendingLibraryIndex = null
         if (::libraryRefreshIndicator.isInitialized) libraryRefreshIndicator.hide()
         scanner.shutdownNow()
-        pico8Favourites?.stopWatching()
-        pico8Worker.shutdownNow()
-        raLoginWorker.shutdownNow()
-        raSmartWorker.shutdownNow()
         gameLoader.shutdownNow()
         // A save's copy under way finishes: never cut in the middle.
         saveExports.shutdown()
-        romWarmWorker.shutdownNow()
         autoLabelsWorker.shutdownNow()
         uiHandler.removeCallbacks(pulse)
-        uiHandler.removeCallbacks(rumblePulse)
-        stopRumble()
-        synchronized(raSmartForeground) { raSmartForeground.notifyAll() }
-        if (::raAchievementOverlay.isInitialized) raAchievementOverlay.destroy()
         if (::shelfStatus.isInitialized) shelfStatus.close()
-        stopAudio()
         if (::view.isInitialized) view.close()
         cartSounds.release()
         // D-Slot closing takes its second-screen content with it.
@@ -5377,7 +2934,6 @@ class MainActivity : Activity() {
         // Let go of a second display, so an emulator slot. hands a game to
         // (melonDS, Azahar, RetroArch) can draw on both screens.
         secondScreen.stop()
-        stopRumble()
         if (RgRotate.device && rotateMiddleDown) {
             homeHoldPause = true
             SlotLog.i(TAG, "Rotate: middle button Home; light pause")
@@ -5401,26 +2957,12 @@ class MainActivity : Activity() {
 
     private fun suspendForPause() {
         resumed = false
-        warmedCandidate.set(null)
         uiHandler.removeCallbacks(pulse)
-        uiHandler.removeCallbacks(rumblePulse)
-        stopRumble()
-        stopSensors()
         carouselDozing = false
-        // Rust nativeSuspend aborts discovery/linked play; never keep a
-        // multicast lock across Android background sleep.
-        releaseLinkMulticast()
         if (::shelfStatus.isInitialized) shelfStatus.onPause()
         if (::autoLabelIndicator.isInitialized) autoLabelIndicator.hide()
-        Choreographer.getInstance().removeFrameCallback(vsyncCallback)
-        if (displaySyncApplied) {
-            view.renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
-            displaySyncApplied = false
-            raSwapLoopApplied = false
-        }
-        stopAudio()
         cartSounds.pause()
-        // Preserve SRAM and automatic resume state while the GL context is still current.
+        // The engine lets go of its keys while the GL context is still current.
         val complete = CountDownLatch(1)
         view.queueEvent { try { nativeSuspend() } finally { complete.countDown() } }
         try {
@@ -5429,8 +2971,6 @@ class MainActivity : Activity() {
             Thread.currentThread().interrupt()
         }
         view.onPause()
-        // The final SRAM write above can enqueue a RetroArch/Sync export.
-        drainPendingSaveFlush()
         nativeResetInput()
     }
 
@@ -5478,26 +3018,12 @@ class MainActivity : Activity() {
         bench.maybeStart()
         // Controllers may have come or gone while slot. was away.
         pushControllers()
-        publishSensors()
-        publishDisplayRefresh()
-        synchronized(raSmartForeground) { raSmartForeground.notifyAll() }
         carouselDozing = false
         view.renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
         uiHandler.removeCallbacks(pulse)
-        uiHandler.removeCallbacks(rumblePulse)
-        stopRumble()
         uiHandler.post(pulse)
-        uiHandler.removeCallbacks(rumblePulse)
-        uiHandler.post(rumblePulse)
         if (::shelfStatus.isInitialized) shelfStatus.onResume()
         if (::lidCover.isInitialized) lidCover.onResume()
-        // Android's quick settings may return without a fresh onAvailable().
-        // Waking a retry is safe even when no network is present.
-        nativeRaNetworkAvailable()
-        if (RaAccount.configuredUser(filesDir) != null) {
-            nativeRaAccountConfigured()
-            startRaSmartCache()
-        }
         startAutoCartLabels()
         slotUpdater.onForeground()
         lastStatusPoll = -15000L
@@ -5505,7 +3031,6 @@ class MainActivity : Activity() {
         view.onResume()
         view.queueEvent { nativePresentationResume() }
         wakeCarouselRender()
-        updateDisplaySyncMode()
         immersive()
     }
 

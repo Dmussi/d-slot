@@ -5,9 +5,9 @@ use super::*;
 use crate::controls::VISIBLE_ROWS;
 
 /// The paths over the menus' pages, drawn ahead (prepare_menu_look).
-const MENU_PATHS_AHEAD: [&str; 9] = ["D-Slot", "Menu", "Menu \u{203a} Library", "Menu \u{203a} Settings",
-    "Settings \u{203a} Interface", "Settings \u{203a} Systems", "Settings \u{203a} Controls",
-    "Menu \u{203a} Cart Studio", "Game Menu"];
+const MENU_PATHS_AHEAD: [&str; 7] = ["D-Slot", "Menu", "Menu \u{203a} Library", "Menu \u{203a} Settings",
+    "Settings \u{203a} Interface", "Settings \u{203a} Controls",
+    "Menu \u{203a} Cart Studio"];
 
 /// An unselected row's ink, against the selected row's.
 pub(super) const ROW_REST: f32 = 0.58;
@@ -79,7 +79,7 @@ impl Engine {
     /// Rows a page shows at once: six, three on the in-game Screen page, so
     /// the game stays in view as it is tuned (Siham 2026-11-15).
     pub(super) fn visible_rows(&self) -> usize {
-        if self.screen_panel() { 3 } else { VISIBLE_ROWS }
+ VISIBLE_ROWS
     }
 
     pub(super) fn menu_row_place(&self, index: usize, count: usize) -> Option<(f32, f32)> {
@@ -111,11 +111,9 @@ impl Engine {
     }
 
     /// The Light or Original page's ink (menu_style::ink_map), on the pages
-    /// that take it: not the in-game Screen page over the game, nor the core
-    /// picker, Save States or Multiplayer, which keep their own art.
+    /// that take it: not the shelf, which keeps its own art.
     pub(super) fn menu_ink(&self) -> Option<slot_gfx::InkMap> {
-        if self.screen_panel() || matches!(self.overlay, ShelfOverlay::None
-            | ShelfOverlay::States | ShelfOverlay::Multiplayer) { return None; }
+        if matches!(self.overlay, ShelfOverlay::None) { return None; }
         menu_style::ink_map()
     }
 
@@ -199,11 +197,8 @@ impl Engine {
         let key = |k: &str, l: &str| Key(k.into(), l.into());
         let mut hints = vec![
             (self.menu_hints[0].0, key("A", "Select")), (self.menu_hints[1].0, key("B", "Back")),
-            (self.game_menu_hints[0].0, key("B", "Back")), (self.game_menu_hints[1].0, key("SEL+R1", "Save")),
-            (self.game_menu_hints[2].0, key("SEL+L1", "Load")),
             (self.settings_hints[0].0, key("B", "Back")), (self.settings_hints[1].0, Arrows("Change".into())),
         ];
-        hints.push((self.screen_size_hint.0, key("L1+R1", "Size")));
         hints.push((self.about_logs_hint.0, key("X", "Logs")));
         for (white, spec) in hints { self.register_ink_hint(white, spec); }
     }
@@ -221,28 +216,6 @@ impl Engine {
             let hint = &self.ink_hints[i];
             if changed { self.gpu.update_face(hint.white, &hint.spec.face(None, swap)); }
             self.gpu.update_face(hint.themed, &hint.spec.face(ink, swap));
-        }
-        if changed { self.refresh_fixed_ab_hints(); }
-    }
-
-    fn refresh_fixed_ab_hints(&mut self) {
-        let swap = self.controls.menu_swap_ab;
-        let cap = |key: &'static str| crate::controls::menu_keycap(key, swap);
-        let plain = [
-            (self.screen_key_hints[0].0, "B", ""),
-        ];
-        for (tex, key, label) in plain {
-            self.gpu.update_face(tex, &slot_ui::hint_face(cap(key), label));
-        }
-        for (i, ink) in [[246,244,239], [23,23,25]].into_iter().enumerate() {
-            for (tex, key, label) in [
-                (self.link_switch_hints[i][0].0, "B", "Cancel"),
-                (self.link_switch_hints[i][3].0, "A", "Link"),
-                (self.link_connected_hints[i][0].0, "B", "Back"),
-                (self.link_connected_hints[i][1].0, "A", "End Link"),
-                (self.link_failed_hints[i][0].0, "A", "OK"),
-                (self.link_inet_hints[i][5].0, "A", "Join"),
-            ] { self.gpu.update_face(tex, &slot_ui::hint_face_ink(cap(key), label, ink)); }
         }
     }
 
@@ -308,18 +281,13 @@ impl Engine {
 
     /// The path line over a menu page's title: where the page is.
     pub(super) fn menu_path(&self, heading: usize) -> &'static str {
-        let game = self.game.is_some();
         match heading {
             0 => "D-Slot",
             5 => "Menu",
             151 => "Menu \u{203a} Library",
-            19 => "Paused",
-            26 if game => "Game Menu",
             26 => "Menu",
-            33 | 50 if game => "Game Menu \u{203a} Settings",
             59 | 148 => "Settings \u{203a} Interface",
-            33 | 50 | 82 | 117 | 147 => "Menu \u{203a} Settings",
-            h if super::SYSTEM_TITLES.contains(&h) => "Settings \u{203a} Systems",
+            82 | 147 => "Menu \u{203a} Settings",
             _ => "",
         }
     }
@@ -330,7 +298,6 @@ impl Engine {
         match self.overlay {
             ShelfOverlay::ControlsSettings { .. } => "Menu \u{203a} Settings",
             ShelfOverlay::ControlsPort { .. } | ShelfOverlay::Hotkeys { .. } => "Settings \u{203a} Controls",
-            ShelfOverlay::Cheats { .. } => "Game Menu",
             _ => "",
         }
     }
@@ -338,18 +305,12 @@ impl Engine {
     /// Whether a menu row opens a page of its own.
     pub(super) fn menu_row_opens(&self, heading: usize, item: usize) -> bool {
         match heading {
-            // The main menu, Settings (the game's too, but its Reset to
-            // global) and the Systems list.
-            0 | 117 => true,
-            26 => item != 57,
-            // The game menu's Save States, Multiplayer, Cheats and Settings.
-            19 => matches!(item, 22 | 25 | 66 | 134),
+            // The main menu and Settings.
+            0 | 26 => true,
             // Library's Saves & States and RomM Server.
             5 => matches!(item, 135 | 150),
             // Interface's Wallpaper and Status Bar.
             82 => matches!(item, 83 | 58),
-            // A system's Controls.
-            h if super::SYSTEM_TITLES.contains(&h) => item == 125,
             _ => false,
         }
     }
@@ -357,26 +318,22 @@ impl Engine {
     /// The path line and side-cart faces the shown page needs.
     pub(super) fn prepare_menu_look(&mut self) {
         let path = match self.overlay {
-            ShelfOverlay::None | ShelfOverlay::States | ShelfOverlay::Shelves { .. }
-            | ShelfOverlay::Multiplayer | ShelfOverlay::About { .. } => "",
+            ShelfOverlay::None | ShelfOverlay::Shelves { .. } | ShelfOverlay::About { .. } => "",
             ShelfOverlay::CartStudio | ShelfOverlay::CartLibrary | ShelfOverlay::Romm => self.studio_page_path(),
             ShelfOverlay::InterfaceSettings { .. } => self.menu_path(59),
             ShelfOverlay::RotateSettings { .. } => self.menu_path(147),
             ShelfOverlay::WallpaperSettings { .. } => self.menu_path(148),
             ShelfOverlay::ControlsSettings { .. } | ShelfOverlay::ControlsPort { .. }
-            | ShelfOverlay::Hotkeys { .. } | ShelfOverlay::Cheats { .. } => self.controls_path(),
+            | ShelfOverlay::Hotkeys { .. } => self.controls_path(),
             ShelfOverlay::Menu { .. } => self.menu_path(0),
             ShelfOverlay::Library { .. } => self.menu_path(5),
             ShelfOverlay::SavesStates { .. } => self.menu_path(151),
-            ShelfOverlay::GameMenu { .. } => self.menu_path(19),
-            ShelfOverlay::Settings { .. } | ShelfOverlay::PauseSettings { .. } => self.menu_path(26),
-            _ => self.menu_path(33),
+            ShelfOverlay::Settings { .. } => self.menu_path(26),
+            ShelfOverlay::GeneralSettings { .. } => self.menu_path(82),
         };
         // The menus' paths drawn ahead on a still shelf, one a frame
         // (beta42): a page's first opening drew its own, ~50 ms on the KONKR.
-        if matches!(self.overlay, ShelfOverlay::None) && self.game.is_none() && !self.inserted
-            && self.last_cart_navigation.elapsed() >= Duration::from_secs(2)
-            && !self.shelves.get(self.active).is_some_and(|s| s.is_scrolling()) {
+        if matches!(self.overlay, ShelfOverlay::None) && !self.inserted && self.last_cart_navigation.elapsed() >= Duration::from_secs(2) && !self.shelves.get(self.active).is_some_and(|s| s.is_scrolling()) {
             if let Some(&ahead) = MENU_PATHS_AHEAD.iter().find(|p| !self.menu_paths.contains_key(*p)) {
                 let face = menu_style::menu_path_face(ahead);
                 let tex = self.gpu.create_face(&face);
@@ -388,26 +345,6 @@ impl Engine {
             let tex = self.gpu.create_face(&face);
             self.menu_paths.insert(path, (tex, face.w, face.h));
         }
-        if !matches!(self.overlay, ShelfOverlay::GameMenu { .. }) { return; }
-        let Some(cart) = self.shelves.get(self.active).and_then(|s| s.carts.get(s.index)) else {
-            return;
-        };
-        let name = slot_ui::label_text(cart);
-        let key = format!("{name}\n{}", cart.platform.name());
-        if self.menu_side.as_ref().is_some_and(|(seen, _)| *seen == key) { return; }
-        let title = slot_ui::quick_value_face(&name, true);
-        let system = menu_style::menu_path_face(cart.platform.name());
-        if title.w == 0 || system.w == 0 { return; }
-        let faces = match self.menu_side.take() {
-            Some((_, [a, b])) => {
-                self.gpu.update_face(a.0, &title);
-                self.gpu.update_face(b.0, &system);
-                [(a.0, title.w, title.h), (b.0, system.w, system.h)]
-            }
-            None => [(self.gpu.create_face(&title), title.w, title.h),
-                     (self.gpu.create_face(&system), system.w, system.h)],
-        };
-        self.menu_side = Some((key, faces));
     }
 
     /// The room right of the main or game menu's rows for the selected
@@ -546,7 +483,7 @@ mod render {
     /// (first column, last column, top row, bottom row).
     fn glyphs_in_row(engine: &mut Engine, row_y: (usize, usize)) -> Vec<(usize, usize, usize, usize)> {
         for _ in 0..40 {
-            engine.draw(0, || {});
+            engine.draw(0);
             std::thread::sleep(std::time::Duration::from_millis(12));
         }
         let rgba = engine.gpu.read_frame();
@@ -603,7 +540,7 @@ mod render {
         engine.overlay = ShelfOverlay::Menu { row: 1 };
         let pixel = |engine: &mut Engine, x: f32, y: f32| {
             for _ in 0..30 {
-                engine.draw(0, || {});
+                engine.draw(0);
                 std::thread::sleep(std::time::Duration::from_millis(12));
             }
             let rgba = engine.gpu.read_frame();
@@ -642,7 +579,7 @@ mod render {
         let mut engine = Engine::new(1, Some(&entries())).unwrap();
         engine.overlay = ShelfOverlay::Menu { row: 1 };
         // Dark: the legends as made, nothing swapped.
-        engine.draw(0, || {});
+        engine.draw(0);
         let mut out = Vec::new();
         engine.draw_overlay(&mut out);
         let drawn = |out: &[Draw], tex| out.iter().position(|d| matches!(d, Draw::Tex { tex: t, .. } if *t == tex));
@@ -650,7 +587,7 @@ mod render {
         // Light: each legend's twin, drawn with no ink map over it.
         engine.cycle_appearance(true);
         engine.cycle_appearance(true);
-        engine.draw(0, || {});
+        engine.draw(0);
         let mut out = Vec::new();
         engine.draw_overlay(&mut out);
         assert!(drawn(&out, engine.menu_hints[0].0).is_none());
@@ -716,7 +653,7 @@ mod render {
         let mut engine = Engine::new(1, Some(&entries())).unwrap();
         let corner = |engine: &mut Engine| {
             for _ in 0..30 {
-                engine.draw(0, || {});
+                engine.draw(0);
                 std::thread::sleep(std::time::Duration::from_millis(12));
             }
             let rgba = engine.gpu.read_frame();
@@ -761,35 +698,6 @@ mod render {
         assert_eq!(engine.settings.appearance, crate::settings::Appearance::Dark);
     }
 
-    #[test]
-    fn insert_and_eject_hold_on_the_shelf_s_own_colour() {
-        let _surface = slot_gfx::TestEgl::new();
-        let mut engine = Engine::new(1, Some(&entries())).unwrap();
-        let ground = |engine: &mut Engine| {
-            engine.update_menu_palette();
-            let mut scene = Vec::new();
-            engine.push_hold_scene(&mut scene);
-            match scene.first() { Some(Draw::Rect { colour, .. }) => *colour, _ => panic!("no ground") }
-        };
-        engine.settings.wallpaper = crate::settings::WallpaperPick::None;
-        engine.reload_wallpaper(None);
-        assert_eq!(ground(&mut engine), menu_style::DARK_SHELF);
-        // Dark > OLED > Light > Original: each the shelf's colour, no dark
-        // flash between a game and a light shelf.
-        for _ in 0..3 {
-            engine.cycle_appearance(true);
-            assert_eq!(ground(&mut engine), menu_style::shelf_ground());
-        }
-        // An image is drawn under the cart, as on the shelf: no dark screen.
-        engine.settings.wallpaper = crate::settings::WallpaperPick::Slot;
-        engine.settings.wallpaper_look.blur = 60;
-        engine.reload_wallpaper(None);
-        let tex = engine.active_wallpaper().unwrap().0;
-        let mut scene = Vec::new();
-        engine.push_hold_scene(&mut scene);
-        assert!(matches!(scene.get(1), Some(Draw::Tex { tex: t, x, y, .. }) if *t == tex && *x == 0.0 && *y == 0.0),
-            "{:?}", scene.get(1));
-    }
 
     /// Search (D-Slot): the menu's first row lists the library for its
     /// window, and a game chosen there moves the shelf to it.
@@ -821,7 +729,7 @@ mod render {
 
     fn shoot(engine: &mut Engine, dir: &std::path::Path, name: &str) {
         for _ in 0..40 {
-            engine.draw(0, || {});
+            engine.draw(0);
             std::thread::sleep(std::time::Duration::from_millis(12));
         }
         save(engine, dir, name);
@@ -873,12 +781,10 @@ mod render {
         shoot(&mut engine, &dir, "13_slide_a.png");
         engine.overlay = ShelfOverlay::Library { row: library_row(LIBRARY_REFRESH) };
         for _ in 0..3 {
-            engine.draw(0, || {});
+            engine.draw(0);
             std::thread::sleep(std::time::Duration::from_millis(25));
         }
         save(&engine, &dir, "14_slide_b.png");
-        engine.overlay = ShelfOverlay::GameMenu { row: 0 };
-        shoot(&mut engine, &dir, "15_game_menu.png");
     }
 
     /// $SCRATCH_SYSTEMS (3.0 visuals preview): each new system's shelf,
@@ -987,7 +893,7 @@ mod render {
         let _surface = slot_gfx::TestEgl::new();
         let mut engine = Engine::new(1, Some(&entries())).unwrap();
         engine.open_cart_studio();
-        for _ in 0..60 { engine.draw(0, || {}); std::thread::sleep(std::time::Duration::from_millis(16)); }
+        for _ in 0..60 { engine.draw(0); std::thread::sleep(std::time::Duration::from_millis(16)); }
         for row in 0..4 {
             if let Some(studio) = engine.studio.as_mut() { studio.row = row; }
             shoot(&mut engine, &dir, &format!("studio_{row}.png"));
@@ -1020,7 +926,7 @@ mod render {
         let shelf = &mut engine.shelves[engine.active];
         if let Some(at) = shelf.carts.iter().position(|c| slot_ui::label_text(c).to_uppercase().contains("BATMAN")) { shelf.select(at); }
         engine.open_cart_studio();
-        for _ in 0..60 { engine.draw(0, || {}); std::thread::sleep(std::time::Duration::from_millis(16)); }
+        for _ in 0..60 { engine.draw(0); std::thread::sleep(std::time::Duration::from_millis(16)); }
         shoot(&mut engine, &dir, "studio.png");
         engine.studio = None;
         engine.overlay = ShelfOverlay::None;
@@ -1029,7 +935,7 @@ mod render {
             let at = engine.shelves[nes].carts.iter().position(|c| slot_ui::label_text(c).to_uppercase().contains("TURTLES")).unwrap();
             engine.shelves[nes].select(at);
             engine.open_cart_studio();
-            for _ in 0..60 { engine.draw(0, || {}); std::thread::sleep(std::time::Duration::from_millis(16)); }
+            for _ in 0..60 { engine.draw(0); std::thread::sleep(std::time::Duration::from_millis(16)); }
             shoot(&mut engine, &dir, "studio_tall.png");
             engine.studio = None;
             engine.overlay = ShelfOverlay::None;
@@ -1039,10 +945,10 @@ mod render {
             r#"{{"id":{},"platform":"GBA","title":"{n} (USA)","label":""}}"#, i + 1)).collect();
         let catalog: Vec<super::romm::RommEntry> = serde_json::from_str(&format!("[{}]", romm.join(","))).unwrap();
         engine.handle(Input::RommCatalog(catalog));
-        for _ in 0..60 { engine.draw(0, || {}); std::thread::sleep(std::time::Duration::from_millis(16)); }
+        for _ in 0..60 { engine.draw(0); std::thread::sleep(std::time::Duration::from_millis(16)); }
         shoot(&mut engine, &dir, "romm.png");
         if let Some(page) = engine.romm.as_mut() { page.cursor = 3; }
-        for _ in 0..90 { engine.draw(0, || {}); std::thread::sleep(std::time::Duration::from_millis(16)); }
+        for _ in 0..90 { engine.draw(0); std::thread::sleep(std::time::Duration::from_millis(16)); }
         shoot(&mut engine, &dir, "romm_chosen.png");
     }
 
@@ -1072,68 +978,19 @@ mod render {
             engine.settings.rotate_shelf_cover = mode;
             engine.handle(Input::LidCover(true, false));
             // Halfway through the close, then closed.
-            for _ in 0..12 { engine.draw(0, || {}); std::thread::sleep(std::time::Duration::from_millis(16)); }
+            for _ in 0..12 { engine.draw(0); std::thread::sleep(std::time::Duration::from_millis(16)); }
             save(&engine, &dir, &format!("1{mode}_{name}_closing.png"));
             shoot(&mut engine, &dir, &format!("1{mode}_{name}.png"));
             engine.handle(Input::LidCover(false, false));
             shoot(&mut engine, &dir, &format!("1{mode}_{name}_open.png"));
         }
-        // In a game, Inserted Cart: drawn straight (no game runs here), on
-        // charge so the bolt shows too.
+        // On charge, so the bolt shows too.
         *SYSTEM_STATUS.lock().unwrap() = SystemStatus { clock: "21:42".into(), date: "Sat 14 Nov".into(),
             battery: Some(Battery { percent: 76, charge: Charge::Charging }) };
         SYSTEM_STATUS_REV.fetch_add(1, Ordering::Release);
         shoot(&mut engine, &dir, "20_home_charging.png");
-        for (mode, name) in [(0, "inserted"), (1, "full_cart")] {
-            engine.settings.rotate_game_cover = mode;
-            engine.lid_covered = true;
-            engine.lid_t = 1.0;
-            engine.draw_lid_game();
-            save(&engine, &dir, &format!("2{}_game_{name}.png", mode + 1));
-        }
-        engine.lid_covered = false;
-        engine.lid_t = 0.0;
     }
 
-    /// The Rotate's lid closing over a game, frame by frame, for each game
-    /// cover, into $SCRATCH_LID (beta42 preview). A test picture stands for
-    /// the game.
-    #[test]
-    fn render_lid() {
-        let Ok(dir) = std::env::var("SCRATCH_LID") else { return };
-        let dir = std::path::PathBuf::from(dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        if let Some((w, h)) = std::env::var("SCRATCH_PANEL").ok().as_deref()
-            .and_then(|size| size.split_once('x'))
-            .and_then(|(w, h)| Some((w.parse::<u64>().ok()?, h.parse::<u64>().ok()?))) {
-            PANEL_SIZE.store(w << 32 | h, Ordering::Release);
-        }
-        let _surface = slot_gfx::TestEgl::new();
-        let mut engine = Engine::new(1, Some(&entries())).unwrap();
-        let mut game = vec![0u8; 240 * 160 * 4];
-        for y in 0..160 {
-            for x in 0..240 {
-                let i = (y * 240 + x) * 4;
-                let tile = ((x / 20) + (y / 20)) % 2 == 0;
-                game[i] = (x * 255 / 240) as u8;
-                game[i + 1] = if tile { 200 } else { 90 };
-                game[i + 2] = (y * 255 / 160) as u8;
-                game[i + 3] = 255;
-            }
-        }
-        engine.gpu.upload_game(&game);
-        engine.lid_covered = true;
-        for (mode, name) in [(0, "inserted"), (1, "full_cart")] {
-            engine.settings.rotate_game_cover = mode;
-            for step in 0..=10 {
-                engine.lid_t = step as f32 / 10.0;
-                engine.draw_lid_game();
-                save(&engine, &dir, &format!("{name}_{step:02}.png"));
-            }
-        }
-        engine.lid_covered = false;
-        engine.lid_t = 0.0;
-    }
 
     /// Times slot.'s own work without a handheld (beta41): the cold
     /// renderer's steps, then every frame of a shelf switch, a scroll and
@@ -1155,7 +1012,7 @@ mod render {
         let run = |engine: &mut Engine, what: &str, frames: usize| {
             for i in 0..frames {
                 let at = std::time::Instant::now();
-                engine.draw(0, || {});
+                engine.draw(0);
                 let took = at.elapsed();
                 eprint!("BENCH {what} #{i} ");
                 crate::frame_watch::frame(took, crate::frame_watch::Moment::default());

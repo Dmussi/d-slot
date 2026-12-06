@@ -54,9 +54,11 @@ internal object RetroArchLaunch {
         Systems.GC to "GameCube",
     )
 
-    /** Each system's emulator: slot.'s own cores, RetroArch, or a standalone app's id.
-     *  RetroArch with a core of the player's choosing is "retroarch:<core>". */
-    const val BUILT_IN = "builtin"
+    /** Each system's emulator: RetroArch, or a standalone app's id. RetroArch
+     *  with a core of the player's choosing is "retroarch:<core>". slot.'s
+     *  own cores ("builtin") are no choice in D-Slot: one stored by an older
+     *  build is passed over. */
+    private const val LEGACY_BUILT_IN = "builtin"
     const val RETROARCH = "retroarch"
     private const val RETROARCH_CORE = "retroarch:"
     private fun choiceKey(platform: String) = "emulator_$platform"
@@ -124,7 +126,6 @@ internal object RetroArchLaunch {
      * with a core, the app's name for a standalone.
      */
     fun nameOf(platform: String, id: String): String = when {
-        id == BUILT_IN -> "Built-in"
         id == RETROARCH -> if (retroArchCores(platform).size > 1)
             "RetroArch: " + coreName(platform, retroArchCore("", platform)) else "RetroArch"
         coreOf(id) != null -> "RetroArch: " + coreName(platform, coreOf(id)!!)
@@ -152,28 +153,17 @@ internal object RetroArchLaunch {
         return -1
     }
 
-    /**
-     * slot. plays the system itself: it has cores (not the Nintendo DS or
-     * 3DS) and this APK carries them (the fork's APK carries none, like
-     * ES-DE every system leaves for an emulator).
-     */
-    fun hasBuiltIn(context: Context, platform: String): Boolean {
-        val core = Systems.row(platform)?.cores?.firstOrNull() ?: return false
-        val dir = context.applicationInfo.nativeLibraryDir ?: return false
-        return java.io.File(dir, "lib${core}_libretro.so").isFile
-    }
 
     /**
      * The emulator a system's carts open in. Before the picker a system was
-     * RetroArch or not (a boolean); systems with no built-in cores default to
-     * their first installed standalone, else RetroArch.
+     * RetroArch or not (a boolean); a system defaults to its first installed
+     * standalone, else RetroArch.
      */
     fun choice(context: Context, platform: String?): String {
-        if (platform == null) return BUILT_IN
+        if (platform == null) return RETROARCH
         val stored = prefs(context).getString(choiceKey(platform), null)
             ?: if (prefs(context).getBoolean(keyFor(platform), false)) RETROARCH else null
-        if (stored != null && (stored != BUILT_IN || hasBuiltIn(context, platform))) return stored
-        if (hasBuiltIn(context, platform)) return BUILT_IN
+        if (stored != null && stored != LEGACY_BUILT_IN) return stored
         return Standalones.forPlatform(platform)
             .firstOrNull { Standalones.installedPackage(context, it) != null }?.id ?: RETROARCH
     }
@@ -184,7 +174,6 @@ internal object RetroArchLaunch {
 
     /** What the window offers a system: (id, name), installed apps only. */
     fun options(context: Context, platform: String): List<Pair<String, String>> = buildList {
-        if (hasBuiltIn(context, platform)) add(BUILT_IN to "Built-in")
         addAll(retroArchOptions(platform))
         for (emulator in Standalones.forPlatform(platform)) {
             if (Standalones.installedPackage(context, emulator) != null) add(emulator.id to emulator.name)
@@ -206,19 +195,19 @@ internal object RetroArchLaunch {
         edit.apply()
     }
 
-    /** A game's own choice still plays here: built-in cores in this APK,
-     *  RetroArch (it says itself when it's missing), an installed app. */
-    private fun playable(context: Context, platform: String, id: String): Boolean = when {
-        id == BUILT_IN -> hasBuiltIn(context, platform)
+    /** A game's own choice still plays here: RetroArch (it says itself
+     *  when it's missing) or an installed app. */
+    private fun playable(context: Context, id: String): Boolean = when {
+        id == LEGACY_BUILT_IN -> false
         isRetroArch(id) -> true
         else -> Standalones.byId(id)?.let { Standalones.installedPackage(context, it) != null } == true
     }
 
     /** The emulator a game opens in: its own (LAUNCH WITH), else its system's. */
     fun choiceFor(context: Context, platform: String?, key: String?): String {
-        if (platform == null) return BUILT_IN
+        if (platform == null) return RETROARCH
         val own = key?.let { gameChoice(context, it) }
-        if (own != null && playable(context, platform, own)) return own
+        if (own != null && playable(context, own)) return own
         return choice(context, platform)
     }
 
@@ -230,8 +219,6 @@ internal object RetroArchLaunch {
     fun drawsBothScreens(context: Context, platform: String, key: String? = null): Boolean =
         platform in Systems.DUAL_SCREEN || Standalones.byId(choiceFor(context, platform, key))?.dualScreen == true
 
-    fun leavesSlot(context: Context, platform: String?, key: String? = null): Boolean =
-        platform != null && choiceFor(context, platform, key) != BUILT_IN
 
     /** RetroArch builds installed on this handheld, in [PACKAGES] order. */
     fun installed(context: Context): List<String> = PACKAGES.filter { name ->
@@ -337,11 +324,8 @@ internal object RetroArchLaunch {
                 ?: return "${standalone.name} can't open games from this folder. Choose your ROM folder on internal storage or an SD card."
             return send(activity, intent, "Sending $fileName to ${standalone.name}", standalone.name)
         }
-        val pkg = chosenPackage(activity) ?: return if (hasBuiltIn(activity, platform)) {
-            "Install RetroArch, or choose Built-in in Library > Emulators."
-        } else {
-            "Install an emulator for this system, then choose it in Library > Emulators."
-        }
+        val pkg = chosenPackage(activity)
+            ?: return "Install an emulator for this system, then choose it in Library > Emulators."
         val path = pathFor(uri)
             ?: return "RetroArch can't open games from this folder. Choose your ROM folder on internal storage or an SD card."
         val raCore = coreOf(chosen) ?: retroArchCore(core, platform)

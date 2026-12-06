@@ -55,11 +55,6 @@ internal object Systems {
         filename.substringBeforeLast('.').lowercase(Locale.ROOT) in NEOGEO_BIOS_SETS &&
             filename.substringAfterLast('.', "").lowercase(Locale.ROOT) == "zip"
 
-    /** Splore, PICO-8's cart browser: slot.'s own cart on the PICO-8 shelf
-     *  (core_selection::SPLORE_URI), not a file in the ROM folder. */
-    const val SPLORE_URI = "slot://pico8/Splore.p8"
-    /** What the core is handed for Splore; it boots with -splore instead. */
-    const val SPLORE_CART = "pico-8 cartridge // http://www.pico-8.com\nversion 41\n__lua__\n-- splore\n"
 
     /** The systems whose Pokemon games PokeDaisy plays (Core::pokedaisy_system). */
     private val POKEDAISY_SYSTEMS = setOf(GB, GBC, GBA)

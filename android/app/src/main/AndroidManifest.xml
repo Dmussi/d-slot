@@ -7,12 +7,9 @@
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
-    <!-- Required for the short-lived mDNS discovery lock during Host / Join. -->
-    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
-    <!-- Wi-Fi low latency lock held only while a Link session plays. -->
+    <!-- The RG Rotate's lid: its screen dims while closed (RgRotate.kt). -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
-    <uses-permission android:name="android.permission.VIBRATE" />
     <queries>
         <!-- Only the explicitly supported optional status integrations. -->
         <package android:name="com.med.sleepmanager" />
@@ -22,7 +19,6 @@
         <package android:name="com.github.catfriend1.syncthingfork.debug" />
         <package android:name="com.github.catfriend1.syncthingandroid" />
         <package android:name="com.github.catfriend1.syncthingandroid.debug" />
-        <provider android:authorities="com.raofflineproxy.config" />
         <!-- Library > Emulators: the player's own RetroArch (Dmussi fork). -->
         <package android:name="com.retroarch.aarch64" />
         <package android:name="com.retroarch" />

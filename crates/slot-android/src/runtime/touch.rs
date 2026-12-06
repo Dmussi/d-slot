@@ -37,7 +37,6 @@ const SAMPLES: usize = 16;
 pub(crate) const DOWN: u8 = 0;
 pub(crate) const MOVE: u8 = 1;
 pub(crate) const UP: u8 = 2;
-pub(crate) const CANCEL: u8 = 3;
 
 /// One finger on the carousel.
 pub(super) struct Touch {
@@ -95,11 +94,6 @@ pub(super) fn speed_of(samples: &VecDeque<(i64, f32)>, now: i64) -> f32 {
     if dt <= 0.0 { 0.0 } else { (last_x - first.1) / dt }
 }
 
-/// 0 to 1 across the picture as libretro's pointer reads it: -0x7fff to
-/// 0x7fff, the edge past it.
-pub(super) fn pointer_axis(at: f32) -> i16 {
-    ((at * 2.0 - 1.0).clamp(-1.0, 1.0) * 32767.0).round() as i16
-}
 
 /// A cart's (x, y, w, h) lifted by `lift` (0 to 1) of a long press.
 fn lifted_by([x, y, w, h]: [f32; 4], lift: f32) -> [f32; 4] {
@@ -116,7 +110,6 @@ impl Engine {
     /// The carousel alone is on screen, waiting for a cart.
     fn touch_ready(&self) -> bool {
         self.settings.touchscreen
-            && self.game.is_none()
             && !self.inserted
             && self.progress <= 0.0
             && matches!(self.overlay, ShelfOverlay::None)
@@ -132,10 +125,6 @@ impl Engine {
     /// time.
     pub(super) fn touch(&mut self, action: u8, x: f32, y: f32, ms: i64) {
         let (x, y) = (x * out_w() as f32, y * OUT_H as f32);
-        if self.game.is_some() {
-            self.game_touch(action, x, y);
-            return;
-        }
         if matches!(self.overlay, ShelfOverlay::Shelves { .. }) {
             if self.settings.touchscreen { self.shelves_touch(action, x, y, ms); }
             return;
@@ -259,27 +248,6 @@ impl Engine {
         }
     }
 
-    /// In a game: PokeDaisy reads the finger on its picture (its HUD, its
-    /// companion's tabs and buttons), as the touchscreen of its own app.
-    /// Nothing else in a game takes touch; a menu over it lets go.
-    fn game_touch(&mut self, action: u8, x: f32, y: f32) {
-        let playing = self.settings.touchscreen && self.pokedaisy_running()
-            && matches!(self.overlay, ShelfOverlay::None)
-            && !self.lid_covered && self.lid_t <= 0.0;
-        let Some(session) = self.game.as_mut() else { return };
-        if session.core_kind() != Core::PokeDaisy { return; }
-        if !playing {
-            session.set_pointer(0, 0, false);
-            return;
-        }
-        // Where the picture is drawn (pokedaisy_fit: EXPAND and ZOOM as large
-        // as they fit, ORIGINAL at slot.'s screen size).
-        let [left, top, w, h] = self.gpu.game_rect()
-            .unwrap_or([0.0, 0.0, out_w() as f32, OUT_H as f32]);
-        if w <= 0.0 || h <= 0.0 { return; }
-        let (px, py) = (pointer_axis((x - left) / w), pointer_axis((y - top) / h));
-        session.set_pointer(px, py, matches!(action, DOWN | MOVE));
-    }
 
     /// Exactly A: pressed and let go at once (no fresh start).
     fn insert_by_touch(&mut self) {
@@ -313,13 +281,6 @@ mod tests {
         points.iter().copied().collect()
     }
 
-    #[test]
-    fn the_pointer_spans_the_picture() {
-        assert_eq!(pointer_axis(0.0), -32767);
-        assert_eq!(pointer_axis(0.5), 0);
-        assert_eq!(pointer_axis(1.0), 32767);
-        assert_eq!(pointer_axis(1.4), 32767);
-    }
 
     #[test]
     fn a_quick_flick_has_its_speed() {

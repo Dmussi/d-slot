@@ -419,7 +419,7 @@ pub extern "system" fn Java_fyi_slot_konkr_MainActivity_nativeSetLibrary(
     state.keys = keys;
     state.entries = Some(entries);
     state.version = state.version.wrapping_add(1);
-    crate::game::log_launch_timing(&format!(
+    crate::log_info(&format!(
         "ROM shelf JSON import: {count} carts in {}ms", started.elapsed().as_millis()));
     count
 }

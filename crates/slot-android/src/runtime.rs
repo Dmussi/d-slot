@@ -3,35 +3,25 @@ use std::collections::VecDeque;
 use std::ffi::{c_char, c_void, CString};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU8, AtomicU64, Ordering};
-use crate::game::GameSession;
 use crate::settings::Settings;
-use crate::emulation::EmulationProfile;
 use std::time::Duration;
-use crate::video_mode::{self, VideoMode};
 use crate::core_selection;
 use crate::cart_render::CartRender;
-use slot_retro::ButtonMask;
-use jni::{JNIEnv, objects::{JObject, JString, JShortArray}, sys::{jint, jboolean, jlongArray, jstring}};
+use jni::{JNIEnv, objects::{JObject, JString}, sys::{jint, jboolean, jstring}};
 use std::sync::Mutex;
 use std::time::Instant;
-use std::net::Ipv4Addr;
-use crate::multiplayer::{LinkStarter, Progress as LinkProgress, Role as LinkRole};
-use crate::link_kind::{self, LinkKind};
-use crate::app::{GameMenu as LinkMenu, LinkRow, LinkFail, LinkStep, ReleaseFrom};
-use crate::link_screen::{self, LinkSprites, Marks, Sprite};
-use slot_ui::link_hardware::{self, Hardware};
 
 use slot_gfx::{Compositor, GfxError, Surface, OUT_H, out_w};
-use slot_store::{Platform, Core, stamp_now};
+use slot_store::{Platform, Core};
 use slot_power::{Battery, Charge};
 use crate::library::{carts_by_platform, RomEntry, LIBRARY};
 use slot_ui::{
     quick_value_face, cart_face_with_material,
     cart_shadow, gb_cart_shadow,
     Draw, GbShell, Shelf, SlotChrome,
-    hint_face, arrows_hint_face, title_face, photo_face, Polaroids, Printed, HINT_H, HINT_EDGE, draw_slot_name, draw_platform_name, platform_name_face,
-    icon_face, badge_face, menu_face, Icon, LinkBadge, BOLT_PX, HUD_INK,
-    Hud, HudKind, FfState, Toast, toast_face, QUICK_PITCH, centred_hints, LEGEND_GAP, MOUTH_H,
+    hint_face, arrows_hint_face, Printed, HINT_H, HINT_EDGE, draw_slot_name, draw_platform_name, platform_name_face,
+    icon_face, Icon, BOLT_PX,
+    QUICK_PITCH, centred_hints, LEGEND_GAP,
     sticker_face_konkr, StickerFields, STICKER_W, STICKER_H, quick_caret_face,
     onboarding_instruction_face, onboarding_note_face,
 };
@@ -104,9 +94,7 @@ enum Input {
     /// The update's download, 0 to 100 %.
     UpdateProgress(u8),
     Reset,
-    GameReady { uri: String, path: String },
     GameError { uri: String, message: String },
-    Exit,
     Suspend,
     ReloadVisuals,
     ReloadCartLabel { uri: String },
@@ -114,15 +102,6 @@ enum Input {
     SelectCart { uri: String },
     /// Cart Studio's pictures for a cart: the real label and the logo.
     StudioArt { uri: String, real: Option<Vec<u8>>, logo: Option<Vec<u8>>, kind: i32, name: String },
-    // Android announces network return; only wake the HTTP retry timer.
-    // Never infer RA API authentication/reachability from Wi-Fi alone.
-    RaNetworkAvailable,
-    RaAccountConfigured,
-    // Kotlin acquires the multicast lock before returning a Wi-Fi IPv4.
-    LinkNetworkReady(String),
-    LinkNetworkError(String),
-    LinkPeerRomConsent(i32),
-    RaPrefetchHash(String, u32),
     ExternalReturn,
     /// A folder was chosen from Library: back to the shelf, to see it fill.
     ExternalClose,
@@ -141,9 +120,8 @@ enum Input {
     /// Android deleted (or couldn't delete) a game's ROM file.
     GameDeleted(String, bool),
     /// A slot. button released by the system rather than by the player
-    /// (RG Rotate): `held` is a long press Android took over (eject), else
-    /// the press is just forgotten, with no tap.
-    SlotButtonReleased { held: bool },
+    /// (RG Rotate): the press is just forgotten, with no tap.
+    SlotButtonReleased,
     /// RG Rotate lid: closed (true) or opened (false).
     /// Shut, and whether at once (no cover animation).
     LidCover(bool, bool),
@@ -161,35 +139,12 @@ static LABEL_PICK_REQUEST: Mutex<Option<String>> = Mutex::new(None);
 /// or the current shelf's <shelf>.png while the Shelf wallpaper is picked.
 pub(crate) static WALLPAPER_TARGET: Mutex<Option<String>> = Mutex::new(None);
 static UI_ACTION: Mutex<VecDeque<i32>> = Mutex::new(VecDeque::new());
-static SAVE_SYNC: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
 /// The display's landscape size in pixels, set by Android before the first
 /// surface. 0 keeps the KONKR's 960x640.
 static PANEL_SIZE: AtomicU64 = AtomicU64::new(0);
 
-/// Paused Screen row choosing the game's size: GBA off the 3:2 KONKR, and
-/// the home consoles everywhere (Integer / Original Ratio / Stretch).
-const SCREEN_SIZE_KEY: usize = 40;
-use crate::settings::{
-    SHADER_SMS_KEY, SHADER_GG_KEY, SHADER_NGP_KEY, SHADER_WS_KEY, SHADER_LYNX_KEY,
-    BEZEL_SMS_KEY, BEZEL_GG_KEY, BEZEL_NGP_KEY, BEZEL_WS_KEY,
-    BEZEL_LYNX_KEY, BEZEL_POKEMINI_KEY, POKEMINI_FILTER_KEY, SHADER_PICO8_KEY,
-    SHADER_NEOGEO_KEY, SHADER_PCE_KEY, BEZEL_NEOGEO_KEY, BEZEL_PCE_KEY,
-    BEZEL_PICO8_KEY};
-/// "INTEGER", "ORIGINAL RATIO", "STRETCH" in the setting value faces.
-const SCREEN_SIZE_VALUE: usize = 67;
 
-/// A canvas fitted to a panel that isn't 3:2: the game uses the real panel.
-fn fitted_canvas() -> bool {
-    slot_gfx::out_w() != slot_gfx::BASE_W
-}
 
-/// Whether the 3:2 game frame is a whole multiple of 240x160 on `panel`.
-fn whole_game_scale(panel: (u32, u32)) -> bool {
-    if fitted_canvas() { return true; }
-    let h = slot_gfx::default_area()[3] * panel.1 as f32 / OUT_H as f32;
-    let k = h / slot_gfx::SRC_H as f32;
-    k >= 1.0 && (k - k.round()).abs() < 0.01
-}
 
 /// A KONKR Pocket Advance: its 960x640 panel, or its Android model GT78-VN
 /// (maker ARBOR; getprop on Siham's KPA, 2026-11-05).
@@ -203,36 +158,20 @@ pub(crate) fn panel_size() -> (u32, u32) {
     let (w, h) = ((packed >> 32) as u32, packed as u32);
     if w == 0 || h == 0 { (960, 640) } else { (w.max(h), w.min(h)) }
 }
-// -1 = preserve ordinary Slot rule, 0 = start from SRAM, 1 = user chose
-// existing destination-core state in the explicit Share Saves dialogue.
-static NEXT_RESUME_MODE: AtomicI32 = AtomicI32::new(-1);
 static CART_SFX: Mutex<VecDeque<i32>> = Mutex::new(VecDeque::new());
 const CART_INSERT_SFX: i32 = 1;
 const CART_EJECT_SFX: i32 = 2;
-// Exact upstream Slot timeline: 450ms mechanical seating + 280ms hold.
-const INSERT_S: f32 = 0.73;
 const SEATED_AT: f32 = 0.45;
 // Original Slot starts the 48-kHz insert clip 97ms before the cart seats,
 // so the recorded contact lands at 450ms, not 143ms early.
 const INSERT_SOUND_LEAD_S: f32 = 0.097;
 const INSERT_SOUND_PROGRESS: f32 = (SEATED_AT - INSERT_SOUND_LEAD_S) / SEATED_AT;
-// Upstream Slot screen power transition times (app.rs).
-const SCREEN_POWER_ON_S: f32 = 0.22;
-const SCREEN_POWER_OFF_S: f32 = 0.16;
 const EJECT_S: f32 = 0.45;
-const EJECT_HOLD_S: f32 = 0.35; // Original Slot hold after CRT-off.
+ // Original Slot hold after CRT-off.
 // Slightly later than upstream's first-motion eject click, by request:
 // retain the original 160ms CRT + 350ms hold + 450ms travel unchanged.
 const EJECT_SOUND_DELAY_S: f32 = 0.040;
 const EJECT_SOUND_PROGRESS: f32 = 1.0 - EJECT_SOUND_DELAY_S / EJECT_S;
-const SELECT_CHORD_MS: u128 = 600;
-const SELECT_TAP_FRAMES: u8 = 3;
-/// slot. original's in-game menu: the paused game under this much black.
-const GAME_MENU_SCRIM: f32 = 0.65;
-/// The game menu waits this long for a second slot. tap (Save States).
-const MENU_REVEAL_MS: u64 = 120;
-/// A second slot. press this soon after a tap opens Save States.
-const DOUBLE_TAP_MS: u128 = 360;
 const SHELF_STATUS_TEXT: [&str; 10] = [
     "", "SCANNING CARTRIDGES...", "NO GAMES FOUND",
     "LIBRARY IMPORT FAILED", "FOLDER ACCESS EXPIRED",
@@ -250,16 +189,7 @@ fn status_has_bar(status: u8) -> bool { matches!(status, 1 | 8) }
 // Android v1.2.2 recorded/replayed ~10/sec (~1x). Playback rate is computed
 // by settings::rewind_step_seconds, never confused with capture frequency.
 
-const FF_DOUBLE_TAP_MS: u128 = 320;
 static MESSAGE: Mutex<Option<String>> = Mutex::new(None);
-// RA worker runs off the GL thread. The engine samples its nonblocking status
-// and forwards bounded, sanitized user-facing notices to Android's main thread.
-static RA_NOTICES: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
-static RA_STATUS: Mutex<Option<String>> = Mutex::new(None);
-// F10: do not allocate, stringify and lock a new RA JSON status on every
-// 60/120Hz GL draw. Only publish on actual status/progress changes.
-static RA_STATUS_KEY: AtomicU64 = AtomicU64::new(u64::MAX);
-const RA_NOTICE_LIMIT: usize = 8;
 // Up to 96 prepared cartridge faces (~70 MiB worst-case native RGBA artwork).
 // KONKR has 4 GiB shared RAM; the LRU still reuses existing GLES textures.
 const CART_TEXTURE_CACHE_CAPACITY: usize = 160;
@@ -280,62 +210,12 @@ const DISK_FILL_CAP: usize = 2500;
 const CART_IDLE_GRACE: Duration = Duration::from_millis(400);
 const CART_GPU_UPLOAD_BUDGET: Duration = Duration::from_millis(2);
 
-fn ra_notice_payload(title: &str, detail: &str, earned: bool, badge: Option<&Path>) -> String {
-    let clean = |value: &str, limit: usize| -> String {
-        value.chars().filter(|ch| !ch.is_control()).take(limit).collect()
-    };
-    // BadgeName is validated by slot_achievements::badges::path before being
-    // attached to Notice. Android must still verify canonical app-private path
-    // before reading the image. Empty means fall back to a Slot glyph.
-    serde_json::json!({
-        "title": clean(title, 100),
-        "detail": clean(detail, 160),
-        "earned": earned,
-        "badge": badge.and_then(|path| path.to_str()).unwrap_or(""),
-    }).to_string()
-}
 
-fn queue_ra_notice(queue: &mut VecDeque<String>, payload: String) {
-    if queue.len() >= RA_NOTICE_LIMIT { queue.pop_front(); }
-    queue.push_back(payload);
-}
 
 static PATHS: Mutex<Option<(PathBuf, PathBuf)>> = Mutex::new(None);
-// F9: loss diagnostics only; never used to pace or drop native PCM.
-// Cumulative atomics, sampled as deltas by the Android audio worker
-// every ~5 seconds.
-static AUDIO_FIFO_OVERFLOW_EVENTS: AtomicU64 = AtomicU64::new(0);
-static AUDIO_FIFO_DROPPED_SHORTS: AtomicU64 = AtomicU64::new(0);
 
-static AUDIO: Mutex<VecDeque<i16>> = Mutex::new(VecDeque::new());
-static PLAYING: AtomicBool = AtomicBool::new(false);
-static SAMPLE_RATE: AtomicI32 = AtomicI32::new(0);
-// RETROARCH pacing inputs from Kotlin: the panel refresh rate (mHz) and the
-// AudioTrack queue depth/capacity in frames, sampled by the audio worker.
-static DISPLAY_REFRESH_MILLIHZ: AtomicI32 = AtomicI32::new(0);
 
-/// Match a core's native refresh if the panel can show every frame at an
-/// integer refresh multiple; otherwise use its own 60Hz pulldown mode.
-/// PokeMini and Beetle WonderSwan preserve game/audio speed by emulating
-/// their missing intermediate frames inside a 60Hz libretro callback.
-/// Unknown Android display rate falls back to 60Hz (KPA's normal display).
-pub(crate) fn handheld_core_60hz(native_hz: f64) -> bool {
-    let display_hz = f64::from(DISPLAY_REFRESH_MILLIHZ.load(Ordering::Acquire)) / 1000.0;
-    handheld_core_60hz_for_display(native_hz, display_hz)
-}
 
-pub(crate) fn handheld_core_60hz_for_display(native_hz: f64, display_hz: f64) -> bool {
-    if !(native_hz > 0.0) || !(display_hz > 0.0) { return true; }
-    let multiple = (display_hz / native_hz).round().max(1.0);
-    ((display_hz / native_hz) - multiple).abs() > 0.02
-}
-static AUDIO_OUT_QUEUED_FRAMES: AtomicI32 = AtomicI32::new(0);
-static AUDIO_OUT_CAPACITY_FRAMES: AtomicI32 = AtomicI32::new(0);
-static DISPLAY_SYNC: AtomicBool = AtomicBool::new(false);
-// Frame Pacing NATIVE for the running solo game: Kotlin renders
-// continuously and the blocking buffer swap paces the core (RetroArch's own
-// loop). False (RESPONSIVE, menus, Link) renders on Choreographer VSyncs.
-static RA_SWAP_LOOP: AtomicBool = AtomicBool::new(false);
 // Updated by the GL owner after an entirely settled, fully preloaded shelf frame.
 // Kotlin may switch the idle carousel to requestRender without affecting games.
 static CAROUSEL_QUIET: AtomicBool = AtomicBool::new(false);
@@ -345,8 +225,6 @@ static RPC_DEFAULT_RESPONSIVE: AtomicBool = AtomicBool::new(false);
 // How the handheld names itself (Kotlin: model, with its maker before a short
 // code such as RG405M) and its Android model, for the About sticker.
 pub(crate) static DEVICE_NAME: Mutex<(String, String)> = Mutex::new((String::new(), String::new()));
-// The GLES owner reports a stable selection, never dereferencing SAF URIs itself.
-static WARM_ROM_URI: Mutex<Option<String>> = Mutex::new(None);
 // The shelf's selected cart for a second display (Dmussi fork): platform
 // name, title and ROM URI, tab-separated; None in a game or a menu.
 pub(super) static SELECTED_CART: Mutex<Option<String>> = Mutex::new(None);
@@ -355,46 +233,10 @@ pub(super) static SELECTED_CART: Mutex<Option<String>> = Mutex::new(None);
 pub(super) static SEARCH_INDEX: Mutex<Option<String>> = Mutex::new(None);
 // Read-only GL-owned library swap gate for Kotlin's background scanner.
 static LIBRARY_UPDATE_SAFE: AtomicBool = AtomicBool::new(false);
-// A12 diagnostic A/B. Default keeps A11 recovery; flag file selects legacy.
-static MGBA_CABLE_RECOVERY: AtomicBool = AtomicBool::new(true);
-// Android AudioTrack time-stretches 2x game audio while preserving pitch.
-// Expose the current transport speed separately from libretro's sample rate.
-static AUDIO_SPEED_PERMILLE: AtomicI32 = AtomicI32::new(1000);
-/// Fast Forward MAX: at most this many frames, for at most this long, in
-/// one refresh (about two thirds of a 60 Hz one).
-const FF_MAX_FRAMES: usize = 120;
-const FF_MAX_BUDGET_US: u64 = 11_000;
-static FF_AUDIO_SUPPORTED: AtomicBool = AtomicBool::new(true);
-static FF_AUDIO_ENABLED: AtomicBool = AtomicBool::new(true);
-static RUMBLE_STRENGTH: AtomicI32 = AtomicI32::new(0);
-static RUMBLE_PEAK: AtomicI32 = AtomicI32::new(0);
 
-fn clear_rumble() {
-    RUMBLE_STRENGTH.store(0, Ordering::Release);
-    RUMBLE_PEAK.store(0, Ordering::Release);
-}
-fn scale_rumble(strength: u16, level: u8) -> i32 {
-    // Preserve nonzero signals, even at Low. Four levels are 25/50/75/100%.
-    if strength == 0 || level == 0 { return 0; }
-    (i32::from(strength) * i32::from(level.min(4)) / 4).max(1)
-}
-// Updated once per second by the GL thread; read-only and optional on Android.
-static PERF_STATUS: Mutex<Option<String>> = Mutex::new(None);
-static PERF_ACTIVE: AtomicBool = AtomicBool::new(false);
-// Read-only 1 Hz emulator telemetry, independent of Show Stats UI.
-static EMULATION_DIAGNOSTICS: Mutex<Option<String>> = Mutex::new(None);
 // Read-only status bar snapshot for Android's upper shelf overlays.
 // Updated on the GL thread alongside the *existing* Slot footer gate.
 static SHELF_INDICATOR_FLAGS: AtomicI32 = AtomicI32::new(0);
-// Read-only lifecycle bit polled by Kotlin; never touch WifiManager on GL.
-static LINK_NEEDS_MULTICAST: AtomicBool = AtomicBool::new(false);
-// Set while a Link session plays, so Kotlin holds Wi-Fi out of power save.
-static LINK_ACTIVE: AtomicBool = AtomicBool::new(false);
-static HOME_NETPLAY_ACTIVE: AtomicBool = AtomicBool::new(false);
-// Authenticated peer key fingerprint, never a user-supplied device name.
-static LINK_PEER_LABEL: Mutex<Option<String>> = Mutex::new(None);
-// Internet Multiplayer: the message Kotlin's share sheet sends (UI action 23).
-static LINK_SHARE_TEXT: Mutex<Option<String>> = Mutex::new(None);
 
 #[derive(Clone)]
 struct SystemStatus {
@@ -410,52 +252,7 @@ static SYSTEM_STATUS: Mutex<SystemStatus> = Mutex::new(SystemStatus {
 // clone a String, acquire SYSTEM_STATUS, or reformat the clock every frame.
 static SYSTEM_STATUS_REV: AtomicU64 = AtomicU64::new(1);
 
-fn controls(code: i32) -> u16 {
-    match code {
-        97 => ButtonMask::B, 100 => ButtonMask::Y, 109 => ButtonMask::SELECT,
-        108 => ButtonMask::START, 19 => ButtonMask::UP, 20 => ButtonMask::DOWN,
-        21 => ButtonMask::LEFT, 22 => ButtonMask::RIGHT,
-        96 => ButtonMask::A, 99 => ButtonMask::X,
-        102 => ButtonMask::L, 103 => ButtonMask::R,
-        // Six-button pads: slot.'s own C and Z, which Controls can map.
-        98 => crate::controls::bit::C, 101 => crate::controls::bit::Z,
-        _ => 0,
-    }
-}
 
-// A consumed SELECT chord must also consume that key's release.
-fn select_chord_bit(code: i32) -> u16 {
-    match code {
-        96 => 1, 97 => 2, 100 => 4, 102 => 8,
-        103 => 16, 104 => 32, 105 => 64,
-        19 => 128, 20 => 256, 21 => 512, 22 => 1024,
-        _ => 0,
-    }
-}
-
-/// Upstream slot-input: SELECT held, then HOME/MODE opens the Link menu.
-/// Consume both the press and its release, otherwise HOME also opens the
-/// regular game menu (or cancels the Link picker on release).
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
-enum SelectHomeAction { Pass, OpenLink, Swallow }
-
-fn select_home_action(
-    pressed: bool,
-    select_held: bool,
-    in_game: bool,
-    may_open: bool,
-    home_consumed: &mut bool,
-) -> SelectHomeAction {
-    if *home_consumed {
-        if !pressed { *home_consumed = false; }
-        return SelectHomeAction::Swallow;
-    }
-    if pressed && select_held && in_game && may_open {
-        *home_consumed = true;
-        return SelectHomeAction::OpenLink;
-    }
-    SelectHomeAction::Pass
-}
 
 fn set_message(message: String) {
     *MESSAGE.lock().unwrap_or_else(|e| e.into_inner()) = Some(message);
@@ -473,20 +270,6 @@ fn game_error_text(message: &str) -> &'static str {
     }
 }
 
-/// Short user-facing sentence on screen; the technical cause goes to logcat.
-/// Writes a game's settings off the GL thread (beta42); false without a
-/// folder to write them in.
-fn save_profile_later(profile: EmulationProfile, uri: &str, core: Core) -> bool {
-    let Some(root) = PATHS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|(root, _)| root.clone())
-    else { return false };
-    let uri = uri.to_owned();
-    crate::later_write::write(root.join(format!("game settings\u{1f}{uri}\u{1f}{core:?}")), move || {
-        if let Err(error) = profile.save(&root, &uri, core) {
-            set_error_message("Couldn't save this game's settings.", &error);
-        }
-    });
-    true
-}
 
 /// Android's SystemClock.uptimeMillis(), to set native moments against the
 /// Kotlin side's in the journal.
@@ -498,88 +281,17 @@ pub(crate) fn uptime_ms() -> i64 {
 }
 
 fn set_error_message(message: &str, detail: &dyn std::fmt::Display) {
-    crate::game::log_launch_timing(&format!("{message} ({detail})"));
+    crate::log_info(&format!("{message} ({detail})"));
     set_message(message.into());
 }
 
-
-// A12 GL-thread-only diagnostic; no extra simulation step or GPU readback.
-// Native draw duration is measured BEFORE GLSurfaceView's EGL buffer swap.
-struct A12DrawProbe {
-    started: Instant,
-    callbacks: u64,
-    steps0: u64,
-    steps1: u64,
-    steps2: u64,
-    native_us_max: u64,
-    over_16ms: u64,
-    over_33ms: u64,
-}
-impl A12DrawProbe {
-    fn new() -> Self {
-        Self { started: Instant::now(), callbacks: 0, steps0: 0,
-            steps1: 0, steps2: 0, native_us_max: 0,
-            over_16ms: 0, over_33ms: 0 }
-    }
-    fn record(&mut self, steps: usize, us: u64, recovery: bool) {
-        self.callbacks += 1;
-        match steps {
-            0 => self.steps0 += 1,
-            1 => self.steps1 += 1,
-            _ => self.steps2 += 1,
-        }
-        self.native_us_max = self.native_us_max.max(us);
-        if us > 16_667 { self.over_16ms += 1; }
-        if us > 33_333 { self.over_33ms += 1; }
-        let span = self.started.elapsed();
-        if span >= Duration::from_secs(5) {
-            crate::game::log_launch_timing(&format!(
-                "Link display pacing: recovery={} callbacks={} emu_fps={:.1} steps0={} steps1={} steps2={} native_us_max={} native_over_16ms={} native_over_33ms={}",
-                if recovery { "a11" } else { "legacy" }, self.callbacks,
-                (self.steps1 + 2 * self.steps2) as f64 / span.as_secs_f64(),
-                self.steps0, self.steps1, self.steps2, self.native_us_max,
-                self.over_16ms, self.over_33ms));
-            *self = Self::new();
-        }
-    }
-}
-thread_local! {
-    static A12_DRAW_PROBE: RefCell<Option<A12DrawProbe>> = const { RefCell::new(None) };
-    // GL-owner only, no atomics, Java JNI roundtrip or per-frame logging.
-    static FRAME_PHASE_PROBE: RefCell<Option<crate::frame_phases::PhaseWindow>> =
-        const { RefCell::new(None) };
-}
-fn a12_draw_sample(linked: bool, steps: usize, native_us: u64, recovery: bool) {
-    A12_DRAW_PROBE.with(|probe| {
-        let mut probe = probe.borrow_mut();
-        if linked {
-            probe.get_or_insert_with(A12DrawProbe::new).record(steps, native_us, recovery);
-        } else {
-            *probe = None;
-        }
-    });
-}
 
 // All engine / OpenGL work occurs on GLSurfaceView's dedicated GL thread.
 thread_local! {
     static ENGINE: RefCell<Option<Engine>> = const { RefCell::new(None) };
 }
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-enum LinkEntry { Shortcut, GameMenu, Stopped }
 
-impl LinkEntry {
-    fn back(self, linked: bool, requires_relaunch: bool) -> ShelfOverlay {
-        match self {
-            Self::Shortcut => ShelfOverlay::None,
-            Self::Stopped => ShelfOverlay::GameMenu { row: 0 },
-            Self::GameMenu => ShelfOverlay::GameMenu {
-                row: pause_rows(linked, requires_relaunch, true).iter()
-                    .position(|item| *item == PauseRow::Multiplayer).unwrap_or(0),
-            },
-        }
-    }
-}
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 enum ShelfOverlay {
@@ -603,17 +315,7 @@ enum ShelfOverlay {
     ControlsPort { port: usize, row: usize },
     /// Settings > Controls > Hotkeys.
     Hotkeys { row: usize },
-    // Pause submenus never mutate the global Settings object.
-    PauseSettings { row: usize },
-    PauseScreenSettings { row: usize },
-    PauseGameplaySettings { row: usize },
-    PauseEmulationSettings { row: usize },
     About { row: usize },
-    GameMenu { row: usize },
-    Multiplayer,
-    States,
-    /// Game menu > Cheats: the game's cheat files, each cheat on or off.
-    Cheats { row: usize },
     /// X on a cart: its label and shell (runtime/cart_studio.rs).
     CartStudio,
     CartLibrary,
@@ -823,8 +525,8 @@ const MENU_TEXT: [&str; 193] = [
 ];
 
 /// The main menu, top to bottom: Search (D-Slot), Library, Cart Studio,
-/// RetroAchievements, Apps, Settings, About. Seven rows: the page scrolls.
-const MAIN_MENU_ROWS: [usize; 7] = [SEARCH_ROW, 1, 2, 3, 48, 25, 31];
+/// Apps, Settings, About.
+const MAIN_MENU_ROWS: [usize; 6] = [SEARCH_ROW, 1, 2, 48, 25, 31];
 /// Search: a window over the menu (MainActivity's UI action 120) that
 /// finds a game by its title and moves the shelf to it.
 const SEARCH_ROW: usize = 192;
@@ -834,7 +536,6 @@ fn main_menu_row(label: usize) -> usize {
     MAIN_MENU_ROWS.iter().position(|&r| r == label).unwrap_or(0)
 }
 
-const SYSTEM_TITLES: [usize; 15] = [91, 92, 93, 121, 122, 123, 157, 158, 159, 160, 161, 162, 180, 182, 183];
 // Special racks follow the supported platforms, not hard-coded GB-era indices.
 const RECENTS_RACK: usize = Platform::ALL.len();
 /// MainActivity's "quiet:" GameError when D-Slot is back from a game it
@@ -948,59 +649,15 @@ const SETTING_VALUE_NAMES: [&str; 238] = ["2×", "3×", "4×", "6×", "ON", "OFF
                                "NEEDS SWIPE LOCK", "DIGITAL CLOCK", "ANALOG CLOCK",
                                // 18-20: Game Info.
                                "TITLE", "TIME", "ALL"];
-/// The first of slot.'s own 3.0 overlays in SETTING_VALUE_NAMES.
-const OWN_BEZEL_VALUES: usize = 140;
 /// The first of the 3.0 systems' own option values in SETTING_VALUE_NAMES.
 const EXTRA_VALUES: usize = 150;
 /// NES/WonderSwan filter and Mega Drive FM values (before Rotate values).
 const AUDIO_OPTION_VALUES: usize = EXTRA_VALUES + 14;
 /// Interface > Shelves' Scroll and Grid in SETTING_VALUE_NAMES.
 const SHELVES_LAYOUT_VALUES: usize = AUDIO_OPTION_VALUES + 5;
-/// PokeDaisy's views (ZOOM 1, EXPAND, ORIGINAL, ZOOM 2 to 5) in SETTING_VALUE_NAMES.
-const POKEDAISY_VIEW_VALUES: usize = SHELVES_LAYOUT_VALUES + 2;
-/// PICO-8's cores' names, after PokeDaisy's seven views.
-const PICO8_CORE_VALUES: usize = POKEDAISY_VIEW_VALUES + 7;
-/// The Neo Geo's and PC Engine's cores, after PICO-8's two.
-const NEOGEO_PCE_CORE_VALUES: usize = PICO8_CORE_VALUES + 2;
-/// The Neo Geo's BIOS: AES, MVS, Universe BIOS, then "NO aes.zip".
-const NEOGEO_BIOS_VALUES: usize = NEOGEO_PCE_CORE_VALUES + 4;
-/// Watomsk's Neo Geo, PC Engine and TurboGrafx-16 overlays' names.
-const WATOMSK_3_2_VALUES: usize = NEOGEO_BIOS_VALUES + 4;
-/// The Neo Geo's Region and the PC Engine's Pad in SETTING_VALUE_NAMES.
-const SPECIFIC_3_2_VALUES: usize = WATOMSK_3_2_VALUES + 3;
-/// Vignette and Curvature's -10 .. -1, +1 .. +10.
-const CRT_LINE_VALUES: usize = SPECIFIC_3_2_VALUES + 5;
-/// PICO-8's Palette overlay, after the CRT line's twenty.
-const PICO8_BEZEL_VALUES: usize = CRT_LINE_VALUES + 20;
 
-fn crt_line_value(code: u8) -> usize {
-    match crate::settings::crt_level(code) {
-        0 => 5,
-        l if l < 0 => CRT_LINE_VALUES + (l + 10) as usize,
-        l => CRT_LINE_VALUES + 9 + l as usize,
-    }
-}
 
-/// A PokeDaisy view's value face.
-/// A game's screen settings, read before its screen goes on.
-struct ScreenReady {
-    mode: VideoMode,
-    source: &'static str,
-    frame: (u32, u32),
-    square: bool,
-    view: crate::pokedaisy_view::View,
-    intro: bool,
-}
 
-fn pokedaisy_view_value(view: crate::pokedaisy_view::View) -> usize {
-    use crate::pokedaisy_view::View;
-    POKEDAISY_VIEW_VALUES + match view {
-        View::Zoom(step) if step >= 2 => 3 + usize::from(step.min(5)) - 2,
-        View::Zoom(_) => 0,
-        View::Expand => 1,
-        View::Original => 2,
-    }
-}
 /// The first RG Rotate value in SETTING_VALUE_NAMES.
 const ROTATE_VALUES: usize = SETTING_VALUE_NAMES.len() - 21;
 /// Library's values (2.5): where the slot. folder is, and RomM's sync
@@ -1079,8 +736,6 @@ const MISSING_FADE_S: f32 = 0.3;
 /// always on (Siham 2026-11-15).
 const ROTATE_ROWS: [usize; 6] = [140, 145, 141, 142, 143, 144];
 const ROTATE_KEYS: [usize; 6] = [80, 84, 81, 82, 83, 85];
-/// A game runs with nothing over it (Android keeps the screen on).
-pub(crate) static GAME_UNPAUSED: AtomicBool = AtomicBool::new(false);
 /// Sleep When Closed (RG Rotate): 0 off, 1 on (slot. holds Android's "Lock
 /// the screen" right), 2 on but the Rotate has no lock screen to sleep under.
 pub(crate) static ROTATE_SLEEP_STATE: AtomicU8 = AtomicU8::new(0);
@@ -1110,12 +765,6 @@ const LID_ANIMATION_S: f32 = 0.45;
 /// The closed Rotate's clocks, in canvas units (480 high). Faces are drawn
 /// LID_CLOCK_FINE times finer than the status bar's, so they stay sharp.
 const LID_CLOCK_FINE: u32 = 8;
-/// A console slot bar's middle (slot_ui::refit_band keeps 160 px either side
-/// of the centre), where its opening and housing sit.
-const HOME_SLOT_BAY_W: f32 = 320.0;
-/// Inserted Cart: the time's middle and size, above the seated cart.
-const LID_INSERTED_CLOCK_Y: f32 = 175.0;
-const LID_INSERTED_CLOCK_SCALE: f32 = 4.0;
 /// Digital Clock: the time's middle and size.
 const LID_DIGITAL_CLOCK_Y: f32 = 190.0;
 const LID_DIGITAL_CLOCK_SCALE: f32 = 5.0;
@@ -1149,73 +798,13 @@ fn interface_rows() -> (&'static [usize], &'static [usize]) {
     else { (&INTERFACE_ROWS, &INTERFACE_KEYS) }
 }
 
-/// Whether the Neo Geo BIOS `name` (aes.zip, neogeo.zip) is among the BIOS
-/// files Android staged from the ROM and BIOS folders.
-fn neogeo_bios_present(name: &str) -> bool {
-    PATHS.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
-        .is_some_and(|(root, _)| root.join("BIOS").join(name).is_file())
-}
 
-/// An AES BIOS for the Neo Geo: aes.zip, or neogeo.zip holding the AES's
-/// own (FinalBurn Neo's does), read once per change of the file.
-fn neogeo_aes_present(japan: bool) -> bool {
-    static SEEN: std::sync::Mutex<Option<(std::time::SystemTime, u64, bool, bool)>> = std::sync::Mutex::new(None);
-    if neogeo_bios_present("aes.zip") { return true; }
-    let Some(zip) = PATHS.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
-        .map(|(root, _)| root.join("BIOS").join("neogeo.zip")) else { return false };
-    let Ok(meta) = std::fs::metadata(&zip) else { return false };
-    let stamp = (meta.modified().unwrap_or(std::time::UNIX_EPOCH), meta.len());
-    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((at, len, jp, has)) = *seen {
-        if (at, len, jp) == (stamp.0, stamp.1, japan) { return has; }
-    }
-    let has = std::fs::read(&zip).is_ok_and(|bytes| crate::game::holds_aes_bios(&bytes, japan));
-    *seen = Some((stamp.0, stamp.1, japan, has));
-    has
-}
 
 /// The value face (an index in SETTING_VALUE_NAMES) a Settings key shows,
 /// None for an action-only row. Every key a menu lists must have one: the
 /// test every_settings_row_shows_its_value checks all menus on all screens.
-fn setting_face(key: usize, settings: &Settings, scoped: &Settings,
-                profile: &EmulationProfile, cart: Platform, video: VideoMode,
-                cores: &[Core]) -> Option<usize> {
-    use crate::settings::Shader;
-    let shader = |shader| match shader {
-        Shader::Off => 5, Shader::Lcd3x => 6, Shader::Grid => 7,
-        Shader::Dot => 8, Shader::Simpletex => 9,
-         Shader::LcdGridV2 => 27, Shader::LcdGridV2Gba => 28,
-         Shader::ZfastLcd => 29, Shader::Lcd1x => 30,
-         Shader::SimpletexGba => 31, Shader::Agb001 => 32,
-         Shader::Ags001 => 33, Shader::SharpBilinear => 34,
-         Shader::ZfastCrt => 90, Shader::CrtGdvTrinitron => 91,
-         Shader::CrtGeomDeluxe => 92, Shader::CrtPi => 93,
-         Shader::Fakelottes => 94, Shader::CrtAperture => 95,
-         Shader::DotMatrix => 105, Shader::CrtEasymode => 106,
-         Shader::CrtHyllian => 107, Shader::Sabr => 108,
-         Shader::SuperEagle => 109, Shader::XbrLv2 => 110,
-         Shader::DotMatrixColor => 113, Shader::CrtRoyale => 119,
-    };
+fn setting_face(key: usize, settings: &Settings) -> Option<usize> {
     Some(match key {
-        0 => shader(scoped.shader_gba),
-        1 => shader(scoped.shader_gb),
-        2 => if scoped.shader_for(cart).includes_gba_color() {42}
-             else if scoped.colour_for(cart) {4}else{5},
-        3 => if scoped.gb_palettes { 4 } else { 5 },
-        4 => match scoped.ff_speed { 0 => 5, 2 => 0, 3 => 1, 4 => 2,
-            crate::settings::FF_MAX => 118, _ => 3 },
-        5 => if scoped.ff_sound { 4 } else { 5 },
-        6 => if !scoped.rewind { 5 } else {
-            match scoped.rewind_speed { 1 => 38, 2 => 39, 3 => 40, _ => 41 }
-        },
-        7 => if scoped.turbo { 15 } else { 16 },
-        8 => if !scoped.rumble { 5 } else {
-            match scoped.rumble_level.clamp(1,4) { 1 => 23, 2 => 24, 3 => 25, _ => 118 }
-        },
-        9 => if scoped.eject_save { 4 } else { 5 },
-        10 => if profile.show_fps { 4 } else { 5 },
-        11 => if profile.responsive_loop { 11 } else { 45 },
-        12 => match profile.run_ahead_frames { 1 => 12, 2 => 13, _ => 5 },
         13 => match (settings.show_wifi, settings.show_bluetooth) {
             (true, true) => 100, (true, false) => 101, (false, true) => 102, (false, false) => 5,
         },
@@ -1252,105 +841,8 @@ fn setting_face(key: usize, settings: &Settings, scoped: &Settings,
         20 => if settings.show_titles {4}else{5},
         SHELVES_LAYOUT_KEY if settings.shelves_off => OFF_VALUE,
         SHELVES_LAYOUT_KEY => SHELVES_LAYOUT_VALUES + usize::from(settings.shelves_grid),
-        TEST_SHELF_KEY => if settings.test_shelf {4}else{5},
-        21 => shader(scoped.shader_gbc),
-        47 => shader(scoped.shader_nes),
-        48 => shader(scoped.shader_snes),
-        49 => shader(scoped.shader_md),
-        crate::settings::SHADER_SMS_KEY => shader(scoped.shader_sms),
-        crate::settings::SHADER_NGP_KEY => shader(scoped.shader_ngp),
-        crate::settings::SHADER_WS_KEY => shader(scoped.shader_ws),
-        crate::settings::SHADER_LYNX_KEY => shader(scoped.shader_lynx),
-        crate::settings::SHADER_POKEMINI_KEY => shader(scoped.shader_pokemini),
-        crate::settings::SHADER_PICO8_KEY => shader(scoped.shader_pico8),
-        crate::settings::SHADER_GG_KEY => shader(scoped.shader_gg),
-        crate::settings::SHADER_NEOGEO_KEY => shader(scoped.shader_neogeo),
-        crate::settings::SHADER_PCE_KEY => shader(scoped.shader_pce),
-        // Auto, AES, MVS, Universe BIOS; AES without aes.zip says so (the
-        // game then starts on the MVS BIOS).
-        crate::settings::NEOGEO_BIOS_KEY => match scoped.neogeo_bios.min(3) {
-            0 => 66,
-            1 if !neogeo_aes_present(scoped.neogeo_region == 2) => NEOGEO_BIOS_VALUES + 3,
-            n => NEOGEO_BIOS_VALUES + usize::from(n) - 1,
-        },
-        22 => if scoped.shader_gba.includes_gba_color() { 42 }
-            else if scoped.colour_correction_gba {4}else{5},
-        23 => if scoped.colour_correction_gbc {4}else{5},
-        24 => if scoped.colour_correction_gb {4}else{5},
-        25 => bezel_value(scoped.bezel_for(Platform::Gba)),
-        44 => bezel_value(scoped.bezel_nes),
-        45 => bezel_value(scoped.bezel_snes),
-        46 => bezel_value(scoped.bezel_md),
-        crate::settings::BEZEL_SMS_KEY..=crate::settings::BEZEL_POKEMINI_KEY
-        | crate::settings::BEZEL_NEOGEO_KEY | crate::settings::BEZEL_PCE_KEY
-        | crate::settings::BEZEL_PICO8_KEY =>
-            bezel_value(scoped.bezel_for(Settings::bezel_platform(key)?)),
-        crate::settings::NEOGEO_REGION_KEY => SPECIFIC_3_2_VALUES + usize::from(scoped.neogeo_region.min(2)),
-        crate::settings::PCE_PAD_KEY => SPECIFIC_3_2_VALUES + 3 + usize::from(scoped.pce_six_buttons),
-        crate::settings::VIGNETTE_NES_KEY..=crate::settings::CURVATURE_PCE_KEY => {
-            let (platform, curve) = Settings::crt_platform(key)?;
-            crt_line_value(scoped.crt_look(platform, curve))
-        }
-        crate::settings::POKEMINI_FILTER_KEY => match scoped.pokemini_lcd_filter {
-            1 => 149, 2 => 17, _ => 105,
-        },
-        // The 3.0 systems' own options: the limit is ON as on the console.
-        crate::settings::SPRITE_LIMIT_SMS_KEY => if scoped.no_sprite_limit_sms {5}else{4},
-        crate::settings::SPRITE_LIMIT_GG_KEY => if scoped.no_sprite_limit_gg {5}else{4},
-        crate::settings::NGP_LANGUAGE_KEY => EXTRA_VALUES + usize::from(scoped.ngp_language.min(1)),
-        crate::settings::WS_PALETTE_KEY => match scoped.ws_palette.min(3) {
-            0 => 19, n => EXTRA_VALUES + 1 + usize::from(n) },
-        crate::settings::POKEMINI_PALETTE_KEY => match scoped.pokemini_palette.min(6) {
-            0 => 19, n => EXTRA_VALUES + 4 + usize::from(n) },
-        crate::settings::POKEMINI_LCD_MODE_KEY =>
-            EXTRA_VALUES + 11 + usize::from(scoped.pokemini_lcd_mode.min(2)),
-        crate::settings::LEFT_BAR_SMS_KEY => if scoped.hide_left_bar_sms {4}else{5},
-        crate::settings::LEFT_BAR_NES_KEY => if scoped.hide_left_bar_nes {4}else{5},
-        // FM sound on its own for the games that have it, as the Japanese console.
-        crate::settings::FM_SMS_KEY => if scoped.fm_off_sms {5}else{66},
-        crate::settings::WS_LANGUAGE_KEY => EXTRA_VALUES + usize::from(scoped.ws_language.min(1)),
-        crate::settings::POKEMINI_SHAKE_KEY => if scoped.pokemini_no_shake {5}else{4},
-        crate::settings::NES_AUDIO_FILTER_KEY => if !scoped.nes_audio_filter { 5 }
-            else if cores[Platform::Nes as usize] == Core::Nestopia { AUDIO_OPTION_VALUES + 4 }
-            else { AUDIO_OPTION_VALUES },
-        crate::settings::MD_FM_SOUND_KEY =>
-            AUDIO_OPTION_VALUES + 2 + usize::from(scoped.md_fm_nuked),
-        crate::settings::WS_AUDIO_FILTER_KEY => if scoped.ws_audio_filter {
-            AUDIO_OPTION_VALUES + 1
-        } else { 5 },
-        SCREEN_SIZE_KEY => SCREEN_SIZE_VALUE + match video {
-            VideoMode::Actual => 0, VideoMode::Aspect => 1, VideoMode::Stretch => 2,
-        },
-        26 => bezel_value(scoped.bezel_gbc),
-        27 => bezel_value(scoped.bezel_gb),
         28 => if settings.time_format==crate::settings::TimeFormat::TwelveHour
             {35}else{36},
-        29..=31 | 41..=43 | crate::settings::CORE_SMS_KEY | crate::settings::CORE_GG_KEY
-        | crate::settings::CORE_NGP_KEY | crate::settings::CORE_LYNX_KEY
-        | crate::settings::CORE_PICO8_KEY | crate::settings::CORE_PCE_KEY =>
-            core_value(Engine::core_key_platform(key)
-            .map_or(Core::Mgba, |platform| cores[platform as usize])),
-        // Frame Blending, LCD Effect and Dither Blending: the game's own in
-        // game, the system's default in Settings > Systems.
-        60..=65 | crate::settings::BLENDING_SMS_KEY | crate::settings::BLENDING_GG_KEY
-        | crate::settings::BLENDING_NGP_KEY | crate::settings::BLENDING_WS_KEY
-        | crate::settings::BLENDING_LYNX_KEY | crate::settings::BLENDING_POKEMINI_KEY
-        | crate::settings::BLENDING_PICO8_KEY | crate::settings::BLENDING_NEOGEO_KEY
-        | crate::settings::BLENDING_PCE_KEY => {
-            match scoped.blending_for(Settings::blending_platform(key)?) {
-                crate::settings::Blending::Off => 5,
-                crate::settings::Blending::Mix => 96,
-                crate::settings::Blending::Ghosting => 97,
-            }
-        }
-        k if Settings::lcd_effect_platform(k).is_some() => {
-            match scoped.lcd_effect_for(Settings::lcd_effect_platform(k)?) {
-                crate::settings::LcdEffect::Off => 5,
-                crate::settings::LcdEffect::Transparency => 111,
-                crate::settings::LcdEffect::Sunlight => 112,
-            }
-        }
-        69 => if scoped.dither_blend_md { 4 } else { 5 },
         80 => ROTATE_VALUES + usize::from(settings.rotate_game_cover.min(2)),
         81 => match settings.rotate_shelf_cover {
             4 => ROTATE_VALUES + 16, 5 => ROTATE_VALUES + 17,
@@ -1362,13 +854,6 @@ fn setting_face(key: usize, settings: &Settings, scoped: &Settings,
         84 => match settings.rotate_game_info { 0 => 5, n => ROTATE_VALUES + 17 + usize::from(n.min(3)) },
         85 => match ROTATE_SLEEP_STATE.load(Ordering::Acquire) {
             1 => 4, 2 => ROTATE_VALUES + 15, _ => 5 },
-        70 => match scoped.upscaler_gbav {
-            crate::settings::Upscaler::Off => 5,
-            crate::settings::Upscaler::Bilinear => 114,
-            crate::settings::Upscaler::Fsr => 115,
-            crate::settings::Upscaler::Anime4kFast => 116,
-            crate::settings::Upscaler::Anime4k => 117,
-        },
         _ => return None,
     })
 }
@@ -1420,71 +905,15 @@ fn library_carts(library: Option<&[RomEntry]>, root: Option<&std::path::Path>)
                 cart.battery = saved.contains(std::ffi::OsStr::new(&format!("{}.srm", cart.stem)));
             }
         }
-        // Splore, first on the PICO-8 shelf while PICO-8 is in the BIOS folder.
-        if let Some(splore) = library.and_then(|_| crate::pico8::splore_cart(root)) {
-            systems[Platform::Pico8 as usize].insert(0, splore);
-        }
     }
     let video = systems.pop().unwrap_or_default();
     (systems, video)
 }
 
-/// Simpletex's paper (slot.'s own, restored in 2.1.2) and Dot Matrix's
-/// background grain (LuigiRa's dmg-bg, GPL-3), both greyscale PNGs.
-const PAPER_PNG: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/shaders/paper.png"));
-const DOT_MATRIX_PNG: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/shaders/dmg-bg.png"));
 
-/// A square greyscale PNG as RGBA pixels for the GPU.
-fn shader_texture(png: &[u8]) -> Option<(u32, Vec<u8>)> {
-    let decoder = png::Decoder::new(std::io::Cursor::new(png));
-    let mut reader = decoder.read_info().ok()?;
-    let mut buf = vec![0; reader.output_buffer_size()];
-    let info = reader.next_frame(&mut buf).ok()?;
-    if info.width != info.height || info.bit_depth != png::BitDepth::Eight { return None; }
-    let channels = info.color_type.samples();
-    let pixels = (info.width * info.height) as usize;
-    let rgba = buf[..pixels * channels].chunks_exact(channels).flat_map(|p| match channels {
-        1 | 2 => [p[0], p[0], p[0], 255],
-        _ => [p[0], p[1], p[2], 255],
-    }).collect();
-    Some((info.width, rgba))
-}
 
-/// Dot Matrix colours for the game's palette: its lightest shade behind,
-/// its dark shade for the dots. Without a palette the cores colour the
-/// game, and the dots take the classic DMG preset's green.
-fn dot_matrix_colours(view: &Settings) -> [u32; 4] {
-    if view.gb_palettes {
-        let palette = slot_store::GbPalette::all().nth(view.gb_palette as usize)
-            .unwrap_or(slot_store::GbPalette::DEFAULT);
-        let [light, dots, dark] = palette.dot_matrix();
-        [light, dots, light, dark]
-    } else {
-        [0xD9C425, 0x1D6A6B, 0xFFFFFF, 0x000000]
-    }
-}
 
-/// A core's name among the setting values.
-fn core_value(core: Core) -> usize {
-    match core {
-        Core::Mgba => 50, Core::Gpsp => 51, Core::Gambatte => 52,
-        Core::Gearsystem => 135, Core::Neopop => 136, Core::Race => 137,
-        Core::Handy => 138, Core::BeetleLynx => 139,
-        Core::Fake08 => PICO8_CORE_VALUES, Core::Pico8 => PICO8_CORE_VALUES + 1,
-        Core::FbNeo => NEOGEO_PCE_CORE_VALUES, Core::Geolith => NEOGEO_PCE_CORE_VALUES + 1,
-        Core::BeetlePceFast => NEOGEO_PCE_CORE_VALUES + 2, Core::BeetlePce => NEOGEO_PCE_CORE_VALUES + 3,
-        other => 70 + other.index() - Core::Fceumm.index(),
-    }
-}
 
-/// Pause Emulation's Sun row, drawn with the sun values, not a Settings key.
-const SUN_KEY: usize = 100;
-/// Pause Emulation's Sensitivity row (tilt and gyro games), drawn with the
-/// number values 1 to 10.
-const MOTION_KEY: usize = 102;
-/// Pause Screen's Intro row (PokeDaisy in EXPAND or ZOOM): the start-up
-/// screens in ORIGINAL or EXPAND, kept per game.
-const POKEDAISY_INTRO_KEY: usize = 161;
 /// Interface > Wallpaper > Shelf's value: GENERAL or a shelf name.
 const SHELF_PICK_KEY: usize = 101;
 /// "GENERAL" among the setting values: a shelf showing General's wallpaper.
@@ -1499,48 +928,8 @@ const HALO_WALLPAPER_VALUE: usize = 124;
 /// wallpaper (GENERAL when it shows General's), or General's.
 const WALLPAPER_PICK_KEY: usize = 103;
 
-/// Hand a motion game's sensitivity to the sensors; every other game
-/// reads them as they are.
-fn apply_motion(game: Option<&GameSession>, level: u8) {
-    let motion = game.is_some_and(GameSession::motion);
-    slot_retro::sensors::set_sensitivity(
-        if motion { crate::emulation::motion_factor(level) } else { 1.0 });
-}
 
-fn light_sensor() -> bool {
-    slot_retro::sensors::available() & slot_retro::sensors::ILLUMINANCE != 0
-}
 
-/// GB/GBC Bezel row value: OFF, SLOT., or a Watomsk overlay's name.
-fn bezel_value(bezel: crate::settings::Bezel) -> usize {
-    use crate::settings::Bezel::*;
-    match bezel {
-        None => 5,
-        Default => 46,
-        Gb => 47,
-        Pocket => 48,
-        Color => 49,
-        // Watomsk's other designs: setting_values from 77, in this order.
-        GbaClassic => 77, Gba => 78, GbaSp => 79, GbaAlt => 80,
-        Nes => 81, NesGrayLogo => 82,
-        Snes => 83, SnesAlt => 84, SnesGrayLogo => 85, SnesGrayLogoAlt => 86,
-        GenesisClassic => 87, Genesis => 88, MegaDrive => 89,
-        // slot.'s own 3.0 overlays: OWN_BEZEL_VALUES on, AUTO is 66.
-        NgpAuto | WsAuto => 66,
-        MasterSystem => 46, GameGear => OWN_BEZEL_VALUES + 1,
-        Ngp => OWN_BEZEL_VALUES + 2, NgpColor => OWN_BEZEL_VALUES + 3,
-        Ws => OWN_BEZEL_VALUES + 4, WsColor => OWN_BEZEL_VALUES + 5,
-        Lynx => OWN_BEZEL_VALUES + 6, LynxGold => OWN_BEZEL_VALUES + 7,
-        PokemonMini => OWN_BEZEL_VALUES + 8,
-        // 3.2: Watomsk's Master System takes the name, slot.'s own is SLOT.
-        WatomskMasterSystem => OWN_BEZEL_VALUES,
-        PceAuto => 66,
-        NeoGeo => WATOMSK_3_2_VALUES, PcEngine => WATOMSK_3_2_VALUES + 1,
-        TurboGrafx => WATOMSK_3_2_VALUES + 2,
-        // PICO-8's: POCKET, COLOR, PALETTE.
-        Pico8Pocket => 48, Pico8Colour => 49, Pico8Palette => PICO8_BEZEL_VALUES,
-    }
-}
 
 /// Settings: Interface, Artwork, Controls, then Handheld on a console with
 /// a page of its own (the RG Rotate). Status Bar is under Interface (Siham
@@ -1574,8 +963,6 @@ const INTERFACE_PAGE_KEYS: [usize; 6] = [18, usize::MAX, 19, 20, SHELVES_LAYOUT_
 /// Interface > Shelves' value.
 /// (161 is PokeDaisy's Intro, 162 the Neo Geo BIOS, settings::NEOGEO_BIOS_KEY.)
 const SHELVES_LAYOUT_KEY: usize = 160;
-/// Interface > 3.0 Test Shelf's value (3.0.0-cartes1).
-const TEST_SHELF_KEY: usize = 107;
 const INTERFACE_WALLPAPER_ROW: usize = 1;
 const INTERFACE_STATUS_ROW: usize = 5;
 /// Settings > Interface > Wallpaper (Engine::wallpaper_rows): Shelf
@@ -1635,41 +1022,11 @@ fn saves_row_toggles(at: usize) -> bool {
     matches!(saves_rows().get(at).copied(), Some(SAVES_ROMM))
 }
 
-/// X/Y Buttons (38, key 7) moved to Systems > Controls (X / Y), where its
-/// old value is the default until a system or game chooses.
-const GAMEPLAY_ROWS: [usize; 5] = [27, 28, 37, 30, 39];
-const GAMEPLAY_KEYS: [usize; 5] = [4, 5, 6, 8, 9];
 
 /// Settings > Status Bar (Siham 2026-11-09).
 const INTERFACE_ROWS: [usize; 5] = [127, 128, 129, 130, 116];
 const INTERFACE_KEYS: [usize; 5] = [32, 33, 13, 15, 28];
 
-#[derive(Clone, Copy)]
-struct LiveGameOptions {
-    ff_speed: u8,
-    ff_sound: bool,
-    rewind: bool,
-    rewind_speed: u8,
-    turbo: bool, // KONKR X/Y Buttons
-    rumble: bool,
-    rumble_level: u8,
-    eject_save: bool,
-}
-impl LiveGameOptions {
-    fn from_profile(global: &crate::settings::Settings, p: Option<EmulationProfile>) -> Self {
-        let ff_speed=p.and_then(|v|v.ff_speed_override).unwrap_or(global.ff_speed);
-        Self {
-            ff_speed,
-            ff_sound:p.and_then(|v|v.ff_sound_override).unwrap_or(global.ff_sound),
-            rewind:p.and_then(|v|v.rewind_override).unwrap_or(global.rewind),
-            rewind_speed:p.and_then(|v|v.rewind_speed_override).unwrap_or(global.rewind_speed),
-            turbo:p.and_then(|v|v.turbo_override).unwrap_or(global.turbo),
-            rumble:p.and_then(|v|v.rumble_override).unwrap_or(global.rumble),
-            rumble_level:p.and_then(|v|v.rumble_level_override).unwrap_or(global.rumble_level).clamp(1,4),
-            eject_save:p.and_then(|v|v.eject_save_override).unwrap_or(global.eject_save),
-        }
-    }
-}
 
 #[derive(Clone,Copy)]
 struct ClearMaterial {
@@ -1687,16 +1044,6 @@ struct Engine {
     // Original slot. 300ms/6px refusal shake; shelf visuals only.
     refusal: Option<slot_ui::Refusal>,
     insert_started: Option<Instant>,
-    screen_power: f32,
-    exiting_screen: bool,
-    eject_hold_remaining: f32,
-    select_down_at: Option<Instant>,
-    // HOME release must not close the Link screen opened by SELECT + HOME.
-    select_home_consumed: bool,
-    select_chorded: bool,
-    select_forwarded: bool,
-    select_tap_frames: u8,
-    chord_releases: u16,
     born: Instant,
     last: Instant,
     library_version: u64,
@@ -1715,38 +1062,13 @@ struct Engine {
     last_cart_navigation: Instant,
     cart_render: CartRender,
     clear_material: Option<ClearMaterial>,
-    game: Option<GameSession>,
-    pending_game: Option<GameSession>,
-    link_identity: Option<crate::link_rom::GbaIdentity>,
-    link_role: LinkRow,
-    link_mode: LinkKind,
-    // Optional mode chosen from original Slot's SELECT Mode key. Reset on
-    // each new cartridge; keep it when returning from a cancelled link menu.
-    link_mode_override: Option<LinkKind>,
-    link_phase: LinkMenu,
-    link_entry: LinkEntry,
-    link_worked_at: u64,
-    link_starter: Option<LinkStarter>,
-    // Internet tab, typed room code and relayed attempt (link_internet.rs),
-    // and the one heading face it draws instead of the stock ones.
-    link_inet: crate::link_internet::InternetUi,
-    link_inet_face: Option<(slot_gfx::TexId, u32, u32)>,
-    link_inet_face_text: String,
-    link_art: Option<LinkSprites>,
-    link_marks: Marks,
-    // A single account-scoped engine outlives individual games, allowing
-    // queued offline awards to sync even after the cartridge is ejected.
-    ra_service: Option<slot_achievements::Service>,
-    ra_signing_out: bool,
-    buttons: u16,
     // Settings > Controls: who plays on which port, and Port 2's buttons.
     controls: crate::controls::Controls,
     pad_devices: Vec<crate::controls::Device>,
     pad_held: crate::controls::Held,
-    buttons2: u16,
-    unseen2: u16,
-    held_releases2: u16,
     controls_listen: Option<crate::controls::Listen>,
+    /// Settings > Controls > Hotkeys: the Hotkey Button heard, now its key.
+    hk_listen_mod: bool,
     controls_faces: std::collections::HashMap<String, (slot_gfx::TexId, u32, u32)>,
     controls_spare_faces: Vec<slot_gfx::TexId>,
     controls_hint_faces: std::collections::HashMap<(&'static str, &'static str), (slot_gfx::TexId, u32)>,
@@ -1757,77 +1079,13 @@ struct Engine {
     hint_ink: Option<[u8; 3]>,
     hint_swap_ab: bool,
     controls_view: controls_ui::ControlsView,
-    /// Game menu > Cheats: the game's cheat files, and the one shown.
-    cheat_sources: Vec<crate::cheats::Source>,
-    cheat_source: usize,
-    port2_remote_noticed: bool,
     // A key came from the handheld's own controls this session.
     builtin_seen: bool,
     // Bumped on every Controls change: the game's layouts are resolved
     // again (with the X/Y Buttons setting they were resolved with).
     controls_rev: u64,
-    layouts_for: Option<(u64, bool)>,
-    // Changed hotkeys: the Hotkey Button held, whether it made a hotkey or
-    // reached the game, keys whose release belongs to a hotkey, and the
-    // Hotkey Button held while a hotkey is being mapped.
-    hk_mod_down: bool,
-    hk_chorded: bool,
-    hk_forwarded: bool,
-    hk_releases: std::collections::BTreeMap<i32, crate::controls::Action>,
-    hk_listen_mod: bool,
-    // The game menu waits out a possible second slot. tap (Save States).
-    menu_reveal_at: Option<Instant>,
-    // Save States came from the game menu: B goes back there.
-    states_from_menu: bool,
-    // The second press of a double tap opened Save States: its release is spent.
-    mode_double_press: bool,
-    // The slot under the in-game menu: 0 down out of sight, 1 up.
-    footer: f32,
-    /// B on the in-game Screen page: the slot is sliding down before the
-    /// opaque Settings page comes back.
-    screen_closing: bool,
-    /// The Screen page was opened by its hotkey: Back returns to the game.
-    screen_direct: bool,
-    /// The Hotkey Button is held on an in-game settings page.
-    screen_hotkey_held: bool,
-    frame_blend: crate::frame_blend::FrameBlend,
-    /// Mega Drive Dither Blending (GDAPT), after Frame Blending.
-    dither_blend: crate::dither_blend::DitherBlend,
-    /// Sunlight Shimmer's light, and whether it follows the accelerometer.
-    tilt: crate::tilt_light::TiltLight,
-    tilt_on: bool,
-    // Presses no core frame has read yet, and releases held back until one
-    // has: a quick tap between two frames must still reach the game.
-    unseen_presses: u16,
-    held_releases: u16,
-    ff_held: bool,
-    ff_latched: bool,
-    ff_last_release: Option<Instant>,
-    rewind_held: bool,
-    rewind_accum: f32,
     awaiting_game: bool,
     requested_uri: Option<String>,
-    prepared_rom: Option<String>,
-    game_accum: f64,
-    ra_clock: crate::ra_clock_lab::Clock,
-    ra_sync_steps: crate::ra_sync::VsyncSteps,
-    ra_resampler: crate::ra_sync::Resampler,
-    ra_resampled: Vec<i16>,
-    home_pcm_resampler: crate::ra_sync::Resampler,
-    home_pcm_active: bool,
-    ra_adjust: f64,
-    /// RETROARCH mode's automatic Frame Delay; `frame_delay_used_ns` is the
-    /// wait applied in this callback.
-    frame_delay: crate::ra_sync::FrameDelay,
-    frame_delay_used_ns: Option<i64>,
-    perf_last: Instant,
-    perf_rendered: u32,
-    perf_emulated: u32,
-    perf_catchup: u32,
-    // Read-only cadence: real libretro steps per GL callback, not RA guesses.
-    perf_step0: u32,
-    perf_step1: u32,
-    perf_step_multi: u32,
     external_pending: bool,
     overlay: ShelfOverlay,
     studio: Option<cart_studio::Studio>,
@@ -1847,28 +1105,10 @@ struct Engine {
     /// Textures Cart Studio drew its small carts in, free to draw again.
     studio_pool: Vec<slot_gfx::TexId>,
     settings: Settings,
-    game_emulation: Option<EmulationProfile>,
-    emulation_core_labels: [(slot_gfx::TexId, u32, u32); Core::ALL.len()],
-    video_mode: VideoMode,
-    /// PokeDaisy's view of the game played (SELECT + Up / Down).
-    pokedaisy_view: crate::pokedaisy_view::View,
-    /// INTRO for the game played: its start-up screens in EXPAND.
-    pokedaisy_intro: bool,
-    /// The coming game's screen, read while its cart is seated (3.2 perf):
-    /// its screen size, where that came from and the frame it was chosen
-    /// for, PokeDaisy's view and Intro. Taken when its screen goes on.
-    screen_ready: Option<ScreenReady>,
     /// The whole-library disk fill (3.2 perf): the next system shelf and
     /// cart to draw into the disk cache, how many carts the pass covers
     /// (a new count starts it again) and how many it has sent.
     disk_fill: (usize, usize, usize, usize),
-    /// PokeDaisy's HUD, drawn by slot. over the picture.
-    pokedaisy_hud: pokedaisy_hud::PokedaisyHud,
-    /// PokeDaisy's companion is over the game: no shader, LCD Effect or
-    /// Frame Blending on it. Its quick menu comes as its own picture (with
-    /// the HUD, cores/pokedaisy/13-slot-quick-menu-own-picture.patch): the
-    /// game keeps its look under it.
-    pokedaisy_menu: bool,
     wallpaper_texture: Option<slot_gfx::TexId>,
     wallpaper_personal: bool,
     /// How light the wallpaper is behind the status bar's top line.
@@ -1906,33 +1146,14 @@ struct Engine {
     /// What closes those slots' holes (none for the Famicom's open slot).
     home_closers: [Option<slot_ui::SlotCloser>; 4],
     slot_light_faces: (slot_gfx::TexId, slot_gfx::TexId),
-    gb_bezel_tex: slot_gfx::TexId,
-    gbc_bezel_tex: slot_gfx::TexId,
-    /// The bezel fitted to the panel, and what it was fitted for (the
-    /// picture rect it frames, rounded).
-    fitted_bezel: Option<(slot_gfx::TexId, (crate::settings::Bezel, Platform, (u32, u32), [i32; 4]))>,
-    /// The game picture sits at the top of the screen: a Watomsk logo is
-    /// in the band under it.
-    picture_top: bool,
     custom_wallpaper_present: bool,
     /// user.png's modified time, to tell a fresh import from any other reload.
     user_wallpaper_stamp: Option<std::time::SystemTime>,
-    /// The Screenshot hotkey: read the next frame shown.
-    screenshot_requested: bool,
     setting_values: Vec<(slot_gfx::TexId, u32, u32)>,
-    // Settings > Systems default cores, by Platform order.
-    default_cores: [Core; Platform::ALL.len()],
-    // The live Palette row shows the palette's own name, one face per palette.
-    palette_values: Vec<(slot_gfx::TexId, u32, u32)>,
     setting_carets: [(slot_gfx::TexId, u32, u32); 2],
     /// slot_ui::quick_caret_mid: where the carets' ink is centred.
     caret_mid: f32,
     settings_hints: [(slot_gfx::TexId, u32); 2],
-    /// The in-game Screen page's L1 R1 Size, right of the cart.
-    screen_size_hint: (slot_gfx::TexId, u32),
-    /// The in-game Screen page's legends as keys alone (B, L1+R1, arrows),
-    /// beside a slot too wide for their words.
-    screen_key_hints: [(slot_gfx::TexId, u32); 3],
     about_texture: Option<slot_gfx::TexId>,
     update_status: u8,
     update_auto: bool,
@@ -1994,27 +1215,7 @@ struct Engine {
     scan_count_text: String,
     shelf_status_faces: [(slot_gfx::TexId, u32, u32); 10],
     shelf_status_start: (slot_gfx::TexId, u32),
-    game_menu_hints: [(slot_gfx::TexId, u32); 3],
-    // Same centered role, progress and failure faces as original slot.
-    link_role_faces: [(slot_gfx::TexId, u32, u32); 2],
-    link_step_faces: [(slot_gfx::TexId, u32, u32); 2],
-    link_fail_faces: [(slot_gfx::TexId, u32, u32); 4],
-    link_connected_face: (slot_gfx::TexId, u32, u32),
-    link_hints: [[(slot_gfx::TexId, u32); 3]; 2],
-    link_switch_hints: [[(slot_gfx::TexId, u32); 4]; 2],
-    link_swap_icon: [(slot_gfx::TexId, u32); 2],
-    /// Multiplayer's LAN / WAN slide switch: track, knob, house, globe.
-    net_switch_faces: [(slot_gfx::TexId, u32, u32); 4],
-    /// Where its knob is: 0 at the house (LAN), 1 at the globe (WAN).
-    net_switch_t: f32,
-    link_connected_hints: [[(slot_gfx::TexId, u32); 2]; 2],
-    link_failed_hints: [[(slot_gfx::TexId, u32); 1]; 2],
-    // R1 WAN, L1 LAN, Y Share, UP Digit, arrows Move, A Join.
-    link_inet_hints: [[(slot_gfx::TexId, u32); 6]; 2],
-    a_down_at: Option<Instant>,
     home_launch_held: bool,
-    fresh_launch: bool,
-    mode_down_at: Option<Instant>,
     /// RG Rotate closed over its controls: the game pauses under its
     /// cartridge; with no game the shelf drifts, back where it was on opening.
     lid_covered: bool,
@@ -2032,19 +1233,7 @@ struct Engine {
     /// 0 time, 1 date, 2 dial; 3-5 Game Info: NOW PLAYING, the title, the
     /// system and time.
     lid_clock_faces: [(String, Option<slot_gfx::TexId>, u32, u32); 6],
-    /// The game's time played this session, in s: only while it runs (no
-    /// menu, no cover, slot. on screen); from 0 at each start.
-    play_time: f32,
-    /// SELECT is physically down, whatever screen has the input.
-    select_physical: bool,
-    /// SELECT+X / SELECT+START presses whose releases are still to consume.
-    combo_releases: u8,
     eject_sound_armed: bool,
-    mode_last_tap: Option<Instant>,
-    polaroids: Option<Polaroids>,
-    photo_textures: Vec<slot_gfx::TexId>,
-    polaroid_title_texture: Option<slot_gfx::TexId>,
-    hud: Hud,
     clock_text: String,
     /// SystemStatus::date, as last read.
     date_text: String,
@@ -2090,22 +1279,7 @@ fn pick_wallpaper_android(root: &Path) -> Option<PathBuf> {
     crate::wallpaper::pick(root, 0)
 }
 
-/// Reuse Slot v1.7.0's exact wallpaper selector. Only Android app-private
-/// The Screenshot hotkey's PNG, for Android to file in Pictures/Screenshots.
-pub(crate) static SCREENSHOT: Mutex<Option<Vec<u8>>> = Mutex::new(None);
 
-/// The screen as shown, encoded off the GL thread; Android saves it.
-fn capture_screenshot(gpu: &Compositor, size: (u32, u32)) {
-    let (w, h) = size;
-    if w == 0 || h == 0 { return; }
-    let rgba = gpu.read_window(size);
-    std::thread::spawn(move || {
-        if let Some(png) = cart_studio::encode_png(&rgba, w, h) {
-            *SCREENSHOT.lock().unwrap_or_else(|e| e.into_inner()) = Some(png);
-            UI_ACTION.lock().unwrap_or_else(|e| e.into_inner()).push_back(40);
-        }
-    });
-}
 
 /// When Wallpapers/user.png was last written, if it exists.
 fn user_wallpaper_stamp(root: &Path) -> Option<std::time::SystemTime> {
@@ -2225,8 +1399,6 @@ impl Engine {
         // A matching global fallback must not leave the local palette unset.
         menu_style::set_palette(None);
         menu_style::set_oled(settings.appearance == crate::settings::Appearance::Oled);
-        gpu.set_colour_correction(false);
-        FF_AUDIO_ENABLED.store(settings.ff_sound, Ordering::Release);
         if let Some(root) = visuals_root.as_deref() {
             slot_ui::set_theme(slot_store::Theme::read(root));
         }
@@ -2270,11 +1442,6 @@ impl Engine {
             else if settings.appearance == crate::settings::Appearance::Light {
                 Some(slot_light_faces)
             } else { Some(slot_dark_faces) };
-        // Official 720x480 GB/GBC screen bezels, sampled once for KONKR.
-        let gb_bezel_tex = upload(&mut gpu);
-        let gbc_bezel_tex = upload(&mut gpu);
-
-        steps.mark("bezels");
         let mut shelves = Vec::new();
 
         // First-run empty shelf: never synthesize fake demo cartridges.
@@ -2352,17 +1519,6 @@ impl Engine {
         }
 
         steps.mark("shelf faces");
-        let art = slot_ui::link_marks();
-        let mut sprite = |face: slot_ui::CartFace| Sprite {
-            tex: gpu.create_face(&face), w: face.w, h: face.h,
-        };
-        let link_marks = Marks {
-            arcs_right: art.arcs_right.map(&mut sprite),
-            arcs_left: art.arcs_left.map(&mut sprite),
-            clicks: sprite(art.clicks),
-            arrow_left: sprite(art.arrow_left),
-            arrow_right: sprite(art.arrow_right),
-        };
         let menu_textures = MENU_TEXT.iter().map(|label| {
             let face = quick_value_face(narrow_label(label), true);
             let tex = gpu.create_face(&face);
@@ -2401,55 +1557,6 @@ impl Engine {
             let face = hint_face("SELECT", "Open Library");
             (gpu.create_face(&face), face.w)
         };
-        // Original Slot keycap typography also describes the actual in-game
-        // shortcuts, so users need not guess physical controller buttons.
-        let game_menu_hints = [
-            ("B", "Back"), ("SEL+R1", "Save"), ("SEL+L1", "Load"),
-        ].map(|(key, label)| {
-            let face = hint_face(key, label);
-            let tex = gpu.create_face(&face);
-            (tex, face.w)
-        });
-        let make_link_text = |gpu: &mut Compositor, label: &str| {
-            // Identical font, 30px scale, ink, centering and side padding
-            // to original slot/src/frontend.rs menu_faces(), not our
-            // Android Settings quick_value_face fallback.
-            let face = menu_face(label);
-            (gpu.create_face(&face), face.w, face.h)
-        };
-        let link_role_faces = LinkRow::ALL
-            .map(|role| make_link_text(&mut gpu, role.text()));
-        let link_step_faces = LinkStep::ALL
-            .map(|step| make_link_text(&mut gpu, step.line()));
-        let link_fail_faces = LinkFail::SHOWN
-            .map(|failure| make_link_text(&mut gpu, failure.line()));
-        let link_connected_face = make_link_text(&mut gpu, "Linked");
-        let mut link_hint = |key, label, ink| {
-            let face = if key == "SWAP" { slot_ui::arrows_hint_face_ink(label, ink) }
-                else { slot_ui::hint_face_ink(key, label, ink) };
-            (gpu.create_face(&face), face.w)
-        };
-        let inks = [[246,244,239], [23,23,25]];
-        let link_switch_hints = inks.map(|ink| [("B","Cancel"), ("SELECT","Mode"),
-            ("SWAP","Swap"), ("A","Link")].map(|(k,v)| link_hint(k,v,ink)));
-        let link_hints = link_switch_hints.map(|[cancel, _, swap, link]| [cancel, swap, link]);
-        let link_connected_hints = inks.map(|ink| [("B","Back"), ("A","End Link")]
-            .map(|(k,v)| link_hint(k,v,ink)));
-        let link_failed_hints = inks.map(|ink| [link_hint("A","OK",ink)]);
-        let link_inet_hints = inks.map(|ink| [("R1","WAN"), ("L1","LAN"),
-            ("Y","Share"), ("UP","Digit"), ("SWAP","Move"), ("A","Join")]
-            .map(|(k,v)| link_hint(k,v,ink)));
-        let net_switch_faces = [slot_ui::NetPart::Track, slot_ui::NetPart::Knob,
-            slot_ui::NetPart::House, slot_ui::NetPart::Globe].map(|part| {
-            let face = slot_ui::net_switch_face(part);
-            (gpu.create_face(&face), face.w, face.h)
-        });
-        // The arrows alone, for a legend too wide for a narrow screen.
-        let link_swap_icon = inks.map(|ink| {
-            let face = slot_ui::arrows_hint_face_ink("", ink);
-            (gpu.create_face(&face), face.w)
-        });
-        steps.mark("link faces");
         let setting_values = SETTING_VALUE_NAMES
             .into_iter().map(|value| {
                 let face = quick_value_face(value, true);
@@ -2472,10 +1579,6 @@ impl Engine {
             let face = quick_value_face("COPYING...", true);
             (gpu.create_face(&face), face.w, face.h)
         };
-        let palette_values = slot_store::GbPalette::all().map(|palette| {
-            let face = quick_value_face(palette.label(), true);
-            (gpu.create_face(&face), face.w, face.h)
-        }).collect();
         let wallpaper_name_face = match &settings.wallpaper {
             crate::settings::WallpaperPick::File(_) => {
                 let name = settings.wallpaper.label();
@@ -2489,10 +1592,6 @@ impl Engine {
             let face = quick_value_face(key, true);
             (gpu.create_face(&face), face.w, face.h)
         }).collect();
-        let emulation_core_labels = Core::ALL.map(|core| {
-            let face = quick_value_face(core.text(), true);
-            (gpu.create_face(&face), face.w, face.h)
-        });
         let menu_pill = menu_style::pill_faces().map(|face| (gpu.create_face(&face), face.w, face.h));
         let menu_opens = {
             let face = menu_style::menu_opens_face();
@@ -2513,43 +1612,12 @@ impl Engine {
             let tex = gpu.create_face(&face);
             (tex, face.w)
         });
-        let screen_size_hint = {
-            let face = hint_face("L1+R1", "Size");
-            (gpu.create_face(&face), face.w)
-        };
-        let screen_key_hints = [hint_face("B", ""), hint_face("L1+R1", ""), arrows_hint_face("")]
-            .map(|face| (gpu.create_face(&face), face.w));
         // Rasterize the detailed barcode About label only when opened.
         // Creating SVG / fonts during every cold boot needlessly delays shelf.
         steps.mark("menu faces");
         let about_texture = None;
         let low_battery_badge = gpu.create_face(&slot_ui::low_battery_badge());
 
-        // Use the original Slot toast faces and HUD, not Android text banners.
-        steps.mark("chips");
-        let mut hud = Hud::new();
-        let toasts = Toast::all().into_iter().map(|toast| {
-            let face = toast_face(toast);
-            gpu.create_face(&face)
-        }).collect();
-        hud.set_toasts(toasts);
-        // The upstream glyph subset is already packaged. Enable its exact
-        // fast-forward badge and rewind progress icon in the Android HUD.
-        let icons = Icon::ALL.into_iter().map(|icon| {
-            let face = icon_face(icon, slot_ui::HUD_ICON_PX, HUD_INK);
-            gpu.create_face(&face)
-        }).collect();
-        hud.set_icons(icons);
-        // Exact upstream slot. Link badge glyphs, colour and 24px halo.
-        // The HUD already places these in the top-right of the game image,
-        // but Android previously never populated its link texture atlas.
-        let link_faces = LinkBadge::FACES.into_iter().map(|badge| {
-            let glyph = badge.badge().expect("only visible LinkBadge variants");
-            let colour = badge.colour().expect("visible LinkBadge has a colour");
-            let face = badge_face(glyph, slot_ui::HUD_ICON_PX, colour);
-            gpu.create_face(&face)
-        }).collect();
-        hud.set_link_faces(link_faces);
         let bolt = icon_face(Icon::Charging, BOLT_PX, slot_ui::footer_ink(false));
         let bolt_texture = gpu.create_face(&bolt);
         let bolt = icon_face(Icon::Charging, BOLT_PX, slot_ui::footer_ink(true));
@@ -2564,7 +1632,7 @@ impl Engine {
         let now = Instant::now();
         let has_multiple_systems = shelves.iter().filter(|s| !s.carts.is_empty()).count() > 1;
         steps.mark("rest");
-        crate::game::log_launch_timing(&steps.line());
+        crate::log_info(&steps.line());
         // All themes stay preloaded. Pack only the static CPU recovery copies
         // after startup uploads, not on the GL thread or for live cart faces.
         if let Some(tex) = wallpaper_texture { gpu.pack_static_recovery(tex); }
@@ -2583,15 +1651,6 @@ impl Engine {
             progress: 0.0,
             refusal: None,
             insert_started: None,
-            screen_power: 0.0,
-            exiting_screen: false,
-            eject_hold_remaining: 0.0,
-            select_down_at: None,
-            select_home_consumed: false,
-            select_chorded: false,
-            select_forwarded: false,
-            select_tap_frames: 0,
-            chord_releases: 0,
             born: now,
             last: now,
             library_version,
@@ -2602,31 +1661,11 @@ impl Engine {
             last_cart_navigation: now,
             cart_render: CartRender::start(visuals_root.as_deref())?,
             clear_material: None,
-            game: None,
-            pending_game: None,
-            link_identity: None,
-            link_role: LinkRow::Host,
-            link_mode: LinkKind::Cable,
-            link_mode_override: None,
-            link_phase: LinkMenu::Pick(LinkRow::Host),
-            link_entry: LinkEntry::GameMenu,
-            link_worked_at: 0,
-            link_starter: None,
-            link_inet: Default::default(),
-            link_inet_face: None,
-            link_inet_face_text: String::new(),
-            link_art: None,
-            link_marks,
-            ra_service: None,
-            ra_signing_out: false,
-            buttons: 0,
             controls,
             pad_devices: Vec::new(),
             pad_held: Default::default(),
-            buttons2: 0,
-            unseen2: 0,
-            held_releases2: 0,
             controls_listen: None,
+            hk_listen_mod: false,
             controls_faces: Default::default(),
             controls_spare_faces: Vec::new(),
             controls_hint_faces: Default::default(),
@@ -2634,55 +1673,10 @@ impl Engine {
             hint_ink: None,
             hint_swap_ab: false,
             controls_view: Default::default(),
-            cheat_sources: Vec::new(),
-            cheat_source: 0,
-            port2_remote_noticed: false,
             builtin_seen: false,
             controls_rev: 0,
-            layouts_for: None,
-            hk_mod_down: false,
-            hk_chorded: false,
-            hk_forwarded: false,
-            hk_releases: Default::default(),
-            hk_listen_mod: false,
-            menu_reveal_at: None,
-            states_from_menu: false,
-            mode_double_press: false,
-            footer: 0.0,
-            screen_closing: false,
-            screen_direct: false,
-            screen_hotkey_held: false,
-            frame_blend: Default::default(),
-            dither_blend: Default::default(),
-            tilt: Default::default(),
-            tilt_on: false,
-            unseen_presses: 0,
-            held_releases: 0,
-            ff_held: false,
-            ff_latched: false,
-            ff_last_release: None,
-            rewind_held: false,
-            rewind_accum: 0.0,
             awaiting_game: false,
             requested_uri: None,
-            prepared_rom: None,
-            game_accum: 0.0,
-            ra_clock: crate::ra_clock_lab::Clock::default(),
-            ra_sync_steps: crate::ra_sync::VsyncSteps::default(),
-            ra_resampler: crate::ra_sync::Resampler::default(),
-            ra_resampled: Vec::with_capacity(4096),
-            home_pcm_resampler: crate::ra_sync::Resampler::default(),
-            home_pcm_active: false,
-            ra_adjust: 1.0,
-            frame_delay: crate::ra_sync::FrameDelay::default(),
-            frame_delay_used_ns: None,
-            perf_last: now,
-            perf_rendered: 0,
-            perf_emulated: 0,
-            perf_catchup: 0,
-            perf_step0: 0,
-            perf_step1: 0,
-            perf_step_multi: 0,
             external_pending: false,
             overlay: ShelfOverlay::None,
             studio: None,
@@ -2696,15 +1690,7 @@ impl Engine {
             gba_video: false,
             studio_pool: Vec::new(),
             settings,
-            game_emulation: None,
-            emulation_core_labels,
-            video_mode: VideoMode::Actual,
-            pokedaisy_view: crate::pokedaisy_view::View::Expand,
-            pokedaisy_intro: true,
-            screen_ready: None,
             disk_fill: (0, 0, 0, 0),
-            pokedaisy_hud: Default::default(),
-            pokedaisy_menu: false,
             wallpaper_texture,
             wallpaper_personal,
             wallpaper_top_luma,
@@ -2726,21 +1712,12 @@ impl Engine {
             footer_inked_dark: footer_inked_dark_at_start,
             home_closers,
             slot_light_faces,
-            gb_bezel_tex,
-            gbc_bezel_tex,
-            fitted_bezel: None,
-            picture_top: false,
             custom_wallpaper_present,
             user_wallpaper_stamp,
-            screenshot_requested: false,
             setting_values,
-            default_cores: Platform::ALL.map(Core::default_for),
-            palette_values,
             setting_carets,
             caret_mid: slot_ui::quick_caret_mid(),
             settings_hints,
-            screen_size_hint,
-            screen_key_hints,
             about_texture,
             update_status: 0,
             update_auto: true,
@@ -2781,23 +1758,7 @@ impl Engine {
             scan_count_text: String::new(),
             shelf_status_faces,
             shelf_status_start,
-            game_menu_hints,
-            link_role_faces,
-            link_step_faces,
-            link_fail_faces,
-            link_connected_face,
-            link_hints,
-            link_switch_hints,
-            link_swap_icon,
-            net_switch_faces,
-            net_switch_t: 0.0,
-            link_connected_hints,
-            link_failed_hints,
-            link_inet_hints,
-            a_down_at: None,
             home_launch_held: false,
-            fresh_launch: false,
-            mode_down_at: None,
             lid_covered: false,
             lid_shelf_index: None,
             lid_t: 0.0,
@@ -2805,15 +1766,7 @@ impl Engine {
             lid_faces: Default::default(),
             lid_clock_faces: Default::default(),
             lid_title_started: None,
-            play_time: 0.0,
-            select_physical: false,
-            combo_releases: 0,
             eject_sound_armed: false,
-            mode_last_tap: None,
-            polaroids: None,
-            photo_textures: Vec::new(),
-            polaroid_title_texture: None,
-            hud,
             clock_text: String::new(),
             date_text: String::new(),
             last_system_status_rev: 0,
@@ -3081,7 +2034,7 @@ impl Engine {
 
     /// Over a menu page: at the top right, in the page's colours.
     fn draw_menu_task_pill(&mut self, out: &mut Vec<Draw>) {
-        if self.game.is_some() || self.progress > 0.0
+        if self.progress > 0.0
             // About: it would cover the version's label (Siham 2026-11-25).
             || matches!(self.overlay, ShelfOverlay::None | ShelfOverlay::CartStudio | ShelfOverlay::Shelves { .. }
                 | ShelfOverlay::About { .. }) { return; }
@@ -3252,1176 +2205,40 @@ impl Engine {
         self.slot_copy_face = (self.slot_copy_face.0, face.w, face.h);
     }
 
-    fn reset_time_controls(&mut self) {
-        self.ff_held = false;
-        self.ff_latched = false;
-        self.ff_last_release = None;
-        self.rewind_held = false;
-        self.rewind_accum = 0.0;
-        self.game_accum = 0.0;
-        self.select_down_at = None;
-        self.select_home_consumed = false;
-        self.select_chorded = false;
-        self.select_forwarded = false;
-        self.select_tap_frames = 0;
-        self.chord_releases = 0;
-        self.hud.set_ff(FfState::Off);
-        self.hud.release_rewind();
-        AUDIO_SPEED_PERMILLE.store(1000, Ordering::Release);
-        clear_rumble();
-    }
 
 
-    /// A short press of the slot. button in game: the game menu, or the
-    /// Polaroids when it follows another press within 360 ms.
-    fn slot_button_tap(&mut self) {
-        if self.game.as_ref().is_some_and(GameSession::requires_relaunch) {
-            self.mode_last_tap = None;
-            self.overlay = ShelfOverlay::GameMenu { row: 0 };
-            set_message("Press A, then reinsert to play solo.".into());
-        } else if self.game.is_some() {
-            let is_double=self.mode_last_tap.take()
-                .is_some_and(|t|t.elapsed().as_millis()<360);
-            self.buttons=0;
-            self.game_accum=0.0;
-            AUDIO.lock().unwrap_or_else(|e|e.into_inner()).clear();
-            self.reset_time_controls();
-            clear_rumble();
-            if is_double {
-                self.menu_reveal_at=None;
-                self.states_from_menu=false;
-                self.open_polaroids();
-            } else {
-                self.mode_last_tap=Some(Instant::now());
-                // Opening: show the menu only once a second tap (Save
-                // States) can no longer come. The game is paused already.
-                if matches!(self.overlay, ShelfOverlay::None) {
-                    self.menu_reveal_at=Some(Instant::now()+Duration::from_millis(MENU_REVEAL_MS));
-                }
-                self.overlay=match self.overlay {
-                    ShelfOverlay::GameMenu { .. }
-                    | ShelfOverlay::PauseSettings { .. }
-                    | ShelfOverlay::PauseScreenSettings { .. }
-                    | ShelfOverlay::PauseGameplaySettings { .. }
-                    | ShelfOverlay::PauseEmulationSettings { .. }
-                    | ShelfOverlay::Cheats { .. }
-                    | ShelfOverlay::States => ShelfOverlay::None,
-                    _=>ShelfOverlay::GameMenu {row:0},
-                };
-            }
-        }
-    }
 
-    /// The slot. button on any handheld, in game: SELECT+X is a short press
-    /// (game menu, twice for the Polaroids) and SELECT+START ejects at once
-    /// (save and eject). Both keys' releases are consumed too.
-    fn select_slot_combo(&mut self, code: i32, pressed: bool) -> bool {
-        let bit = match code { 99 => 1u8, 108 => 2, _ => return false };
-        if !pressed {
-            if self.combo_releases & bit == 0 { return false; }
-            self.combo_releases &= !bit;
-            return true;
-        }
-        if !self.select_physical || self.game.is_none()
-            || !matches!(self.overlay, ShelfOverlay::None | ShelfOverlay::GameMenu { .. }) {
-            return false;
-        }
-        // A+B+START+SELECT is the Game Boy soft reset: leave it to the game.
-        if code == 108 && self.buttons & (ButtonMask::A | ButtonMask::B) != 0 {
-            return false;
-        }
-        self.combo_releases |= bit;
-        // SELECT belongs to the gesture, never to the game.
-        self.select_chorded = true;
-        self.select_forwarded = false;
-        self.select_tap_frames = 0;
-        self.buttons &= !ButtonMask::SELECT;
-        if code == 99 {
-            self.slot_button_tap();
-        } else {
-            self.mode_last_tap = None;
-            self.mode_down_at = None;
-            crate::game::log_launch_timing("Exit requested by SELECT+START");
-            self.handle(Input::Exit);
-        }
-        true
-    }
 
-    // Upstream slot-input gestures: SELECT chords have priority over game input.
-    // Distinct release bits avoid leaking A/B/shoulder releases into libretro.
-    fn handle_select_chord(&mut self, code: i32, pressed: bool) -> bool {
-        let bit = select_chord_bit(code);
-        if !pressed && bit != 0 && self.chord_releases & bit != 0 {
-            self.chord_releases &= !bit;
-            return true;
-        }
-        if !pressed || bit == 0 || self.select_down_at.is_none() { return false; }
-        self.chord_releases |= bit;
-        self.select_chorded = true;
-        self.select_tap_frames = 0;
-        self.select_forwarded = false;
-        self.buttons &= !ButtonMask::SELECT;
-        // SELECT + Y: the Screen page (Color Correction is on it).
-        if code == 100 { self.open_screen_shortcut(); } else { self.shortcut(code); }
-        true
-    }
 
-    /// Hotkey + Y: the in-game Screen page straight from the game, the slot
-    /// rising with it; Back or slot. sends it down and the game resumes
-    /// (Siham 2026-11-06).
-    fn open_screen_shortcut(&mut self) {
-        let Some(game) = self.game.as_ref() else { return };
-        if game.requires_relaunch() || !matches!(self.overlay, ShelfOverlay::None) { return; }
-        self.buttons = 0;
-        self.game_accum = 0.0;
-        AUDIO.lock().unwrap_or_else(|e| e.into_inner()).clear();
-        self.reset_time_controls();
-        clear_rumble();
-        self.menu_reveal_at = None;
-        self.mode_last_tap = None;
-        self.footer = 0.0;
-        self.screen_closing = false;
-        self.screen_direct = true;
-        // Its Hotkey Button is still down: Y again closes the page.
-        self.screen_hotkey_held = true;
-        self.overlay = ShelfOverlay::PauseScreenSettings { row: 0 };
-    }
 
-    /// The SELECT + button shortcuts, also played by L1/R1 when a system's
-    /// Controls give them a shortcut (Load / Save, Shader, Palette).
-    fn shortcut(&mut self, code: i32) {
-        let time = self.born.elapsed().as_millis() as u64;
-        match code {
-            96 | 97 => {
-                let platform = self.current_cart_platform();
-                let key = if platform == Platform::Gba { 0 } else {
-                    crate::settings::Settings::home_shader_key(platform).unwrap_or(1)
-                };
-                if self.game.is_some() {
-                    self.change_game_screen_or_gameplay(key,code == 96);
-                } else { self.change_setting(key,code == 96); }
-                let shader = self.game_shader();
-                self.apply_game_look();
-                self.hud.toast(match shader {
-                    crate::settings::Shader::Off => Toast::ShaderOff,
-                    crate::settings::Shader::Lcd3x => Toast::ShaderLcd3x,
-                    crate::settings::Shader::Grid => Toast::ShaderGrid,
-                    crate::settings::Shader::Dot => Toast::ShaderDot,
-                    crate::settings::Shader::Simpletex => Toast::ShaderSimpletex,
-                     crate::settings::Shader::LcdGridV2 => Toast::ShaderLcdGridV2,
-                     crate::settings::Shader::LcdGridV2Gba => Toast::ShaderLcdGridV2Gba,
-                     crate::settings::Shader::ZfastLcd => Toast::ShaderZfastLcd,
-                     crate::settings::Shader::Lcd1x => Toast::ShaderLcd1x,
-                     crate::settings::Shader::SimpletexGba => Toast::ShaderSimpletexGba,
-                     crate::settings::Shader::Agb001 => Toast::ShaderAgb001,
-                     crate::settings::Shader::Ags001 => Toast::ShaderAgs001,
-                     crate::settings::Shader::SharpBilinear => Toast::ShaderSharpBilinear,
-                     crate::settings::Shader::ZfastCrt => Toast::ShaderZfastCrt,
-                     crate::settings::Shader::CrtGdvTrinitron => Toast::ShaderCrtGdv,
-                     crate::settings::Shader::CrtGeomDeluxe => Toast::ShaderCrtGeomDeluxe,
-                     crate::settings::Shader::CrtPi => Toast::ShaderCrtPi,
-                     crate::settings::Shader::Fakelottes => Toast::ShaderFakelottes,
-                     crate::settings::Shader::CrtAperture => Toast::ShaderCrtAperture,
-                     crate::settings::Shader::DotMatrix => Toast::ShaderDotMatrix,
-                     crate::settings::Shader::CrtEasymode => Toast::ShaderCrtEasymode,
-                     crate::settings::Shader::CrtHyllian => Toast::ShaderCrtHyllian,
-                     crate::settings::Shader::Sabr => Toast::ShaderSabr,
-                     crate::settings::Shader::SuperEagle => Toast::ShaderSuperEagle,
-                     crate::settings::Shader::XbrLv2 => Toast::ShaderXbrLv2,
-                     crate::settings::Shader::DotMatrixColor => Toast::ShaderDotMatrixColor,
-                     crate::settings::Shader::CrtRoyale => Toast::ShaderCrtRoyale,
-                }, time);
-            }
-            100 => {
-                let platform=self.current_cart_platform();
-                // Game Boy colours are the palette's: nothing to correct.
-                if platform==Platform::Gb {return;}
-                if self.game_settings().shader_for(platform).includes_gba_color() {
-                    set_message("This shader already corrects color.".into());
-                    return;
-                }
-                if self.game.is_some() {
-                    self.change_game_screen_or_gameplay(2,true);
-                } else {
-                    // Global shortcut should toggle the selected platform,
-                    // not the old GBA-only compatibility setting.
-                    let key=match platform {
-                        Platform::Gba=>22, Platform::Gbc=>23, Platform::Gb=>24,
-                        _=>return,
-                    };
-                    self.change_setting(key,true);
-                }
-                self.hud.toast(if self.game_settings().colour_for(platform) {
-                    Toast::ColourOn
-                } else { Toast::ColourOff }, time);
-            }
-            102 => {
-                if let Some(game) = self.game.as_mut() {
-                    match game.load_latest() {
-                        Ok(()) => self.hud.toast(Toast::StateLoaded, time),
-                        Err(err) => set_error_message("Couldn't load this save state.", &err),
-                    }
-                }
-            }
-            103 => {
-                if let Some(game) = self.game.as_mut() {
-                    match game.save_manual() {
-                        Ok(stamp) => {
-                            self.hud.toast(Toast::StateSaved, time);
-                            if let Some(uri) = self.requested_uri.as_deref() {
-                                let core = game.core_kind().as_str();
-                                let event = serde_json::json!({
-                                    "uri": uri, "core": core, "manual_stamp": stamp
-                                }).to_string();
-                                SAVE_SYNC.lock().unwrap_or_else(|e| e.into_inner())
-                                    .push_back(event);
-                            }
-                        }
-                        Err(err) => set_error_message("State saved, but not copied to your folder.", &err),
-                    }
-                }
-            }
-            // SELECT + Up / Down: one screen size up / down on every system.
-            19 | 20 => self.step_screen_size(code == 19),
-            // SELECT + Left / Right: Run-Ahead OFF, 1 FRAME, 2 FRAMES.
-            21 | 22 => {
-                let frames = |s: &Self| s.game_emulation
-                    .map_or(s.settings.run_ahead_frames, |p| p.run_ahead_frames);
-                let before = frames(self);
-                self.change_game_emulation(12, code == 22);
-                let after = frames(self);
-                if after != before {
-                    self.hud.toast(match after {
-                        1 => Toast::RunAhead1, 2 => Toast::RunAhead2, _ => Toast::RunAheadOff,
-                    }, time);
-                }
-            }
-            // Boktai's sun, like L3 / R3, for handhelds without stick clicks.
-            104 | 105 if self.game.as_ref().is_some_and(GameSession::solar) => {
-                self.nudge_sun(code == 105);
-            }
-            // A tilt or gyro game's sensitivity, on the same keys.
-            104 | 105 if self.game.as_ref().is_some_and(GameSession::motion) => {
-                self.nudge_motion(code == 105);
-            }
-            // The WonderSwan's and the Pokemon mini's palettes, as the Game
-            // Boy's (Siham 2026-11-22). A colour WonderSwan game has none.
-            104 | 105 if matches!(self.current_cart_platform(), Platform::Ws | Platform::Pokemini)
-                && self.game.as_ref().is_some_and(|g| !g.linked())
-                && !(self.current_cart_platform() == Platform::Ws
-                    && self.game.as_ref().is_some_and(|g| crate::game::colour_cart(Platform::Ws, g.rom_path()))) => {
-                    let platform = self.current_cart_platform();
-                    let (key, first) = if platform == Platform::Ws {
-                        (crate::settings::WS_PALETTE_KEY, 0u8)
-                    } else {
-                        (crate::settings::POKEMINI_PALETTE_KEY, 4)
-                    };
-                    // This game's palette, as the Screen page's row (2026-11-22).
-                    self.change_game_screen_or_gameplay(key, code == 105);
-                    let view = self.game_settings();
-                    let at = if platform == Platform::Ws { view.ws_palette } else { view.pokemini_palette };
-                    self.hud.toast(Toast::OwnPalette(first + at), time);
-                }
-            // Also valid for GB-compatible .gbc ROMs (CGB flag bit 7 unset).
-            104 | 105 if self.game_settings().gb_palettes
-                && self.game.as_ref().is_some_and(|g| g.can_change_gb_palette()) => {
-                    let index = if code == 105 {
-                        (self.settings.gb_palette + 1) % slot_store::GbPalette::COUNT as u8
-                    } else {
-                        let count = slot_store::GbPalette::COUNT as u8;
-                        (self.settings.gb_palette + count - 1) % count
-                    };
-                    self.settings.gb_palette = index;
-                    if let Some(game) = self.game.as_mut() {
-                        game.set_gb_palette(self.settings.palette_name());
-                    }
-                    let palette = slot_store::GbPalette::all().nth(index as usize)
-                        .unwrap_or(slot_store::GbPalette::DEFAULT);
-                    self.hud.toast(Toast::Palette(palette), time);
-                    self.persist_settings();
-                }
-            _ => {}
-        }
-    }
 
-    /// SELECT + slot. (or its hotkey): the Multiplayer screen over the game.
-    fn open_multiplayer_shortcut(&mut self) {
-        // The SELECT+HOME gesture belongs to Slot, not to
-        // libretro or Android's normal HOME handler.
-        self.select_down_at = None;
-        self.select_chorded = true;
-        self.select_forwarded = false;
-        self.select_tap_frames = 0;
-        self.buttons = 0;
-        self.mode_down_at = None;
-        self.mode_last_tap = None;
-        self.game_accum = 0.0;
-        if self.game.as_ref().is_some_and(GameSession::linked) {
-            self.link_entry = LinkEntry::Shortcut;
-            // Upstream SELECT+MENU reopens the animated
-            // linked adapter and A=End Link / B=Back.
-            self.link_phase = LinkMenu::Linked {
-                role: self.link_role,
-                worked: self.link_worked_at,
-                since: self.link_millis(),
-                opened: true,
-            };
-            self.overlay = ShelfOverlay::Multiplayer;
-        } else if self.multiplayer_offered() {
-            self.enter_multiplayer_menu();
-            if matches!(self.overlay, ShelfOverlay::Multiplayer) {
-                self.link_entry = LinkEntry::Shortcut;
-            }
-        }
-    }
 
-    /// Rewind's key (L2 by default) held or released.
-    fn rewind_key(&mut self, pressed: bool) {
-        if !self.live_game_options().rewind { return; }
-        if pressed {
-            self.rewind_held = true;
-            self.rewind_accum = 0.0;
-            self.ff_held = false;
-            self.ff_latched = false;
-            self.ff_last_release = None;
-            self.hud.set_ff(FfState::Off);
-            AUDIO_SPEED_PERMILLE.store(1000, Ordering::Release);
-            AUDIO.lock().unwrap_or_else(|e| e.into_inner()).clear();
-        } else {
-            self.rewind_held = false;
-            self.rewind_accum = 0.0;
-            self.game_accum = 0.0;
-            self.hud.release_rewind();
-            AUDIO.lock().unwrap_or_else(|e| e.into_inner()).clear();
-        }
-    }
 
-    /// Fast Forward's key (R2 by default): held, or double-tapped to lock.
-    fn fast_forward_key(&mut self, pressed: bool) {
-        // Fast Forward Off (original Slot 1.8.1): R2 does nothing.
-        if pressed && self.live_game_options().ff_speed == 0 { return; }
-        if pressed {
-            if self.ff_latched {
-                self.ff_latched = false;
-                self.ff_held = false;
-                self.ff_last_release = None;
-            } else {
-                let double = self.ff_last_release.take().is_some_and(
-                    |at| at.elapsed().as_millis() <= FF_DOUBLE_TAP_MS);
-                self.ff_latched = double;
-                self.ff_held = true;
-            }
-            self.rewind_held = false;
-            self.hud.release_rewind();
-            AUDIO.lock().unwrap_or_else(|e| e.into_inner()).clear();
-        } else if self.ff_held {
-            self.ff_held = false;
-            self.ff_last_release = Some(Instant::now());
-        }
-        AUDIO.lock().unwrap_or_else(|e| e.into_inner()).clear();
-        AUDIO_SPEED_PERMILLE.store(
-            if self.ff_latched || self.ff_held {
-                // MAX: Android stretches sound up to 6x at most.
-                i32::from(self.live_game_options().ff_speed.min(6)) * 1000
-            } else { 1000 },
-            Ordering::Release);
-        self.hud.set_ff(match (self.ff_latched, self.ff_held) {
-            (true, _) => FfState::Latched,
-            (false, true) => FfState::Held,
-            (false, false) => FfState::Off,
-        });
-    }
 
-    fn link_millis(&self) -> u64 {
-        self.born.elapsed().as_millis() as u64
-    }
 
-    fn cancel_link_discovery(&mut self) {
-        if let Some(starter) = self.link_starter.take() { starter.cancel(); }
-        LINK_NEEDS_MULTICAST.store(false, Ordering::Release);
-        self.link_inet.end_attempt();
-    }
 
-    /// Keys of the Internet tab. True when the key was used here.
-    fn internet_link_key(&mut self, code: i32) -> bool {
-        use crate::link_internet as inet;
-        if let Some(entry) = self.link_inet.entry.as_mut() {
-            if !matches!(self.link_phase, LinkMenu::Pick(_)) {
-                self.link_inet.entry = None;
-                return false;
-            }
-            match code {
-                inet::KEY_UP => entry.up(),
-                inet::KEY_DOWN => entry.down(),
-                inet::KEY_LEFT => entry.left(),
-                inet::KEY_RIGHT => entry.right(),
-                inet::KEY_0..=inet::KEY_9 => entry.type_digit((code - inet::KEY_0) as u8),
-                96 => {
-                    let typed = entry.code();
-                    self.link_inet.entry = None;
-                    self.link_inet.last_code = Some(typed.clone());
-                    self.start_internet_link(Some(typed));
-                }
-                97 | 108 => self.link_inet.entry = None,
-                _ => {}
-            }
-            self.refresh_internet_heading();
-            return true;
-        }
-        match self.link_phase {
-            LinkMenu::Pick(role) => match code {
-                inet::KEY_L1 => { self.link_inet.internet = false; true }
-                inet::KEY_R1 => { self.link_inet.internet = true; true }
-                96 if self.link_inet.internet => {
-                    if role == LinkRow::Host {
-                        self.start_internet_link(None);
-                    } else {
-                        self.link_inet.entry = Some(inet::CodeEntry::new(
-                            self.link_inet.last_code.as_deref()));
-                        self.refresh_internet_heading();
-                    }
-                    true
-                }
-                _ => false,
-            },
-            LinkMenu::Working { .. } if code == inet::KEY_Y
-                && self.link_inet.can_share(self.link_phase) => {
-                self.share_room_code();
-                true
-            }
-            _ => false,
-        }
-    }
 
-    /// Internet Multiplayer: both consoles dial the relay. Host gets a room
-    /// code to share; Join brings the code it was sent.
-    fn start_internet_link(&mut self, code: Option<String>) {
-        if !matches!(self.overlay, ShelfOverlay::Multiplayer) { return; }
-        if matches!(self.link_phase, LinkMenu::Working {..} | LinkMenu::Linked {..}) { return; }
-        if self.game.as_ref().is_some_and(|g| g.core_kind() == Core::Gambatte) {
-            set_message("WAN link isn't ready yet. L1 for LAN.".into());
-            return;
-        }
-        let storage = PATHS.lock().unwrap_or_else(|e| e.into_inner())
-            .clone().map(|(storage, _)| storage);
-        let Some(relay) = crate::link_internet::relay_address(storage.as_deref()) else {
-            set_message("WAN Multiplayer not in this build.".into());
-            return;
-        };
-        if let Err(error) = self.ensure_gpsp_link_serial() {
-            self.link_worked_at = self.link_millis();
-            self.fail_multiplayer(&error, LinkFail::Radio);
-            return;
-        }
-        let config = match self.link_config() {
-            Ok(config) => config,
-            Err(error) => {
-                self.link_worked_at = self.link_millis();
-                self.fail_multiplayer(&error, LinkFail::Radio);
-                return;
-            }
-        };
-        self.cancel_link_discovery();
-        let now = self.link_millis();
-        self.link_worked_at = now;
-        self.link_phase = LinkMenu::Working {
-            role: self.link_role, step: LinkStep::Waiting, since: now,
-        };
-        let role = if self.link_role == LinkRow::Host { LinkRole::Host } else { LinkRole::Join };
-        let network = crate::multiplayer::Network::Internet { relay, code: code.clone() };
-        match LinkStarter::spawn_on(role, network, config) {
-            Ok(starter) => {
-                self.link_starter = Some(starter);
-                self.link_inet.session = true;
-                self.link_inet.joining = code;
-                // Ready before the next draw: never a frame of Local text.
-                self.refresh_internet_heading();
-            }
-            Err(error) => self.fail_multiplayer(&error.to_string(), LinkFail::Radio),
-        }
-    }
 
-    /// Y on a waiting Internet host: Android's share sheet (WhatsApp, SMS...).
-    fn share_room_code(&mut self) {
-        let Some(code) = self.link_inet.room.clone() else { return };
-        let game = self.game.as_ref().map(|g| {
-            let stem = g.rom_stem();
-            stem.split(" (").next().unwrap_or(stem).trim().to_owned()
-        }).unwrap_or_default();
-        *LINK_SHARE_TEXT.lock().unwrap_or_else(|e| e.into_inner()) =
-            Some(crate::link_internet::share_text(&code, &game));
-        UI_ACTION.lock().unwrap_or_else(|e| e.into_inner()).push_back(23);
-    }
 
-    /// The Internet heading face follows the text it should show; it is
-    /// rendered here, on the GL thread, only when that text changes.
-    fn refresh_internet_heading(&mut self) {
-        let Some(text) = self.link_inet.heading(self.link_phase, self.link_millis()) else { return };
-        if text == self.link_inet_face_text && self.link_inet_face.is_some() { return; }
-        let face = menu_face(&text);
-        let tex = match self.link_inet_face {
-            Some((tex, _, _)) => { self.gpu.update_face(tex, &face); tex }
-            None => self.gpu.create_face(&face),
-        };
-        self.link_inet_face = Some((tex, face.w, face.h));
-        self.link_inet_face_text = text;
-    }
 
-    fn enter_multiplayer_menu(&mut self) {
-        if self.game.is_none() { return; }
-        if self.game.as_ref().is_some_and(GameSession::requires_relaunch) {
-            set_message("Reinsert the cartridge to link again.".into());
-            return;
-        }
-        if self.link_identity.is_none() {
-            set_message("Multiplayer needs a valid cartridge.".into());
-            return;
-        }
-        let game = self.game.as_ref().expect("checked above");
-        let identity = self.link_identity.as_ref().expect("checked above");
-        if game.core_kind() == Core::Bsnes {
-            set_message("Multiplayer needs the Snes9x core.".into());
-            return;
-        }
-        // As bsnes (Siham 2026-11-22): Gearsystem has no netplay.
-        if game.core_kind() == Core::Gearsystem {
-            set_message("Multiplayer needs Genesis Plus GX.".into());
-            return;
-        }
-        if game.core_kind() != Core::Gpsp {
-            // Slot original lockstep uses Cable only. mGBA is reopened in
-            // dual-GBA (or dual-Game Boy) mode after the network connection
-            // succeeds; Gambatte plugs its own Game Link cable in place.
-            self.link_mode = LinkKind::Cable;
-        } else {
-            if !game.wireless_capable() {
-                set_message("No Multiplayer with gpSP. Try mGBA.".into());
-                return;
-            }
-            if !link_kind::link_carried(&identity.code, &identity.title) {
-                crate::game::log_launch_timing(&format!(
-                    "Multiplayer unsupported protocol: game_code={}, title={}, clean_header={}",
-                    identity.code, identity.title, identity.clean_header
-                ));
-                set_message("gpSP can't link this game yet. Try mGBA.".into());
-                return;
-            }
-            self.link_mode = self.link_mode_override.unwrap_or_else(||
-                link_kind::preferred_mode(&identity.code, &identity.title,
-                    identity.clean_header));
-            if !link_kind::gpsp_runtime_mode_supported(&identity.code, self.link_mode) {
-                set_message("gpSP can't link it. Use mGBA on both.".into());
-                return;
-            }
-        }
-        self.cancel_link_discovery();
-        self.link_role = LinkRow::Host;
-        self.link_phase = LinkMenu::Pick(self.link_role);
-        self.game_accum = 0.0;
-        self.buttons = 0;
-        self.overlay = ShelfOverlay::Multiplayer;
-    }
 
-    /// Upstream SELECT Mode is only offered if its two values produce
-    /// genuinely different gpSP serial hardware configurations. mGBA is
-    /// intentionally Cable-only with this Android dual-GBA Lab backend.
-    fn link_mode_switchable(&self) -> bool {
-        let Some(identity) = self.link_identity.as_ref() else { return false };
-        let Some(game) = self.game.as_ref() else { return false };
-        link_mode_can_switch(game.core_kind(), self.link_mode,
-            &identity.code, &identity.title, identity.clean_header)
-    }
 
-    /// Original Slot/fork reload the gpSP core when SELECT changes the
-    /// serial hardware. Never begin a connection with a cosmetic mode that
-    /// differs from the live libretro serial implementation.
-    fn ensure_gpsp_link_serial(&mut self) -> Result<(), String> {
-        let game = self.game.as_ref().ok_or("No running GBA game")?;
-        if game.core_kind() != Core::Gpsp { return Ok(()); }
-        let identity = self.link_identity.as_ref().ok_or("No valid GBA ROM identity")?;
-        let automatic = link_kind::link_kind(&identity.code, &identity.title,
-            identity.clean_header);
-        let wanted = link_kind::serial_option(self.link_mode, automatic,
-            &identity.code, &identity.title);
-        let previous = game.loaded_serial();
-        if wanted == previous { return Ok(()); }
 
-        let (storage, library) = PATHS.lock().unwrap_or_else(|e| e.into_inner())
-            .clone().ok_or("Slot storage not mounted")?;
-        let (rom, stem) = (game.rom_path().to_path_buf(), game.rom_stem().to_owned());
-        let core_file = library.join("libgpsp_libretro.so");
-        // An atomic private state+SRAM+RTC snapshot is required BEFORE the
-        // existing core is dropped. The one-shot marker makes the reloaded
-        // core prefer this state over a stale RetroArch auto-save.
-        self.game.as_mut().ok_or("Game disappeared before serial switch")?
-            .preserve_solo_for_link()?;
-        drop(self.game.take());
-        let resume = |serial| GameSession::open_gpsp_serial(
-            &rom, &core_file, &storage, &stem, self.settings.colour_correction,
-            self.ra_service.as_ref(), serial);
-        let replacement = match resume(wanted) {
-            Ok(game) => game,
-            Err(error) => {
-                // Reopen the last known working mode if the requested one
-                // fails, retaining the pre-switch state and battery data.
-                match resume(previous) {
-                    Ok(original) => {
-                        SAMPLE_RATE.store(original.sample_rate, Ordering::Release);
-                        self.game = Some(original);
-                        crate::game::log_launch_timing(&format!(
-                            "Cannot activate gpSP {wanted}: {error}; previous mode restored"));
-                        return Err("Couldn't switch the link mode. Your game is unchanged.".into());
-                    }
-                    Err(recovery) => {
-                        SAMPLE_RATE.store(0, Ordering::Release);
-                        PLAYING.store(false, Ordering::Release);
-                        self.handle(Input::Exit);
-                        crate::game::log_launch_timing(&format!(
-                            "gpSP Link mode failed: {error}; recovery requires cartridge relaunch ({recovery})"));
-                        return Err("Couldn't switch the link mode. Reinsert the cartridge; your saves are safe.".into());
-                    }
-                }
-            }
-        };
-        SAMPLE_RATE.store(replacement.sample_rate, Ordering::Release);
-        AUDIO.lock().unwrap_or_else(|e| e.into_inner()).clear();
-        clear_rumble();
-        self.game_accum = 0.0;
-        self.buttons = 0;
-        self.game = Some(replacement);
-        crate::game::log_launch_timing(&format!(
-            "gpSP serial reload: {previous} -> {wanted} (upstream Link hardware selection)"));
-        Ok(())
-    }
 
-    fn request_multiplayer_network(&mut self) {
-        if !matches!(self.overlay, ShelfOverlay::Multiplayer) { return; }
-        if matches!(self.link_phase, LinkMenu::Working {..} | LinkMenu::Linked {..}) { return; }
-        if let Err(error) = self.ensure_gpsp_link_serial() {
-            if self.game.is_some() {
-                self.link_worked_at = self.link_millis();
-                self.fail_multiplayer(&error, LinkFail::Radio);
-            } else {
-                set_message(error);
-            }
-            return;
-        }
-        self.cancel_link_discovery();
-        let now = self.link_millis();
-        self.link_worked_at = now;
-        self.link_phase = LinkMenu::Working {
-            role: self.link_role, step: LinkStep::Radio, since: now,
-        };
-        LINK_NEEDS_MULTICAST.store(true, Ordering::Release);
-        UI_ACTION.lock().unwrap_or_else(|e| e.into_inner()).push_back(16);
-    }
 
-    /// A Lab session must negotiate exact backend, mode, ROM revision,
-    /// compiled core and BIOS before touching the current solo timeline.
-    /// The worker hashes all files; the GL/render thread only passes paths.
-    fn link_config(&self) -> Result<crate::multiplayer::LinkConfig, String> {
-        let session = self.game.as_ref().ok_or("No running game")?;
-        let identity = self.link_identity.as_ref().ok_or("No Link identity")?;
-        let (storage, library) = PATHS.lock().unwrap_or_else(|e| e.into_inner())
-            .clone().ok_or("Slot storage not mounted")?;
-        let kind = session.core_kind();
-        let backend = match kind {
-            Core::Mgba => crate::multiplayer::Backend::MgbaSlotCable,
-            Core::Gpsp => crate::multiplayer::Backend::GpspNetpacket,
-            Core::Gambatte => crate::multiplayer::Backend::GambatteGameLink,
-            other if other.netplay() => crate::multiplayer::Backend::HomeNetplay,
-            other => return Err(format!("{} has no Multiplayer", other.text())),
-        };
-        Ok(crate::multiplayer::LinkConfig {
-            game: identity.code.clone(),
-            rom: session.rom_path().to_path_buf(),
-            core_file: library.join(format!("lib{}_libretro.so", kind.as_str())),
-            // A Game Boy link starts from the two consoles' exchanged states,
-            // so the boot ROM never runs and cannot tell the two sides apart.
-            bios_file: if self.current_cart_platform() == Platform::Gba {
-                storage.join("BIOS/gba_bios.bin")
-            } else { PathBuf::new() },
-            backend,
-            mode: self.link_mode,
-            trusted_dir: storage.join("TrustedLinkDevices"),
-            home_bios: match kind {
-                Core::FbNeo => vec![storage.join("BIOS/neogeo.zip"), storage.join("BIOS/aes.zip")],
-                _ => Vec::new(),
-            },
-            home_options: {
-                let extras = crate::settings::CoreExtras::current();
-                match kind {
-                    Core::FbNeo => format!("neogeo bios={} region={}",
-                        extras.neogeo_bios, extras.neogeo_region),
-                    Core::BeetlePceFast | Core::BeetlePce => format!("pce six={}", extras.pce_six_buttons),
-                    _ => String::new(),
-                }
-            },
-        })
-    }
 
-    fn fail_multiplayer(&mut self, reason: &str, failure: LinkFail) {
-        self.cancel_link_discovery();
-        // No link has been established: never display a false connected icon.
-        self.hud.set_link(LinkBadge::Off);
-        self.link_phase = LinkMenu::Failed {
-            role: self.link_role, fail: failure,
-            worked: self.link_worked_at, since: self.link_millis(),
-        };
-        set_message(reason.into());
-    }
 
-    fn begin_link_session(&mut self, role: LinkRole,
-                          wire: crate::link_net::TcpLink,
-                          peer_rom: Option<PathBuf>,
-                          peer_bios: crate::link_net::PeerBios) -> Result<(), String> {
-        let game = self.game.as_ref().ok_or("No game active")?;
-        if game.core_kind().netplay() {
-            self.game.as_mut().ok_or("No game active")?
-                .begin_home_netplay(role, Box::new(wire))?;
-            self.reset_time_controls();
-            return Ok(());
-        }
-        if game.core_kind() == Core::Gambatte {
-            // Join dials the Host's Game Link server; the Host listens.
-            let host = match role {
-                LinkRole::Host => Ipv4Addr::UNSPECIFIED,
-                LinkRole::Join => wire.peer_ipv4()
-                    .ok_or("Couldn't read the other console's address")?,
-            };
-            self.game.as_mut().ok_or("No game active")?
-                .begin_game_link(role, host, Box::new(wire))?;
-            self.reset_time_controls();
-            return Ok(());
-        }
-        if game.core_kind() == Core::Gpsp {
-            if game.linked() || game.is_link_sandbox() {
-                return Err("gpSP Link requires a fresh private session".into());
-            }
-            let (storage, library) = PATHS.lock().unwrap_or_else(|e| e.into_inner())
-                .clone().ok_or("Slot storage is not mounted")?;
-            let (rom, stem, serial) = (game.rom_path().to_path_buf(),
-                game.rom_stem().to_owned(), game.loaded_serial());
-            let core_file = library.join("libgpsp_libretro.so");
-            // Close solo only AFTER its exact state/SRAM/RTC are durable.
-            // A live gpSP core keeps the solo libretro GET_SAVE_DIRECTORY;
-            // redirecting Slot's own save paths is insufficient isolation.
-            let solo_snapshot = self.game.as_mut().ok_or("No game active")?
-                .preserve_solo_for_link()?;
-            drop(self.game.take());
-            let mut private = match GameSession::open_gpsp_linked(
-                &rom, &core_file, &storage, &stem,
-                self.settings.colour_correction, role, &solo_snapshot, serial) {
-                Ok(game) => game,
-                Err(error) => {
-                    let recovery = self.restore_gpsp_solo_after_link_failure(
-                        &rom, &core_file, &storage, &stem, serial, &solo_snapshot);
-                    return Err(link_boot_failure("Cannot initialize private gpSP Link",
-                        &error, recovery));
-                }
-            };
-            if let Err(error) = private.begin_multiplayer(role, self.link_mode, Box::new(wire)) {
-                drop(private);
-                let recovery = self.restore_gpsp_solo_after_link_failure(
-                    &rom, &core_file, &storage, &stem, serial, &solo_snapshot);
-                return Err(link_boot_failure("Cannot begin private gpSP Link",
-                    &error, recovery));
-            }
-            SAMPLE_RATE.store(private.sample_rate, Ordering::Release);
-            AUDIO.lock().unwrap_or_else(|e| e.into_inner()).clear();
-            clear_rumble();
-            self.game_accum = 0.0;
-            self.buttons = 0;
-            self.game = Some(private);
-            return Ok(());
-        }
-        if self.link_mode != LinkKind::Cable || game.linked() || game.is_link_sandbox() {
-            return Err("mGBA Link requires a fresh Cable session".into());
-        }
-        let (storage, library) = PATHS.lock().unwrap_or_else(|e| e.into_inner())
-            .clone().ok_or("Slot storage is not mounted".to_owned())?;
-        let rom = game.rom_path().to_path_buf();
-        let stem = game.rom_stem().to_owned();
-        let core_file = library.join("libmgba_libretro.so");
-        let platform = self.current_cart_platform();
-        let (palette, colour) = self.solo_core_look(platform);
-        // Save the current solo state/ram/RTC atomically BEFORE replacing
-        // the core. Failure stops link without losing the solo instance.
-        let solo_snapshot = self.game.as_mut()
-            .ok_or("No game active".to_owned())?
-            .preserve_solo_for_link()?;
-        // The exact private solo snapshot is passed in-memory; the linked
-        // engine loads it as both GBA halves before Host/Join state exchange.
-        // The existing solo core remains alive until its checkpoint is durable.
-        drop(self.game.take());
-        let mut linked = match GameSession::open_mgba_linked(&rom, &core_file,
-            &storage, platform, &stem, palette.as_deref(), colour, role,
-            &solo_snapshot, peer_rom.as_deref(), &peer_bios) {
-            Ok(session) => session,
-            Err(error) => {
-                let recovery = self.restore_solo_after_link_failure(
-                    &rom, &core_file, &storage, &stem, &solo_snapshot);
-                return Err(link_boot_failure("Cannot initialize mGBA Link",
-                    &error, recovery));
-            }
-        };
-        if let Err(error) = linked.begin_multiplayer(role, LinkKind::Cable, Box::new(wire)) {
-            drop(linked);
-            let recovery = self.restore_solo_after_link_failure(
-                &rom, &core_file, &storage, &stem, &solo_snapshot);
-            return Err(link_boot_failure("Cannot begin mGBA Link",
-                &error, recovery));
-        }
-        SAMPLE_RATE.store(linked.sample_rate, Ordering::Release);
-        AUDIO.lock().unwrap_or_else(|e| e.into_inner()).clear();
-        self.game_accum = 0.0;
-        self.buttons = 0;
-        self.game = Some(linked);
-        Ok(())
-    }
 
-    /// An explicit unplug is a core transition, not a cartridge ejection.
-    /// Capture the live LOCAL player's GBA, destroy its private Link core,
-    /// verify a fresh non-Link emulator before modifying any solo save,
-    /// and promote an immutable, conflict-checked battery/state generation.
-    fn return_link_to_solo(&mut self) -> Result<(), String> {
-        let linked = self.game.as_mut().ok_or("No Link game to unplug")?;
-        let which = linked.core_kind();
-        if which == Core::Gambatte || linked.home_netplay() {
-            // Game Link never left the solo game: just pull the cable.
-            // Home netplay: Host keeps playing, Join gets its own game back.
-            linked.end_multiplayer();
-            if linked.requires_relaunch() {
-                // Join's own game could not be put back: the session stays
-                // stopped and unsaved until the cartridge is reinserted.
-                return Err("Join’s solo state could not be restored. Eject and reinsert the cartridge.".into());
-            }
-            self.game_accum = 0.0;
-            self.buttons = 0;
-            return Ok(());
-        }
-        let serial = linked.loaded_serial();
-        let rom = linked.rom_path().to_path_buf();
-        let stem = linked.rom_stem().to_owned();
-        let rejoin = linked.prepare_solo_rejoin()?;
-        let (storage, library) = PATHS.lock().unwrap_or_else(|e| e.into_inner())
-            .clone().ok_or("Slot storage not configured")?;
-        // libretro cores cannot safely have two independent active instances
-        // in this single process. Store the complete private snapshot before
-        // dropping the Link instance, never write to solo until verified.
-        linked.end_multiplayer();
-        drop(self.game.take());
-        let dylib = library.join(format!("lib{}_libretro.so", which.as_str()));
-        let platform = self.current_cart_platform();
-        let (palette, colour) = self.solo_core_look(platform);
-        let mut solo = match which {
-            Core::Mgba => GameSession::open(&rom, &dylib, &storage,
-                which, platform, false, &stem, palette.as_deref(),
-                colour, self.ra_service.as_ref()),
-            Core::Gpsp => GameSession::open_gpsp_solo_unresumed(
-                &rom, &dylib, &storage, &stem,
-                self.settings.colour_correction, self.ra_service.as_ref(), serial),
-            other => Err(format!("{} never links", other.text())),
-        }?;
-        solo.restore_local_after_link(&rejoin)?;
-        let backup = solo.commit_rejoined_solo(&rejoin)?;
-        crate::game::log_launch_timing(&format!(
-            "Link -> SOLO validated for {} in {}, immutable backup={}",
-            which.text(), stem, backup.display()));
-        SAMPLE_RATE.store(solo.sample_rate, Ordering::Release);
-        AUDIO.lock().unwrap_or_else(|e| e.into_inner()).clear();
-        clear_rumble();
-        self.game_accum = 0.0;
-        self.buttons = 0;
-        self.reset_time_controls();
-        self.game = Some(solo);
-        // Kotlin may now export current SOLO SRAM and the newly regenerated
-        // compatible RetroArch auto-state. It must not export private Link
-        // session files, nor mix FireRed with LeafGreen.
-        if let Some(uri) = self.requested_uri.as_deref() {
-            let event = serde_json::json!({
-                "uri": uri, "core": which.as_str(),
-            }).to_string();
-            SAVE_SYNC.lock().unwrap_or_else(|e| e.into_inner()).push_back(event);
-        }
-        Ok(())
-    }
 
-    /// Game Boy palette and core colour correction for an mGBA core opened
-    /// around Link, as the cartridge was launched. GBA keeps its own rule.
-    fn solo_core_look(&self, platform: Platform) -> (Option<String>, bool) {
-        if platform == Platform::Gba {
-            return (None, self.settings.colour_correction);
-        }
-        let settings = self.game_settings();
-        (settings.gb_palettes.then(|| settings.palette_name().to_owned()),
-         settings.shader_for(platform).core_colour(settings.colour_for(platform)))
-    }
 
-    fn restore_gpsp_solo_after_link_failure(&mut self, rom: &Path,
-                                             core_file: &Path, storage: &Path,
-                                             stem: &str, serial: &'static str,
-                                             snapshot: &[u8]) -> Result<(), String> {
-        // A successful core open is NOT evidence of a successful state
-        // resume: libretro can reject the saved state and start at the title.
-        // Re-apply the in-memory checkpoint and fail closed if it is rejected.
-        let result = (|| {
-            let mut game = GameSession::open_gpsp_serial(rom, core_file, storage, stem,
-                self.settings.colour_correction, self.ra_service.as_ref(), serial)?;
-            game.restore_checkpoint_after_link_failure(snapshot)?;
-            SAMPLE_RATE.store(game.sample_rate, Ordering::Release);
-            self.game = Some(game);
-            Ok(())
-        })();
-        if result.is_err() {
-            SAMPLE_RATE.store(0, Ordering::Release);
-            PLAYING.store(false, Ordering::Release);
-        }
-        result
-    }
 
-    fn restore_solo_after_link_failure(&mut self, rom: &Path,
-                                       core_file: &Path, storage: &Path,
-                                       stem: &str, snapshot: &[u8]) -> Result<(), String> {
-        let platform = self.current_cart_platform();
-        let (palette, colour) = self.solo_core_look(platform);
-        let result = (|| {
-            let mut game = GameSession::open(rom, core_file, storage,
-                Core::Mgba, platform, true, stem, palette.as_deref(),
-                colour, self.ra_service.as_ref())?;
-            game.restore_checkpoint_after_link_failure(snapshot)?;
-            SAMPLE_RATE.store(game.sample_rate, Ordering::Release);
-            self.game = Some(game);
-            Ok(())
-        })();
-        if result.is_err() {
-            SAMPLE_RATE.store(0, Ordering::Release);
-            PLAYING.store(false, Ordering::Release);
-        }
-        result
-    }
 
-    fn poll_multiplayer(&mut self) {
-        if !matches!(self.overlay, ShelfOverlay::Multiplayer) { return; }
-        self.prepare_link_art();
-        self.refresh_internet_heading();
-        let internet = self.link_inet.session;
-        let event = self.link_starter.as_mut().and_then(LinkStarter::poll);
-        if let Some(event) = event {
-            match event {
-                LinkProgress::RoomCode(code) => {
-                    // The heading shows the code; Y Share is in the legend.
-                    self.link_inet.room = Some(code);
-                    self.refresh_internet_heading();
-                }
-                LinkProgress::Looking => {
-                    self.link_phase = LinkMenu::Working {
-                        role: self.link_role, step: LinkStep::Waiting,
-                        since: self.link_worked_at,
-                    };
-                }
-                LinkProgress::PeerRomConsent(label) => {
-                    *LINK_PEER_LABEL.lock().unwrap_or_else(|e| e.into_inner()) = Some(label);
-                    // Kotlin displays a Slot-styled choice and returns the
-                    // decision asynchronously; GL stays nonblocking.
-                    UI_ACTION.lock().unwrap_or_else(|e| e.into_inner()).push_back(18);
-                }
-                LinkProgress::Ready(wire, peer_rom, peer_bios) => {
-                    self.cancel_link_discovery();
-                    crate::link_play::set_internet_profile(internet);
-                    let role = if self.link_role == LinkRow::Host {
-                        LinkRole::Host
-                    } else { LinkRole::Join };
-                    let joined = self.begin_link_session(role, wire, peer_rom, peer_bios);
-                    match joined {
-                        Ok(()) => {
-                            // Host purple / Join grey, permanently shown in
-                            // the exact upstream top-right in-game HUD.
-                            self.hud.set_link(link_badge_for(self.link_role, false));
-                            self.link_phase = LinkMenu::Linked {
-                                role: self.link_role,
-                                worked: self.link_worked_at,
-                                since: self.link_millis(), opened: false,
-                            };
-                        }
-                        Err(reason) => self.fail_multiplayer(&reason, LinkFail::PeerVanished),
-                    }
-                }
-                LinkProgress::Failed(reason) => {
-                    let fail = match reason {
-                        crate::multiplayer::Failure::NoNetwork => LinkFail::Radio,
-                        crate::multiplayer::Failure::NobodyCame => LinkFail::NobodyCame,
-                        crate::multiplayer::Failure::IncompatiblePeer => LinkFail::PeerVanished,
-                        crate::multiplayer::Failure::Cancelled => LinkFail::Cancelled,
-                        crate::multiplayer::Failure::PeerVanished => LinkFail::PeerVanished,
-                        crate::multiplayer::Failure::WrongCode => LinkFail::WrongCode,
-                        crate::multiplayer::Failure::NoRelay => LinkFail::Radio,
-                        crate::multiplayer::Failure::OtherFile => LinkFail::NobodyCame,
-                    };
-                    let details = if reason == crate::multiplayer::Failure::OtherFile {
-                        "A host is waiting with another file of a game. Use the very same file on both consoles."
-                    } else if reason == crate::multiplayer::Failure::IncompatiblePeer {
-                        "The other console refused. Use the same game, core and D-Slot version."
-                    } else if internet {
-                        match reason {
-                            crate::multiplayer::Failure::WrongCode => "No room has this code. Check it with your friend.",
-                            crate::multiplayer::Failure::NoRelay => "Couldn't reach the D-Slot WAN server. Check your connection.",
-                            crate::multiplayer::Failure::NobodyCame => "Nobody joined in time. Open a new room and share the code again.",
-                            crate::multiplayer::Failure::Cancelled => "Connection cancelled.",
-                            _ => "Connection lost with the other console.",
-                        }
-                    } else {
-                        match reason {
-                            crate::multiplayer::Failure::NobodyCame => "No host found. Make sure it's waiting on the same Wi-Fi.",
-                            crate::multiplayer::Failure::NoNetwork => "Connect to Wi-Fi to play Multiplayer.",
-                            crate::multiplayer::Failure::Cancelled => "Connection cancelled.",
-                            _ => "Connection lost with the other console.",
-                        }
-                    };
-                    self.fail_multiplayer(details, fail);
-                }
-            }
-        }
-        if link_menu_auto_closes(self.link_phase, self.link_millis()) {
-            self.overlay = ShelfOverlay::None;
-            self.game_accum = 0.0;
-            self.buttons = 0;
-        }
-        if link_unplug_complete(self.link_phase, self.link_millis()) {
-            // A successfully rebuilt solo cartridge resumes *in place*.
-            // A failed conversion remains in the fail-closed Eject menu.
-            // A cancelled search or a failure returns to the Host/Join
-            // picker (same role, same Local/Internet tab) to try again;
-            // only B on the picker leaves Multiplayer.
-            let relaunch = self.game.as_ref().is_some_and(GameSession::requires_relaunch);
-            let seated = matches!(self.link_phase, LinkMenu::Unplug { from: ReleaseFrom::Seated, .. });
-            self.overlay = if relaunch { ShelfOverlay::GameMenu { row: 0 } }
-                else if seated { ShelfOverlay::None }
-                else {
-                    self.link_phase = LinkMenu::Pick(self.link_role);
-                    self.game_accum = 0.0;
-                    self.buttons = 0;
-                    ShelfOverlay::Multiplayer
-                };
-        }
-    }
 
-    fn show_unplug(&mut self, from: ReleaseFrom) {
-        self.link_phase = LinkMenu::Unplug { role: self.link_role, since: self.link_millis(), from };
-        self.overlay = ShelfOverlay::Multiplayer;
-        self.game_accum = 0.0;
-        self.buttons = 0;
-    }
 
-    fn dismiss_link(&mut self) {
-        self.cancel_link_discovery();
-        match self.link_phase {
-            LinkMenu::Working { since, .. } => self.show_unplug(ReleaseFrom::Search { worked: since }),
-            LinkMenu::Failed { worked, since, .. } => self.show_unplug(ReleaseFrom::Failure { worked, failed: since }),
-            LinkMenu::Unplug { .. } => {}
-            _ => self.overlay = self.link_entry.back(
-                self.game.as_ref().is_some_and(GameSession::linked),
-                self.game.as_ref().is_some_and(GameSession::requires_relaunch)),
-        }
-    }
 
-    fn link_recovery_failed(&mut self, message: &str, reason: &str) {
-        if let Some(game) = self.game.as_mut() {
-            game.end_multiplayer();
-            self.hud.set_link(link_badge_for(self.link_role, true));
-            self.link_entry = LinkEntry::Stopped;
-            self.link_phase = LinkMenu::Failed { role: self.link_role, fail: LinkFail::PeerVanished,
-                worked: self.link_worked_at, since: self.link_millis() };
-            self.overlay = ShelfOverlay::Multiplayer;
-        } else { self.handle(Input::Exit); }
-        set_error_message(message, &reason);
-    }
-
-    fn peer_link_stopped(&mut self, fault: crate::link_play::LinkError) {
-        use crate::link_play::LinkError::{Disconnected, PeerEnded};
-        self.ff_held = false;
-        self.ff_latched = false;
-        self.rewind_held = false;
-        self.hud.set_ff(FfState::Off);
-        AUDIO_SPEED_PERMILLE.store(1000, Ordering::Release);
-        if matches!(fault, PeerEnded | Disconnected) {
-            match self.return_link_to_solo() {
-                Ok(()) => {
-                    self.hud.set_link(LinkBadge::Off);
-                    self.show_unplug(ReleaseFrom::Seated);
-                }
-                Err(reason) => self.link_recovery_failed("Connection lost with the other console.", &reason),
-            }
-        } else {
-            let now = self.link_millis();
-            self.hud.toast(link_fault_toast(fault), now);
-            self.link_recovery_failed("Multiplayer paused. Check the connection and try again.", &format!("{fault:?}"));
-        }
-    }
 
     fn handle(&mut self, input: Input) {
         match input {
-            Input::LinkPeerRomConsent(choice) => {
-                if let Some(starter) = self.link_starter.as_ref() {
-                    let decision = match choice {
-                        1 => crate::trusted_link::PeerPermission::AllowOnce,
-                        2 => crate::trusted_link::PeerPermission::Remember,
-                        _ => crate::trusted_link::PeerPermission::Reject,
-                    };
-                    starter.approve_peer_rom(decision);
-                    if choice != 1 && choice != 2 {
-                        self.cancel_link_discovery();
-                        self.fail_multiplayer("Link cancelled. The cartridge wasn't shared.",
-                            LinkFail::Cancelled);
-                    }
-                }
-            }
-            Input::LinkNetworkReady(address) => {
-                if matches!(self.overlay, ShelfOverlay::Multiplayer) &&
-                    matches!(self.link_phase, LinkMenu::Working {..}) {
-                    let start = address.parse::<Ipv4Addr>()
-                        .map_err(|_| "Couldn't read this console's Wi-Fi address.".to_string())
-                        .and_then(|ip| {
-                            let config = self.link_config()?;
-                            let role = if self.link_role == LinkRow::Host {
-                                LinkRole::Host
-                            } else { LinkRole::Join };
-                            LinkStarter::spawn(role, ip, config).map_err(|e| e.to_string())
-                        });
-                    match start {
-                        Ok(starter) => self.link_starter = Some(starter),
-                        Err(e) => self.fail_multiplayer(&e, LinkFail::Radio),
-                    }
-                } else {
-                    LINK_NEEDS_MULTICAST.store(false, Ordering::Release);
-                }
-            }
-            Input::LinkNetworkError(reason) => {
-                if matches!(self.overlay, ShelfOverlay::Multiplayer) &&
-                    matches!(self.link_phase, LinkMenu::Working {..}) {
-                    self.fail_multiplayer(&reason, LinkFail::Radio);
-                }
-            }
-            Input::RaAccountConfigured => {
-                // A newly authenticated account may start a fresh worker.
-                self.ra_signing_out = false;
-                self.ensure_ra_service();
-            }
-            Input::RaPrefetchHash(hash, console) => {
-                // In-flight Android SAF scans from the old account must not
-                // relaunch native networking during a hot logout.
-                if !self.ra_signing_out {
-                    self.ensure_ra_service();
-                    if let Some(service) = self.ra_service.as_ref() {
-                        service.prefetch_rom_hash_for_console(&hash, console);
-                    }
-                }
-            }
-            Input::RaNetworkAvailable => {
-                if let Some(service) = self.ra_service.as_ref() {
-                    service.network_available();
-                }
-            }
             Input::ReloadVisuals => {
                 // Triggered from Android SAF, applied on the GL thread only.
                 let root = PATHS.lock().unwrap_or_else(|e| e.into_inner())
@@ -4507,96 +2324,33 @@ impl Engine {
                 }
             }
             Input::Reset => {
-                self.reset_time_controls();
                 self.shelves_grid.reset();
                 self.menu_held = None;
-                self.buttons = 0;
-                // Nor of SELECT, the Hotkey Button or a controller's keys
-                // (#138): a release lost while away left them held.
-                self.select_physical = false;
-                self.screen_hotkey_held = false;
+                // Nor of SELECT or a controller's keys (#138): a release
+                // lost while away left them held.
                 self.pad_held = Default::default();
-                // Android won't tell the releases of keys held while away.
-                self.buttons2 = 0;
-                self.unseen2 = 0;
-                self.held_releases2 = 0;
                 self.controls_listen = None;
-                self.hk_mod_down = false;
-                self.hk_releases.clear();
-                self.menu_reveal_at = None;
-                self.mode_down_at = None;
-                self.mode_last_tap = None;
                 self.home_launch_held = false;
-                self.select_home_consumed = false;
-                self.a_down_at = None;
-                self.polaroids = None;
                 // Android calls Reset onPause. Retain the *native menu* behind
                 // Apps/Studio while the new Activity animates in, otherwise
-                // the user briefly sees the cartridge carousel again. An
-                // Internet host away sharing its code keeps its room screen.
-                let sharing_room = matches!(self.overlay, ShelfOverlay::Multiplayer)
-                    && self.link_inet.keeps_room_in_background(self.link_phase);
+                // the user briefly sees the cartridge carousel again.
                 // Library > RomM closed by Android (Home, another app): its
                 // page is left as with B, so the games downloading go to
                 // the shelf one by one (they waited for a page shut long ago).
                 if !self.external_pending && matches!(self.overlay, ShelfOverlay::Romm) {
                     self.leave_romm(ShelfOverlay::None);
                 }
-                if !self.external_pending && !sharing_room {
-                    self.overlay = if self.game.as_ref().is_some_and(GameSession::requires_relaunch) {
-                        ShelfOverlay::GameMenu { row: 0 }
-                    } else { ShelfOverlay::None };
+                if !self.external_pending {
+                    self.overlay = ShelfOverlay::None;
                 }
                 for shelf in &mut self.shelves {
                     shelf.release_hold();
                 }
             }
-            Input::Suspend if matches!(self.overlay, ShelfOverlay::Multiplayer)
-                && self.link_inet.keeps_room_in_background(self.link_phase) => {
-                // The host is away sending its room code (WhatsApp, SMS):
-                // the relay connection lives on a worker thread, so keep
-                // the room and pick up where it is when slot. returns.
-                if let Some(session) = self.game.as_mut() {
-                    let _ = session.save(true);
-                }
-                self.buttons = 0;
-                AUDIO.lock().unwrap_or_else(|e| e.into_inner()).clear();
-            }
             Input::Suspend => {
-                self.cancel_link_discovery();
-                if let Some(session) = self.game.as_mut() { session.end_multiplayer(); }
-                self.hud.set_link(LinkBadge::Off);
-                // Android can go to sleep while a linked game is fullscreen,
-                // not just while its Multiplayer menu is visible. The peer
-                // has now been disconnected and continuing in-game would
-                // accidentally run a private Link core as SOLO. Always
-                // resume through the safe Eject-to-solo menu in this case.
-                if suspend_returns_to_eject_menu(
-                    self.game.as_ref().is_some_and(GameSession::requires_relaunch),
-                    matches!(self.overlay, ShelfOverlay::Multiplayer)) {
-                    self.overlay = ShelfOverlay::GameMenu { row: 0 };
-                    self.game_accum = 0.0;
-                }
-                if let Some(session) = self.game.as_mut() {
-                    if session.save(true) && !session.is_link_sandbox() {
-                        if let Some(uri) = self.requested_uri.as_deref() {
-                            let core = session.core_kind().as_str();
-                            let event = serde_json::json!({"uri": uri, "core": core}).to_string();
-                            SAVE_SYNC.lock().unwrap_or_else(|e| e.into_inner()).push_back(event);
-                        }
-                    }
-                }
-                self.buttons = 0;
-                AUDIO.lock().unwrap_or_else(|e| e.into_inner()).clear();
             }
-            Input::SlotButtonReleased { held } => {
-                let down = self.mode_down_at.take().is_some();
-                self.mode_last_tap = None;
+            Input::SlotButtonReleased => {
                 self.home_launch_held = false;
-                if held && down && self.game.is_some() && !self.exiting_screen {
-                    crate::game::log_launch_timing("Exit requested by system long press");
-                    self.handle(Input::Exit);
-                }
             }
             Input::LidCover(closed, now) => {
                 if closed == self.lid_covered { return; }
@@ -4604,7 +2358,6 @@ impl Engine {
                 self.lid_title_started = None;
                 // Animations are always on (Siham 2026-11-15).
                 if now { self.lid_t = if closed { 1.0 } else { 0.0 }; }
-                if self.game.is_some() { return; }
                 if closed {
                     self.lid_ticks = 0;
                     self.lid_shelf_index = self.shelves.get(self.active).map(|s| (self.active, s.index));
@@ -4627,7 +2380,7 @@ impl Engine {
                 }
             }
             Input::LidStep => {
-                if self.lid_covered && self.game.is_none() && matches!(self.overlay, ShelfOverlay::None) {
+                if self.lid_covered && matches!(self.overlay, ShelfOverlay::None) {
                     match self.settings.rotate_shelf_cover {
                         0 => if let Some(shelf) = self.shelves.get_mut(self.active) { shelf.right(); },
                         2 => {
@@ -4638,125 +2391,6 @@ impl Engine {
                         _ => {}
                     }
                 }
-            }
-            Input::Exit => {
-                // A failed battery/RTC/auto-state write must not destroy the
-                // only live emulator state. Keep gameplay and the save menu
-                // available so a storage issue can be resolved and retried.
-                let with_state = self.live_game_options().eject_save;
-                let mut eject_save_took = None;
-                let eject_saved = match self.game.as_mut() {
-                    Some(session) if session.runahead_rollback_failed() => {
-                        // The in-memory core may be from speculative time.
-                        // First Exit must NEVER persist it; require a second
-                        // explicit Exit to discard and reload from last disk
-                        // checkpoint. This branch has NO SAVE_SYNC event.
-                        if !session.confirm_rollback_discard() {
-                            set_message("Save protected. Eject again to quit.".into());
-                            self.overlay = ShelfOverlay::GameMenu { row: 0 };
-                            self.game_accum = 0.0;
-                            return;
-                        }
-                        crate::game::log_launch_timing(
-                            "Unsafe Run-Ahead core discarded WITHOUT SRAM/state/RetroArch export");
-                        false
-                    }
-                    Some(session) => match {
-                        let save_at = Instant::now();
-                        let saved = session.save_for_eject_in_background(with_state);
-                        eject_save_took = Some(save_at.elapsed());
-                        saved
-                    } {
-                        Ok(saved) => {
-                            if session.take_kept_flash_save() {
-                                set_message("Save kept: this state has none.".into());
-                            }
-                            saved
-                        }
-                        Err(error) => {
-                            crate::game::log_launch_timing(&format!(
-                                "Save & Eject cancelled; core preserved: {error}"));
-                            set_error_message("Couldn't save. Try Save and Eject again.", &error);
-                            self.overlay = ShelfOverlay::GameMenu { row: 0 };
-                            self.game_accum = 0.0;
-                            return;
-                        }
-                    },
-                    None => false,
-                };
-                self.hud.set_link(LinkBadge::Off);
-                self.cancel_link_discovery();
-                self.link_identity = None;
-                self.reset_time_controls();
-                // A changed hotkey's Save and Eject (#139): its keys are let
-                // go once the game is gone, where custom_hotkey no longer
-                // runs, so nothing must stay held into the next game.
-                self.hk_mod_down = false;
-                self.hk_chorded = false;
-                self.hk_forwarded = false;
-                self.hk_releases.clear();
-                self.pending_game = None; self.screen_ready = None;
-                // Preserve the final video texture for the original 160ms CRT
-                // power-off before the mechanical 450ms cartridge ejection.
-                if self.game.is_some() {
-                    self.exiting_screen = true;
-                    crate::frame_watch::eject_started(eject_save_took);
-                    self.eject_hold_remaining = EJECT_HOLD_S;
-                    // The next input is most likely a scroll: keep the shelf
-                    // at full rate (no 4 Hz idle) for 3.2 s after the eject.
-                    self.last_cart_navigation = Instant::now();
-                }
-                // The reversed cart animation will emit the original eject sound.
-                if self.progress > 0.0 || self.inserted { self.eject_sound_armed = true; }
-                if let Some(session) = self.game.take() {
-                    // A durable checkpoint was verified BEFORE taking/drop-
-                    // ping the session. Never report a false success from a
-                    // battery error masked by an unrelated RTC/state write.
-                    let event = (eject_saved && !session.is_link_sandbox()).then(|| {
-                        self.requested_uri.as_deref().map(|uri| serde_json::json!(
-                            {"uri": uri, "core": session.core_kind().as_str()}).to_string())
-                    }).flatten();
-                    // Unloaded first: a core that writes its own save as the
-                    // game closes (fake-08's cartdata) has written it when the
-                    // save is copied on.
-                    let mut session = session;
-                    let parts = session.take_save_parts();
-                    let drop_at = Instant::now();
-                    drop(session);
-                    crate::frame_watch::eject_detail(format!("{parts}{}core closed {}ms",
-                        if parts.is_empty() { "" } else { ", " }, drop_at.elapsed().as_millis()));
-                    // Once the state is on disk (a big one is written off
-                    // this thread: the eject doesn't wait for it).
-                    crate::game::after_state_writes(move |written| match written {
-                        Ok(()) => if let Some(event) = event {
-                            SAVE_SYNC.lock().unwrap_or_else(|e| e.into_inner()).push_back(event);
-                        },
-                        Err(error) => {
-                            crate::game::log_launch_timing(&format!("Save & Eject's state not written: {error}"));
-                            set_message("Couldn't save the game's state.".into());
-                        }
-                    });
-                }
-                PLAYING.store(false, Ordering::Release);
-                SAMPLE_RATE.store(0, Ordering::Release);
-                AUDIO.lock().unwrap_or_else(|e| e.into_inner()).clear();
-                self.buttons = 0;
-                self.awaiting_game = false;
-                self.inserted = false;
-                self.overlay = ShelfOverlay::None;
-                self.a_down_at = None;
-                self.home_launch_held = false;
-                self.fresh_launch = false;
-                self.mode_down_at = None;
-                self.mode_last_tap = None;
-                self.select_home_consumed = false;
-                self.polaroids = None;
-                self.requested_uri = None;
-                self.prepared_rom = None;
-                self.link_identity = None;
-                self.link_mode_override = None;
-                self.game_emulation = None;
-                *REQUEST.lock().unwrap_or_else(|e| e.into_inner()) = None;
             }
             Input::UpdateProgress(percent) => {
                 if self.update_status == 3 {
@@ -4806,10 +2440,10 @@ impl Engine {
                 // "say:" a sentence for the player as is; "quiet:" the player
                 // chose not to play (B in a window): no message (beta38).
                 if let Some(text) = message.strip_prefix("say:") {
-                    crate::game::log_launch_timing(&format!("Launch held: {text}"));
+                    crate::log_info(&format!("Launch held: {text}"));
                     set_message(text.to_string());
                 } else if let Some(why) = message.strip_prefix("quiet:") {
-                    crate::game::log_launch_timing(&format!("Launch cancelled: {why}"));
+                    crate::log_info(&format!("Launch cancelled: {why}"));
                     // Back from a game played in another emulator: it was
                     // played, so it goes first on Recents (its cart is still
                     // the selected one, seated until now).
@@ -4821,18 +2455,6 @@ impl Engine {
                 self.awaiting_game = false;
                 self.inserted = false;
                 self.requested_uri = None;
-                self.prepared_rom = None;
-            }
-            Input::GameReady { uri, path } => {
-                // ROM preparation is asynchronous: a previously cancelled cart must
-                // never launch after selecting another cartridge.
-                if self.awaiting_game && self.inserted
-                    && self.requested_uri.as_deref() == Some(uri.as_str())
-                {
-                    self.awaiting_game = false;
-                    self.prepared_rom = Some(path);
-                    crate::frame_watch::rom_ready();
-                }
             }
             Input::PadKey { device, code, pressed, stick } =>
                 self.pad_key(device, code, pressed, stick),
@@ -4845,23 +2467,6 @@ impl Engine {
                     if pressed && code == crate::controls::MODE { self.controls_listen = None; }
                     return;
                 }
-                // A key during the double-tap wait shows the game menu at once.
-                if pressed && code != crate::controls::MODE && self.menu_reveal_at.take().is_some() {
-                    self.menu_seen = 0;
-                }
-                // Changed hotkeys have their own dispatcher; untouched ones
-                // run through slot.'s original gestures below.
-                // A key let go is let go (#138): changed hotkeys take their
-                // releases below, which must not leave SELECT, or the
-                // Hotkey Button on the Screen page, held for the session.
-                if !pressed {
-                    if code == 109 { self.select_physical = false; }
-                    if code == self.controls.hotkeys.hotkey_button() { self.screen_hotkey_held = false; }
-                }
-                if self.game.is_some() && !self.controls.hotkeys.is_default()
-                    && self.custom_hotkey(code, pressed) { return; }
-                if code == 109 { self.select_physical = pressed; }
-                if self.select_slot_combo(code, pressed) { return; }
                 if matches!(code, 19 | 20) {
                     if !pressed {
                         if self.menu_held.is_some_and(|(held,_,_)|held==code) {
@@ -4875,32 +2480,6 @@ impl Engine {
                 } else if pressed && matches!(code,96|97|108) {
                     self.menu_held=None;
                 }
-                if code == 110 {
-                    match select_home_action(
-                        pressed,
-                        self.select_down_at.is_some(),
-                        self.game.is_some(),
-                        matches!(self.overlay, ShelfOverlay::None | ShelfOverlay::GameMenu { .. }),
-                        &mut self.select_home_consumed,
-                    ) {
-                        SelectHomeAction::Swallow => return,
-                        SelectHomeAction::OpenLink => {
-                            self.open_multiplayer_shortcut();
-                            return;
-                        }
-                        SelectHomeAction::Pass => {}
-                    }
-                }
-                if code == 110 && matches!(self.overlay, ShelfOverlay::Multiplayer) {
-                    if !pressed {
-                        if matches!(self.link_phase, LinkMenu::Linked { opened: true, .. }) {
-                            self.overlay = ShelfOverlay::None;
-                        } else if !matches!(self.link_phase, LinkMenu::Unplug { .. }) {
-                            self.dismiss_link();
-                        }
-                    }
-                    return;
-                }
                 // KONKR's top-round controller key emits Linux BTN_MODE. Android
                 // normally delivers that as KEYCODE_BUTTON_MODE (110); this is
                 // separate from the system HOME launcher key.
@@ -4911,444 +2490,19 @@ impl Engine {
                     if self.home_launch_held {
                         if !pressed {
                             self.home_launch_held = false;
-                            if self.game.is_none() {
-                                self.handle(Input::Key(96, false));
-                            } else {
-                                self.a_down_at = None;
-                            }
+                            self.handle(Input::Key(96, false));
                         }
                         return;
                     }
-                    if pressed && self.game.is_none() && !self.inserted
-                        && matches!(self.overlay, ShelfOverlay::None)
-                        && self.shelves.get(self.active).is_some_and(|s| !s.carts.is_empty())
-                    {
+                    if pressed && !self.inserted && matches!(self.overlay, ShelfOverlay::None) && self.shelves.get(self.active).is_some_and(|s| !s.carts.is_empty()) {
                         self.home_launch_held = true;
                         self.handle(Input::Key(96, true));
                         return;
                     }
-                    // Second press of a double tap: Save States at once,
-                    // without waiting for the release.
-                    if pressed && self.game.is_some()
-                        && matches!(self.overlay, ShelfOverlay::GameMenu { .. })
-                        && self.mode_last_tap.is_some_and(|t| t.elapsed().as_millis() < DOUBLE_TAP_MS)
-                    {
-                        self.mode_last_tap = None;
-                        self.menu_reveal_at = None;
-                        self.states_from_menu = false;
-                        self.mode_double_press = true;
-                        self.open_polaroids();
-                        return;
-                    }
-                    if !pressed && self.mode_double_press {
-                        self.mode_double_press = false;
-                        return;
-                    }
-                    if pressed {
-                        if self.mode_down_at.is_none() {
-                            self.mode_down_at = Some(Instant::now());
-                        }
-                    } else if let Some(since) = self.mode_down_at.take() {
-                        if since.elapsed().as_millis() >= 650 {
-                            self.mode_last_tap = None;
-                            if self.game.is_some() {
-                                crate::game::log_launch_timing(&format!(
-                                    "Exit requested by MODE key release (rewind_held={})",
-                                    self.rewind_held));
-                                self.handle(Input::Exit);
-                            }
-                        } else {
-                            self.slot_button_tap();
-                        }
-                        // START remains the ONLY menu key on the carousel.
-                    }
-                    return;
-                }
-                if self.game.is_some() && matches!(self.overlay, ShelfOverlay::Multiplayer) {
-                    if pressed && self.internet_link_key(code) { return; }
-                    if pressed {
-                        match self.link_phase {
-                            LinkMenu::Pick(_) => match code {
-                                109 if self.link_mode_switchable() => {
-                                    self.link_mode = self.link_mode.other();
-                                    self.link_mode_override = Some(self.link_mode);
-                                    // The actual gpSP option is applied by an
-                                    // atomic core reload before linking.
-                                }
-                                21 | 22 => {
-                                    self.link_role = if self.link_role == LinkRow::Host {
-                                        LinkRow::Join
-                                    } else { LinkRow::Host };
-                                    self.link_phase = LinkMenu::Pick(self.link_role);
-                                }
-                                96 => self.request_multiplayer_network(),
-                                97 | 108 => {
-                                    self.cancel_link_discovery();
-                                    self.overlay = self.link_entry.back(
-                                        self.game.as_ref().is_some_and(GameSession::linked),
-                                        self.game.as_ref().is_some_and(GameSession::requires_relaunch));
-                                }
-                                _ => {}
-                            },
-                            LinkMenu::Working { .. } => {
-                                if code == 97 || code == 108 { self.dismiss_link(); }
-                            }
-                            LinkMenu::Failed { .. } => {
-                                if code == 96 || code == 97 || code == 108 { self.dismiss_link(); }
-                            }
-                            LinkMenu::Linked { opened: true, .. } => match code {
-                                96 => {
-                                    // End Link is a virtual unplug, not a
-                                    // cartridge ejection. Solo save states and
-                                    // Polaroids become available ONLY after
-                                    // a verified one-GBA recovery + promotion.
-                                    match self.return_link_to_solo() {
-                                        Ok(()) => {
-                                            self.hud.set_link(LinkBadge::Off);
-                                            // The physical unplug animation is the success cue.
-                                            // No additional transient toast over gameplay.
-                                            self.show_unplug(ReleaseFrom::Seated);
-                                        }
-                                        Err(reason) => {
-                                            // Never continue in a stale Link
-                                            // core and never overwrite solo
-                                            // progress following recovery error.
-                                            self.link_recovery_failed("Couldn't return to solo. Your solo progress is safe.", &reason);
-                                        }
-                                    }
-                                }
-                                97 | 108 => self.overlay = self.link_entry.back(
-                                        self.game.as_ref().is_some_and(GameSession::linked),
-                                        self.game.as_ref().is_some_and(GameSession::requires_relaunch)),
-                                _ => {}
-                            },
-                            LinkMenu::Linked { opened: false, .. } | LinkMenu::Unplug { .. } => {}
-                        }
-                    }
-                    return;
-                }
-                if self.game.is_some() && matches!(self.overlay, ShelfOverlay::States)
-                    && self.polaroids.as_ref().is_some_and(Polaroids::confirming) {
-                    // Original Slot 1.8: while "Delete this state?" shows,
-                    // only X deletes and B keeps; every other key is ignored.
-                    if pressed {
-                        match code {
-                            99 => self.delete_selected_polaroid(),
-                            97 => {
-                                if let Some(p) = self.polaroids.as_mut() { p.keep(); }
-                                self.update_polaroid_title();
-                            }
-                            _ => {}
-                        }
-                    }
-                    return;
-                }
-                if self.game.is_some() && matches!(self.overlay, ShelfOverlay::States) {
-                    if pressed {
-                        match code {
-                            21 => {
-                                if let Some(p) = self.polaroids.as_mut() { p.left(); }
-                                self.update_polaroid_title();
-                            }
-                            22 => {
-                                if let Some(p) = self.polaroids.as_mut() { p.right(); }
-                                self.update_polaroid_title();
-                            }
-                            96 => {
-                                if let (Some(game),Some(p))=(self.game.as_mut(),self.polaroids.as_ref()) {
-                                    if let Some(entry)=p.selected() {
-                                        if let Err(err)=game.load_manual(&entry.stamp) {
-                                            set_error_message("Couldn't load this save state.", &err);
-                                        }
-                                    }
-                                }
-                                self.overlay=ShelfOverlay::None;
-                            }
-                            100 => { // Y asks before deleting one Slot history entry.
-                                if self.polaroids.as_mut().is_some_and(Polaroids::ask_delete) {
-                                    self.update_polaroid_title();
-                                }
-                            }
-                            99 => { // X: original Slot's 30-second undo.
-                                let undone=self.game.as_mut().map(|game|
-                                    (game.core_kind().as_str(), game.undo_manual()));
-                                match undone {
-                                    Some((core, Ok(Some(stamp)))) => self.forget_polaroid(core, &stamp),
-                                    Some((_, Err(err))) => set_message(err),
-                                    _ => {}
-                                }
-                                self.overlay=ShelfOverlay::None;
-                            }
-                            // Back where Save States was opened from.
-                            97=>self.overlay=if self.states_from_menu {
-                                ShelfOverlay::GameMenu {
-                                    row: self.game_menu_rows().iter()
-                                        .position(|item| *item==PauseRow::States).unwrap_or(0),
-                                }
-                            } else { ShelfOverlay::None },
-                            _=>{}
-                        }
-                    }
-                    return;
-                }
-        if self.game.is_some() && matches!(self.overlay, ShelfOverlay::Cheats { .. }) {
-                    if pressed { self.cheats_menu_key(code); }
-                    return;
-                }
-        if self.game.is_some() && matches!(self.overlay, ShelfOverlay::GameMenu { .. }) {
-                    if pressed {
-                        let linked = self.game.as_ref().is_some_and(GameSession::linked);
-                        let relaunch = self.game.as_ref().is_some_and(GameSession::requires_relaunch);
-                        if let ShelfOverlay::GameMenu { row } = self.overlay {
-                            match code {
-                                19 | 20 | 102 | 103 => self.overlay = ShelfOverlay::GameMenu {
-                                    row: move_menu_row(row, code, self.game_menu_rows().len(), self.menu_repeat_dispatch),
-                                },
-                                96 => match self.game_menu_rows().get(row).copied() {
-                                    Some(PauseRow::SaveEject) => self.handle(Input::Exit),
-                                    Some(PauseRow::Resume) => self.overlay = ShelfOverlay::None,
-                                    Some(PauseRow::States) if !linked && !relaunch => {
-                                        self.states_from_menu=true;
-                                        self.open_polaroids();
-                                    }
-                                    Some(PauseRow::Multiplayer) => {
-                                        self.link_entry = LinkEntry::GameMenu;
-                                        if linked {
-                                            // Show existing connected adapter, never unplug
-                                            // when merely opening the Multiplayer menu.
-                                            self.link_phase = LinkMenu::Linked {
-                                                role: self.link_role,
-                                                worked: self.link_worked_at,
-                                                since: self.link_millis(), opened: true,
-                                            };
-                                            self.overlay = ShelfOverlay::Multiplayer;
-                                        } else { self.enter_multiplayer_menu(); }
-                                    },
-                                    Some(PauseRow::Cheats) if !linked && !relaunch => self.open_cheats(),
-                                    Some(PauseRow::Settings) if !relaunch =>
-                                        self.overlay = ShelfOverlay::PauseSettings { row: 0 },
-                                    _ => {}
-                                },
-                                97 => if !relaunch {
-                                    self.overlay = ShelfOverlay::None
-                                } else { set_message("Eject the cartridge to play solo.".into()); },
-                                _ => {}
-                            }
-                        }
-                    }
-                    return;
-                }
-                if self.game.is_some() && matches!(self.overlay, ShelfOverlay::PauseSettings { .. }
-                    | ShelfOverlay::PauseScreenSettings { .. }
-                    | ShelfOverlay::PauseGameplaySettings { .. }
-                    | ShelfOverlay::PauseEmulationSettings { .. }) {
-                    // The Screen hotkey (Hotkey + Y) again on the Screen
-                    // page: the slot slides down and the game resumes.
-                    let hotkey = self.controls.hotkeys.hotkey_button();
-                    if code == hotkey { self.screen_hotkey_held = pressed; }
-                    if pressed && self.screen_hotkey_held && code != hotkey && !self.screen_closing
-                        && matches!(self.overlay, ShelfOverlay::PauseScreenSettings { .. })
-                        && self.controls.hotkeys.action_for(true, code, false)
-                            == Some(crate::controls::Action::Screen) {
-                        self.screen_direct = true;
-                        self.screen_closing = true;
-                        return;
-                    }
-                    if pressed {
-                        match self.overlay {
-                            ShelfOverlay::PauseSettings { row } => match code {
-                                19 | 20 | 102 | 103 => self.overlay = ShelfOverlay::PauseSettings {
-                                    row: move_menu_row(row, code, self.pause_settings_rows().len(), self.menu_repeat_dispatch),
-                                },
-                                96 => {
-                                    let linked=self.game.as_ref().is_some_and(GameSession::linked);
-                                    self.overlay=match row {
-                                        0 => ShelfOverlay::PauseScreenSettings { row: 0 },
-                                        1 if !linked => ShelfOverlay::PauseGameplaySettings { row: 0 },
-                                        2 if !linked => ShelfOverlay::PauseEmulationSettings { row: 0 },
-                                        4 if !linked => {self.reset_game_emulation();
-                                            ShelfOverlay::PauseSettings { row }},
-                                        _ => ShelfOverlay::PauseSettings { row },
-                                    };
-                                },
-                                97 => self.overlay = ShelfOverlay::GameMenu {
-                                    row: self.game_menu_rows()
-                                        .iter().position(|item| *item==PauseRow::Settings).unwrap_or(0),
-                                },
-                                _ => {}
-                            },
-                            ShelfOverlay::PauseScreenSettings { row } => match code {
-                                // The slot is sliding down on the way out.
-                                _ if self.screen_closing => {}
-                                // L1 / R1: the picture one size up / down, for
-                                // every system (the game doesn't get them here).
-                                102 | 103 => if self.screen_page_sizes() {
-                                    self.step_screen_size(code == 102);
-                                },
-                                19 | 20 => self.overlay = ShelfOverlay::PauseScreenSettings {
-                                    row: move_menu_row(row,code,self.pause_screen_page_rows().len(), self.menu_repeat_dispatch),
-                                },
-                                21 | 22 => if let Some(key)=self.pause_screen_page_key(row) {
-                                    self.change_game_screen_or_gameplay(key,code==22);
-                                    // Shader keys can switch the core's own GBA Color.
-                                    // (Frame Blending acts between frames: a
-                                    // still picture can't show it.)
-                                    // The 3.0 systems' picture options too
-                                    // (Siham 2026-11-22): seen in the pause.
-                                    if matches!(key, 0..=3 | 21..=24 | 66..=69)
-                                        || Self::previewed_extra(key) {
-                                        // A Game Boy palette shows only once
-                                        // the game draws again (key 3).
-                                        self.redraw_paused_game(key == 3);
-                                    }
-                                },
-                                // Back: the slot slides down, then Settings.
-                                97 => self.screen_closing = true,
-                                _ => {}
-                            },
-                            ShelfOverlay::PauseGameplaySettings { row } => match code {
-                                19 | 20 | 102 | 103 => self.overlay = ShelfOverlay::PauseGameplaySettings {
-                                    row: move_menu_row(row,code,self.pause_gameplay().1.len(), self.menu_repeat_dispatch),
-                                },
-                                21 | 22 => if let Some(&key) = self.pause_gameplay().1.get(row) {
-                                    self.change_game_screen_or_gameplay(key,code==22)
-                                },
-                                97 => self.overlay = ShelfOverlay::PauseSettings { row: 1 },
-                                _ => {}
-                            },
-                            ShelfOverlay::PauseEmulationSettings { row } => match code {
-                                19 | 20 | 102 | 103 => self.overlay = ShelfOverlay::PauseEmulationSettings {
-                                    row: move_menu_row(row, code, self.pause_emulation_rows().len(), self.menu_repeat_dispatch),
-                                },
-                                21 | 22 => match self.pause_emulation().1.get(row).copied() {
-                                    Some(MOTION_KEY) => self.change_game_motion(code == 22),
-                                    Some(SUN_KEY) => self.change_game_sun(code == 22),
-                                    Some(key) => self.change_game_emulation(key, code == 22),
-                                    None => {}
-                                },
-                                97 => self.overlay = ShelfOverlay::PauseSettings { row: 2 },
-                                _ => {}
-                            },
-                            _ => {}
-                        }
-                    }
+                    // START remains the ONLY menu key on the carousel.
                     return;
                 }
 
-                if self.game.is_some() {
-                    // Defer SELECT to reserve chord handling, as in upstream Gestures.
-                    if code == 109 {
-                        if pressed {
-                            self.select_down_at = Some(Instant::now());
-                            self.select_chorded = false;
-                            self.select_forwarded = false;
-                            self.select_tap_frames = 0;
-                            self.buttons &= !ButtonMask::SELECT;
-                        } else {
-                            if self.select_down_at.take().is_some() && !self.select_chorded {
-                                if self.select_forwarded {
-                                    self.buttons &= !ButtonMask::SELECT;
-                                } else {
-                                    self.buttons |= ButtonMask::SELECT;
-                                    self.select_tap_frames = SELECT_TAP_FRAMES;
-                                }
-                            } else { self.buttons &= !ButtonMask::SELECT; }
-                            self.select_chorded = false;
-                            self.select_forwarded = false;
-                        }
-                        return;
-                    }
-                    if self.handle_select_chord(code, pressed) { return; }
-                    if pressed && self.select_down_at.is_some() && !self.select_chorded {
-                        self.select_forwarded = true;
-                        self.buttons |= ButtonMask::SELECT;
-                    }
-                    // Linked frames are ordered by both players. Never allow
-                    // local time travel or accelerated single-player frames.
-                    if self.game.as_ref().is_some_and(GameSession::linked)
-                        && (code == 104 || code == 105) { return; }
-                    // L3 opens PokeDaisy's quick menu, as in its own app.
-                    if code == 106 && self.pokedaisy_running() {
-                        if pressed { self.buttons |= ButtonMask::L3; }
-                        else { self.buttons &= !ButtonMask::L3; }
-                        return;
-                    }
-                    // Stick clicks (L3 / R3) set Boktai's sun, as in mGBA.
-                    if code == 106 || code == 107 {
-                        if pressed && self.game.as_ref().is_some_and(GameSession::solar) {
-                            self.nudge_sun(code == 107);
-                        } else if pressed && self.game.as_ref().is_some_and(GameSession::motion) {
-                            self.nudge_motion(code == 107);
-                        }
-                        return;
-                    }
-                    if code == 104 {
-                        self.rewind_key(pressed);
-                        return;
-                    }
-                    if code == 105 {
-                        self.fast_forward_key(pressed);
-                        return;
-                    }
-                    // GB/GBC: L1 = one size up, R1 = one size down
-                    // (Integer, Original Ratio, Stretch).
-                    // On GBA the shoulder buttons remain owned by the core.
-                    // SELECT+shoulder save/load is handled below and takes priority.
-                    // SNES and Mega Drive games use L/R themselves.
-                    // Systems > Controls can give L1/R1 another shortcut, or
-                    // make them buttons (then they reach the game below).
-                    // C / Z (six-button pads) take the same shortcuts.
-                    let cz_key = code == 98 || code == 101;
-                    // PokeDaisy: L1 / R1 are its companion's tabs (and the
-                    // GBA's shoulders); its views are SELECT + Up / Down.
-                    let pokedaisy_shoulder = !cz_key && self.pokedaisy_running();
-                    if self.buttons & ButtonMask::SELECT == 0 && !pokedaisy_shoulder
-                        && (code == 102 || code == 103 || cz_key) {
-                        use crate::controls::ShoulderRole as Role;
-                        let platform = self.current_cart_platform();
-                        let session = self.game.as_ref();
-                        let role = match session {
-                            Some(game) if game.has_layouts() =>
-                                if cz_key { game.cz_role() } else { game.shoulder_role() },
-                            _ if !cz_key && !matches!(platform, Platform::Gba | Platform::Snes | Platform::Md) =>
-                                Some(Role::ScreenSize),
-                            _ => None,
-                        };
-                        let linked = session.is_some_and(GameSession::linked);
-                        let first = code == 102 || code == 98;
-                        let shortcut = match role {
-                            Some(Role::ScreenSize) => Some(0),
-                            // A Link never loads or saves a state on its own.
-                            Some(Role::States) if linked => Some(-1),
-                            // L1 loads and R1 saves; C saves and Z loads.
-                            Some(Role::States) => Some(if first != cz_key { 102 } else { 103 }),
-                            Some(Role::Shader) => Some(if first { 97 } else { 96 }),
-                            Some(Role::Palette) => Some(if first { 104 } else { 105 }),
-                            _ => None,
-                        };
-                        if let Some(shortcut) = shortcut {
-                            if pressed {
-                                match shortcut {
-                                    0 => self.step_screen_size(first),
-                                    -1 => {}
-                                    other => self.shortcut(other),
-                                }
-                            }
-                            return;
-                        }
-                    }
-                    let mask = controls(code);
-                    if pressed {
-                        self.buttons |= mask;
-                        self.unseen_presses |= mask;
-                        self.held_releases &= !mask;
-                    } else if self.unseen_presses & mask != 0 {
-                        self.held_releases |= mask;
-                    } else {
-                        self.buttons &= !mask;
-                    }
-                    return;
-                }
                 if matches!(self.overlay, ShelfOverlay::Shelves { .. }) && matches!(code, 104 | 105) {
                     self.shelves_trigger(code, pressed);
                     return;
@@ -5383,16 +2537,6 @@ impl Engine {
                                         // Cart Studio's library page.
                                         Some(2) => if self.open_cart_library() { ShelfOverlay::CartLibrary }
                                             else { ShelfOverlay::Menu { row } },
-                                        Some(3) => {
-                                            // Keep Menu rendered behind the RA dialog until
-                                            // Android has actually shown it, just like Apps.
-                                            // Closing the native overlay immediately flashes
-                                            // the carousel before Dialog.show() is reached.
-                                            UI_ACTION.lock().unwrap_or_else(|e| e.into_inner())
-                                                .push_back(3);
-                                            self.external_pending = true;
-                                            ShelfOverlay::Menu { row }
-                                        },
                                         Some(48) => {
                                             UI_ACTION.lock().unwrap_or_else(|e| e.into_inner()).push_back(15);
                                             self.external_pending = true;
@@ -5564,10 +2708,7 @@ impl Engine {
                                 108 => self.overlay = ShelfOverlay::None,
                                 _ => {}
                             },
-                            ShelfOverlay::GameMenu { .. } | ShelfOverlay::Multiplayer |
-                            ShelfOverlay::PauseSettings { .. } | ShelfOverlay::PauseScreenSettings { .. } |
-                            ShelfOverlay::PauseGameplaySettings { .. } | ShelfOverlay::PauseEmulationSettings { .. } |
-                            ShelfOverlay::States | ShelfOverlay::Cheats { .. } | ShelfOverlay::None => {}
+                            ShelfOverlay::None => {}
                         }
                     }
                     return;
@@ -5634,38 +2775,20 @@ impl Engine {
                             // A 3.0 test cart goes in and stays seated: no
                             // core to start yet (3.0.0-cartes1).
                             self.inserted = true;
-                            self.prepared_rom = None;
-                            self.pending_game = None; self.screen_ready = None;
                             self.insert_started = Some(Instant::now());
-                            self.a_down_at = self.insert_started;
-                            self.fresh_launch = false;
                             set_message("No core yet for this test cart.".into());
                             return;
                         }
-                        // Splore without PICO-8 in the BIOS folder (taken out since): say so.
-                        96 if !self.inserted && self.shelves[self.active].carts
-                            .get(self.shelves[self.active].index)
-                            .is_some_and(|cart| core_selection::is_splore(&cart.rom.to_string_lossy()))
-                            && !PATHS.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
-                                .is_some_and(|(storage, _)| crate::pico8::installed(storage)) => {
-                            set_message(crate::pico8::MISSING.to_string());
-                        }
                         96 if !self.inserted && !self.shelves[self.active].carts.is_empty() => {
-                            self.load_selected_emulation();
                             self.inserted = true;
                             // A launch owns the CPU: the disk fill waits.
                             self.cart_render.stop_filling();
                             let selected = &self.shelves[self.active].carts[self.shelves[self.active].index];
                             let uri = selected.rom.to_string_lossy();
-                                        self.prepared_rom = None;
-                            self.pending_game = None; self.screen_ready = None;
                             self.insert_started = Some(Instant::now());
                             crate::frame_watch::insert_started();
-                            self.a_down_at = self.insert_started;
-                            self.fresh_launch = false;
-                            // ROM files, and Splore (no file: Android hands the
-                            // core a stand-in, MainActivity.loadGameFromSaf).
-                            if uri.starts_with("content://") || core_selection::is_splore(&uri) {
+                            // ROM files, which Android hands to the game's emulator.
+                            if uri.starts_with("content://") {
                                 let uri = uri.into_owned();
                                 let platform = selected.platform;
                                 *LAUNCH_CORE.lock().unwrap_or_else(|e| e.into_inner()) =
@@ -5690,22 +2813,15 @@ impl Engine {
                             }
                             if self.inserted { crate::frame_watch::cancel(); }
                             self.inserted = false;
-                            self.a_down_at = None;
-                            self.fresh_launch = false;
                             self.awaiting_game = false;
-                            self.prepared_rom = None;
-                            self.pending_game = None; self.screen_ready = None;
                             self.requested_uri = None;
-                                        *REQUEST.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                            *REQUEST.lock().unwrap_or_else(|e| e.into_inner()) = None;
                             return;
                         }
                         _ => {}
                     }
                 }
                 if code == 96 && !pressed {
-                    if let Some(when) = self.a_down_at.take() {
-                        self.fresh_launch = when.elapsed().as_millis() >= 400;
-                    }
                     return;
                 }
                 let ms = self.born.elapsed().as_millis() as u64;
@@ -5773,8 +2889,7 @@ impl Engine {
     /// One arrived label onto its cart, when no game is on or starting and
     /// the shelf has been still a moment (its face is drawn on this thread).
     fn relabel_one(&mut self) {
-        if self.relabel.is_empty() || self.game.is_some() || self.inserted || self.awaiting_game
-            || self.pending_game.is_some()
+        if self.relabel.is_empty() || self.inserted || self.awaiting_game
             || self.shelves.get(self.active).is_some_and(|s| s.is_scrolling())
             || self.last_cart_navigation.elapsed() < Duration::from_millis(250)
             // Nor while a cart flies to or from Cart Studio.
@@ -5814,8 +2929,7 @@ impl Engine {
         // A cartridge transition needs the selected face, not a second
         // unrelated upload in the same frame. Keep the existing 2ms budget
         // and all requests/ordering; only defer one ready face to next frame.
-        let cart_transition = self.inserted || self.progress > 0.0
-            || self.exiting_screen || self.eject_hold_remaining > 0.0;
+        let cart_transition = self.inserted || self.progress > 0.0;
         let limit=if cart_transition { 1 } else { 2 };
         let upload_started=Instant::now();
         let mut uploads=0u32;
@@ -5876,8 +2990,7 @@ impl Engine {
                 .filter(|index| self.shelves[shelf_id].face(*index).is_none()).count() as u32
         } else { 0 };
         crate::frame_watch::labels_frame(uploads, blank);
-        if quiet && self.last_cart_navigation.elapsed() >= DISK_FILL_AFTER
-            && self.cart_render.is_idle() && self.game.is_none() {
+        if quiet && self.last_cart_navigation.elapsed() >= DISK_FILL_AFTER && self.cart_render.is_idle() {
             self.fill_disk_cache();
         }
         // Priorities are recomputed every frame, so a rapid D-pad or L1/R1
@@ -6033,116 +3146,7 @@ impl Engine {
         }
     }
 
-    fn ensure_ra_service(&mut self) {
-        if self.ra_signing_out || self.ra_service.is_some() { return; }
-        let root = PATHS.lock().unwrap_or_else(|e| e.into_inner())
-            .as_ref().map(|(root, _)| root.clone());
-        if let Some(root) = root {
-            // Explicit opt-in from the Android account login. Never start RA
-            // until an actual private config exists.
-            if root.join("Config/retroachievements.toml").is_file() {
-                // Unlocks and their sending, in the player's exported logs.
-                slot_achievements::journal_to(|line| crate::journal('I', line));
-                self.ra_service = Some(slot_achievements::Service::start(root));
-            }
-        }
-    }
 
-    fn prepare_game_core(&mut self, local: &str) {
-        let paths = PATHS.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        if let Some((storage, library)) = paths {
-            let uri = self.requested_uri.as_deref().unwrap_or_default();
-            let platform = self.shelves[self.active].carts
-                .get(self.shelves[self.active].index)
-                .map_or(Platform::Gba, |cart|cart.platform);
-            let mut core = core_selection::selected_for(&storage, uri, platform);
-            if core == Core::Gambatte && crate::game::gambatte_cannot_run(Path::new(local)) {
-                crate::game::log_launch_timing("MBC7 tilt cartridge: mGBA instead of Gambatte");
-                core = Core::Mgba;
-            }
-            if core == Core::Gpsp && crate::game::gpsp_cannot_run(Path::new(local)) {
-                crate::game::log_launch_timing("Sensor cartridge: mGBA instead of gpSP");
-                core = Core::Mgba;
-            }
-            let core_file = library.join(format!("lib{}_libretro.so", core.as_str()));
-            // The core sees a cached copy, never the cart's name.
-            crate::pico8::set_splore(core == Core::Pico8 && core_selection::is_splore(uri));
-            // First game still wakes RA if the asynchronous SAF scan has not run.
-            // Perform this mutable operation BEFORE borrowing rom_stem.
-            // GBA, GB and GBC use the verified per-console memory maps.
-            self.ensure_ra_service();
-            let rom_stem = self.shelves[self.active].carts
-                .get(self.shelves[self.active].index)
-                .map_or("", |cart| cart.stem.as_str());
-            // The game isn't running yet: PokeDaisy's own defaults (cart_globals
-            // gives them once it is) for the palette and colours it starts with.
-            let mut effective_settings = self.cart_globals();
-            if core == Core::PokeDaisy { effective_settings.apply_pokedaisy_defaults(platform); }
-            if let Some(profile) = self.game_emulation {
-                profile.apply_visual_and_gameplay(&mut effective_settings, platform);
-            }
-            // The 3.0 options this game starts with: its own, else its system's.
-            crate::settings::CoreExtras::store(&effective_settings);
-            let started = Instant::now();
-            let resume_preference = NEXT_RESUME_MODE.swap(-1, Ordering::AcqRel);
-            let wants_state = match resume_preference {
-                0 => false, 1 => true,
-                _ => effective_settings.eject_save && !self.fresh_launch,
-            };
-            match GameSession::open(Path::new(local), &core_file, &storage,
-                core, platform, wants_state,
-                rom_stem, effective_settings.gb_palettes.then(|| effective_settings.palette_name()),
-                effective_settings.shader_for(platform)
-                    .core_colour(effective_settings.colour_for(platform)),
-                self.ra_service.as_ref()) {
-                Ok(session) => {
-                    self.link_identity = if platform == Platform::Gba {
-                        crate::link_rom::identify(Path::new(local)).ok()
-                    } else if platform.handheld() {
-                        crate::link_rom::identify_gb(Path::new(local)).ok()
-                    } else {
-                        crate::link_rom::identify_home(Path::new(local)).ok()
-                    };
-                    self.link_mode_override = None;
-                    // Create libretro on the same GL thread, but defer audio
-                    // and CRT presentation until Slot's seated hold completes.
-                    crate::game::log_launch_timing(&format!(
-                        "Core prepared: {}ms loading, {}ms since A",
-                        started.elapsed().as_millis(),
-                        self.insert_started.map_or(0, |at| at.elapsed().as_millis())
-                    ));
-                    // Keep launch bookkeeping INSIDE the cartridge seated
-                    // hold, not the first visible gameplay frame. Recording
-                    // the selected game performs synchronous focus/Recents
-                    // writes and can rebuild the carousel rack on the GL
-                    // thread. That caused avoidable work right when the CRT
-                    // first switched on. A failed core launch never reaches
-                    // this point, so failed games are not recorded.
-                    let cheats_on = session.cheats().len();
-                    if cheats_on > 0 {
-                        set_message(if cheats_on == 1 { "1 cheat on".into() }
-                            else { format!("{cheats_on} cheats on") });
-                    }
-                    self.pending_game = Some(session);
-                    self.screen_ready = None;
-                    let recents_started = Instant::now();
-                    self.record_recent();
-                    crate::game::log_launch_timing(&format!(
-                        "Recents staged during cartridge hold: {}ms",
-                        recents_started.elapsed().as_millis()));
-                }
-                Err(error) => {
-                    set_error_message(&format!("Couldn't start {}.", core.text()), &error);
-                    self.inserted = false;
-                    self.requested_uri = None;
-                }
-            }
-        } else {
-            set_message("Choose your ROM folder first.".into());
-            self.inserted = false;
-            self.requested_uri = None;
-        }
-    }
 
     /// A row label at `scale` (fit_scales), centred on the row.
     fn text_scaled(&self, index: usize, x: f32, y: f32, scale: f32,
@@ -6179,1207 +3183,42 @@ impl Engine {
         }
     }
 
-    /// The selected cart is a GBA Video one (game code M...).
-    fn playing_video(&self) -> bool {
-        self.shelves[self.active].carts.get(self.shelves[self.active].index)
-            .is_some_and(carousel_delete::is_gba_video)
-    }
-    /// The global Settings the selected cart starts from: a GBA Video
-    /// cart's own Screen in place of the GBA one.
-    fn cart_globals(&self) -> crate::settings::Settings {
-        if self.playing_video() { return self.settings.as_gba_video(); }
-        let mut globals = self.settings.clone();
-        if self.pokedaisy_running() { globals.apply_pokedaisy_defaults(self.current_cart_platform()); }
-        globals
-    }
-    /// Whether the running game's system has Multiplayer at all.
-    fn multiplayer_offered(&self) -> bool {
-        multiplayer_offered(self.current_cart_platform()) && !self.pokedaisy_running()
-            && self.game.as_ref().map_or(true, |game| core_has_multiplayer(game.core_kind()))
-    }
 
-    /// The Game Menu's rows for the game played.
-    fn game_menu_rows(&self) -> &'static [PauseRow] {
-        let linked = self.game.as_ref().is_some_and(GameSession::linked);
-        let relaunch = self.game.as_ref().is_some_and(GameSession::requires_relaunch);
-        pause_rows_with(linked, relaunch, self.multiplayer_offered(),
-            self.game.as_ref().map_or(false, |g| core_cheats_offered(self.current_cart_platform(), g.core_kind())))
-    }
 
-    /// The cart played is an American release: (USA) or (U) in its name,
-    /// or a TurboGrafx-16 folder.
-    fn american_cart(&self) -> bool {
-        self.shelves[self.active].carts.get(self.shelves[self.active].index)
-            .is_some_and(|cart| video_mode::american_name(&cart.stem)
-                || cart.rom.to_string_lossy().to_ascii_lowercase().contains("tg16"))
-    }
 
-    fn current_cart_platform(&self) -> Platform {
-        self.shelves[self.active].carts
-            .get(self.shelves[self.active].index)
-            .map_or(Platform::Gba, |cart| cart.platform)
-    }
 
-    /// Distinct screen ratios for the actual game, including vertical
-    /// WonderSwan / Lynx games and a home console's changing resolution.
-    fn game_screen_modes(&self) -> video_mode::ModeChoices {
-        let (platform, panel) = (self.current_cart_platform(), panel_size());
-        // The native 3:2 GBA canvas already draws one full-screen picture.
-        if platform == Platform::Gba && !fitted_canvas() {
-            return video_mode::ModeChoices { integer_ratio: true, ratio_stretch: true };
-        }
-        match self.game.as_ref() {
-            Some(session) if !platform.handheld() && session.display_aspect().is_finite()
-                && session.display_aspect() > 0.0 && session.frame_size().0 > 0
-                && session.frame_size().1 > 0 => video_mode::home_mode_choices(platform,
-                    session.display_aspect(), session.frame_size(), self.game_square(), panel),
-            _ => video_mode::mode_choices(platform, panel),
-        }
-    }
 
-    /// The screen [session]'s game starts with: its screen size, chosen
-    /// once from the core's first geometry (later frame changes update the
-    /// fit, not the size), PokeDaisy's view and Intro. Reads the game's
-    /// files.
-    fn screen_settings(&self, session: &GameSession) -> ScreenReady {
-        let name = self.shelves[self.active].carts
-            .get(self.shelves[self.active].index)
-            .map_or("", |cart| cart.stem.as_str());
-        let platform = self.current_cart_platform();
-        let square = video_mode::square_game(platform, panel_size(), session.square_listed());
-        let frame = video_mode::launch_frame(platform, session.frame_size(), square, session.fps < 55.0);
-        let paths = PATHS.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        let root = paths.as_ref().map(|(root, _)| root.as_path());
-        let mode = match root {
-            None => video_mode::game_default_mode(platform, panel_size(), square, frame)
-                .at_launch(platform, panel_size()),
-            Some(root) => video_mode::video_mode_for(root, name, platform, panel_size(), square, frame),
-        };
-        let source = root.map_or("auto", |root| video_mode::video_mode_source(root, name, platform));
-        let view = root.map_or_else(Default::default, |root| crate::pokedaisy_view::view_for(root, name));
-        let intro = root.is_none_or(|root| crate::pokedaisy_view::intro_expands(root, name));
-        ScreenReady { mode, source, frame, square, view, intro }
-    }
 
-    /// While the cart is seated (3.2 perf): the coming game's screen
-    /// settings are read, and its shader compiled and its pictures (paper,
-    /// dot matrix) loaded, so its screen goes on without that work. Nothing
-    /// is applied: the screen still goes on as before (apply_video_geometry).
-    fn ready_coming_screen(&mut self) {
-        if self.screen_ready.is_some() { return; }
-        let Some(session) = self.pending_game.as_ref() else { return };
-        let started = Instant::now();
-        let ready = self.screen_settings(session);
-        let pokedaisy = session.core_kind() == Core::PokeDaisy;
-        let effect = self.game_effect_for(ready.mode, pokedaisy);
-        let lcd = if pokedaisy { crate::settings::POKEDAISY_LCD_EFFECT }
-            else { self.game_lcd_effect(self.current_cart_platform()) };
-        self.screen_ready = Some(ready);
-        use slot_gfx::ScreenEffect as E;
-        if matches!(effect, E::Simpletex | E::SimpletexGba) && !self.gpu.has_paper() {
-            if let Some((size, rgba)) = shader_texture(PAPER_PNG) { self.gpu.set_paper(size, &rgba); }
-        }
-        if matches!(effect, E::DotMatrix | E::DotMatrixColour) && !self.gpu.has_dot_background() {
-            if let Some((size, rgba)) = shader_texture(DOT_MATRIX_PNG) { self.gpu.set_dot_background(size, &rgba); }
-        }
-        let shader_at = Instant::now();
-        self.gpu.prepare_screen_effect(effect, lcd.gpu());
-        crate::game::log_launch_timing(&format!(
-            "Coming screen ready while seated: {}ms ({effect:?}, shader {}ms)",
-            started.elapsed().as_millis(), shader_at.elapsed().as_millis()));
-    }
 
-    fn apply_video_geometry(&mut self) {
-        let platform = self.current_cart_platform();
-        if let Some(frame) = self.game.as_ref()
-            .filter(|session| session.core_kind() == Core::PokeDaisy)
-            .map(GameSession::frame_size) {
-            // PokeDaisy draws its own canvas at the panel's shape (EXPAND,
-            // the companion): the whole screen, no bezel.
-            self.gpu.set_picture(slot_gfx::WHOLE_TEXTURE);
-            self.gpu.set_game_source_rect(slot_gfx::WHOLE_TEXTURE);
-            self.gpu.set_game_fit(video_mode::pokedaisy_fit(self.pokedaisy_view, platform,
-                self.video_mode, frame));
-            self.gpu.set_game_top(false);
-            self.apply_game_look();
-            return;
-        }
-        if !platform.handheld() {
-            let aspect = self.game.as_ref().map_or(4.0 / 3.0, GameSession::display_aspect);
-            self.gpu.set_picture(slot_gfx::WHOLE_TEXTURE);
-            self.gpu.set_game_source_rect(slot_gfx::WHOLE_TEXTURE);
-            let frame = self.game.as_ref().map_or((256, 224), GameSession::frame_size);
-            self.gpu.set_game_fit(video_mode::home_fit(platform, self.video_mode, aspect,
-                frame, self.game_square()));
-            self.gpu.set_game_top(self.picture_top);
-            self.apply_game_look();
-            return;
-        }
-        self.gpu.set_game_fit(slot_gfx::Fit::Canvas);
-        let (w, h) = platform.picture();
-        let x = (slot_gfx::SRC_W - w) as f32 / (2 * slot_gfx::SRC_W) as f32;
-        let y = (slot_gfx::SRC_H - h) as f32 / (2 * slot_gfx::SRC_H) as f32;
-        let x2 = 1.0 - x;
-        let y2 = 1.0 - y;
-        self.gpu.set_picture([x, y, x2, y2]);
-        if fitted_canvas() {
-            // Off the 3:2 KONKR each size is laid out on the real panel.
-            let panel = panel_size();
-            let [px, py, pw, ph] = video_mode::picture_rect(platform, self.video_mode, panel);
-            let py = if self.picture_top { 0.0 } else { py };
-            let (sx, sy) = (slot_gfx::out_w() as f32 / panel.0 as f32,
-                OUT_H as f32 / panel.1 as f32);
-            self.gpu.set_game_area([px * sx, py * sy, pw * sx, ph * sy]);
-            self.gpu.set_game_source_rect(video_mode::picture_source(platform));
-        } else {
-            self.gpu.set_game_area(slot_gfx::default_area());
-            self.gpu.set_game_source_rect(video_mode::source_rect(platform, self.video_mode));
-        }
-        self.apply_game_look();
-    }
 
-    /// Square pixels for the game played (video_mode::square_game).
-    fn game_square(&self) -> bool {
-        video_mode::square_game(self.current_cart_platform(), panel_size(),
-            self.game.as_ref().is_some_and(GameSession::square_listed))
-    }
 
-    fn set_video_mode(&mut self, mode: VideoMode) {
-        if self.video_mode == mode
-            || (self.current_cart_platform() == Platform::Gba && !fitted_canvas()) {
-            return;
-        }
-        self.video_mode = mode;
-        self.apply_video_geometry();
-        let name = self.shelves[self.active].carts
-            .get(self.shelves[self.active].index)
-            .map_or("", |cart| cart.stem.as_str());
-        if let Some((root, _)) = PATHS.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
-            if let Err(err) = video_mode::write_video_mode(root, name, mode) {
-                set_error_message("Couldn't save the screen size.", &err);
-            }
-        }
-    }
 
-    /// Merge this ROM+core's optional visual/gameplay overrides on top of
-    /// globally persisted Settings without mutating them or another ROM.
-    fn game_settings(&self) -> crate::settings::Settings {
-        let mut effective = self.cart_globals();
-        if let Some(profile) = self.game_emulation {
-            profile.apply_visual_and_gameplay(&mut effective, self.current_cart_platform());
-        }
-        effective
-    }
-    /// Frame Blending, LCD Effect and Dither Blending of the game played:
-    /// its own when changed in game, else the system's (Siham 2026-11-10).
-    /// Read every frame, so without cloning the settings.
-    fn game_blending(&self, platform: Platform) -> crate::settings::Blending {
-        if self.playing_video() { return crate::settings::Blending::Off; }
-        self.game_emulation.and_then(|p| p.blending_override)
-            .unwrap_or_else(|| if self.pokedaisy_running() { crate::settings::Blending::Off }
-                else { self.settings.blending_for(platform) })
-    }
-    fn game_lcd_effect(&self, platform: Platform) -> crate::settings::LcdEffect {
-        if Settings::lcd_effect_key(platform).is_none() || self.playing_video() {
-            return crate::settings::LcdEffect::Off;
-        }
-        self.game_emulation.and_then(|p| p.lcd_effect_override)
-            .unwrap_or_else(|| if self.pokedaisy_running() { crate::settings::POKEDAISY_LCD_EFFECT }
-                else { self.settings.lcd_effect_for(platform) })
-    }
-    fn game_dither(&self) -> bool {
-        self.game_emulation.and_then(|p| p.dither_override)
-            .unwrap_or(self.settings.dither_blend_md)
-    }
-    fn live_game_options(&self) -> LiveGameOptions {
-        LiveGameOptions::from_profile(&self.settings, self.game_emulation)
-    }
-    fn game_shader(&self) -> crate::settings::Shader {
-        self.game_settings().shader_for(self.current_cart_platform())
-    }
-    /// The game's shader and what it needs: Simpletex's paper, Dot
-    /// Matrix's grain and the game's palette, the system's LCD Effect
-    /// (with the accelerometer for Sunlight Shimmer).
-    fn apply_game_look(&mut self) {
-        use slot_gfx::ScreenEffect as E;
-        let effect = self.game_effect();
-        if matches!(effect, E::Simpletex | E::SimpletexGba) && !self.gpu.has_paper() {
-            if let Some((size, rgba)) = shader_texture(PAPER_PNG) { self.gpu.set_paper(size, &rgba); }
-        }
-        if matches!(effect, E::DotMatrix | E::DotMatrixColour) {
-            if !self.gpu.has_dot_background() {
-                if let Some((size, rgba)) = shader_texture(DOT_MATRIX_PNG) {
-                    self.gpu.set_dot_background(size, &rgba);
-                }
-            }
-            self.gpu.set_dot_palette(dot_matrix_colours(&self.game_settings()));
-        }
-        let upscaler = if self.playing_video() {
-            self.game_settings().upscaler_gbav.gpu()
-        } else { slot_gfx::Upscaler::Off };
-        self.gpu.set_upscaler(upscaler);
-        self.gpu.set_screen_effect(effect);
-        let lcd = if self.pokedaisy_menu && self.pokedaisy_running() {
-            crate::settings::LcdEffect::Off
-        } else { self.game_lcd_effect(self.current_cart_platform()) };
-        self.gpu.set_lcd_effect(lcd.gpu());
-        // A home console's Vignette and Curvature, over every shader.
-        let crt = if self.playing_video() || self.pokedaisy_running() { (0, 0) } else {
-            let (view, platform) = (self.game_settings(), self.current_cart_platform());
-            (view.crt_look(platform, false), view.crt_look(platform, true))
-        };
-        // The line's level: Vignette below 0 GDV Mini Ultra's, Curvature
-        // crt-pi's barrel; above 0 crt-royale's (+5 its own look).
-        let (vignette, curvature) = (crate::settings::crt_level(crt.0), crate::settings::crt_level(crt.1));
-        self.gpu.set_crt(f32::from(vignette) / 10.0, f32::from(curvature) / 10.0);
-        let sunlight = lcd == crate::settings::LcdEffect::Sunlight && self.game.is_some();
-        if sunlight != self.tilt_on {
-            self.tilt_on = sunlight;
-            self.tilt.reset();
-            self.gpu.set_light(0.5, 0.5);
-            slot_retro::sensors::set_tilt_wanted(sunlight);
-        }
-    }
-    fn game_effect(&self) -> slot_gfx::ScreenEffect {
-        self.game_effect_for(self.video_mode, self.pokedaisy_running())
-    }
 
-    /// The game's shader in [mode], PokeDaisy's or another core's.
-    fn game_effect_for(&self, mode: VideoMode, pokedaisy: bool) -> slot_gfx::ScreenEffect {
-        // PokeDaisy's companion: its own drawing, no shader.
-        // Its canvas is a whole multiple of the screen on most panels, not
-        // all: Sharp Bilinear keeps every pixel the same size (the same
-        // picture where the multiple is whole).
-        if pokedaisy {
-            let effect = video_mode::screen_effect(self.game_shader(),
-                self.current_cart_platform(), mode);
-            return if self.pokedaisy_menu || effect == slot_gfx::ScreenEffect::None {
-                slot_gfx::ScreenEffect::SharpBilinear
-            } else { effect };
-        }
-        let effect = video_mode::screen_effect(self.game_shader(),
-            self.current_cart_platform(), mode);
-        // Off the KONKR Original Ratio is rarely a whole multiple of the
-        // picture: keep every pixel the same size, as on the KONKR.
-        let platform = self.current_cart_platform();
-        let uneven = fitted_canvas() && mode != VideoMode::Stretch
-            && !video_mode::whole_scale(platform,
-                video_mode::picture_rect(platform, mode, panel_size()));
-        // An upscaled GBA Video picture is already smooth.
-        let upscaled = self.playing_video()
-            && self.game_settings().upscaler_gbav != crate::settings::Upscaler::Off;
-        if effect == slot_gfx::ScreenEffect::None && !upscaled
-            && (uneven || !whole_game_scale(panel_size())) {
-            slot_gfx::ScreenEffect::SharpBilinear
-        } else { effect }
-    }
 
-    /// The top banner naming the new screen size.
-    /// One screen size up (Integer -> Original Ratio -> Stretch) or down,
-    /// with its banner. GBA on the KONKR has a single size.
-    fn step_screen_size(&mut self, bigger: bool) {
-        if self.pokedaisy_running() {
-            self.step_pokedaisy_view(bigger);
-            return;
-        }
-        let choices = self.game_screen_modes();
-        let mode = choices.step(self.video_mode, bigger);
-        if mode == choices.canonical(self.video_mode) { return; }
-        self.set_video_mode(mode);
-        if self.video_mode != mode { return; }
-        self.hud.toast(self.video_mode_toast(), self.born.elapsed().as_millis() as u64);
-        self.tell_hidden_bezel();
-    }
 
-    /// The game played runs on PokeDaisy.
-    fn pokedaisy_running(&self) -> bool {
-        self.game.as_ref().is_some_and(|session| session.core_kind() == Core::PokeDaisy)
-    }
 
-    /// ZOOM, EXPAND, ORIGINAL in place of the screen sizes: PokeDaisy lays
-    /// out its own canvas. Kept for this game.
-    fn step_pokedaisy_view(&mut self, up: bool) {
-        use crate::pokedaisy_view::View;
-        let steps = self.pokedaisy_zoom_steps();
-        let shown = self.pokedaisy_view.within(steps);
-        let view = shown.step(up, steps);
-        if view == shown { return; }
-        if let Some(game) = self.game.as_mut() { game.set_pokedaisy_view(view); }
-        self.keep_pokedaisy_view(view);
-        self.hud.toast(match view {
-            View::Zoom(step) => Toast::ScreenZoom(step),
-            View::Expand => Toast::ScreenExpand,
-            View::Original => Toast::ScreenOriginal,
-        }, self.born.elapsed().as_millis() as u64);
-        // A held game (the Screen page) shows it at once.
-        if !matches!(self.overlay, ShelfOverlay::None) { self.redraw_paused_game(false); }
-    }
 
-    /// The view this game shows from now on, kept for it (from SELECT +
-    /// Up / Down, the Screen page or PokeDaisy's companion).
-    fn keep_pokedaisy_view(&mut self, view: crate::pokedaisy_view::View) {
-        self.pokedaisy_view = view;
-        let name = self.shelves[self.active].carts
-            .get(self.shelves[self.active].index)
-            .map_or("", |cart| cart.stem.as_str());
-        if let Some((root, _)) = PATHS.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
-            if let Err(err) = crate::pokedaisy_view::write_view(root, name, view) {
-                set_error_message("Couldn't save the screen size.", &err);
-            }
-        }
-    }
 
-    /// INTRO: ORIGINAL or EXPAND for this game's start-up screens, kept for
-    /// it. The core takes it at its next frame.
-    fn toggle_pokedaisy_intro(&mut self) {
-        let expand = !self.pokedaisy_intro;
-        self.pokedaisy_intro = expand;
-        if let Some(game) = self.game.as_mut() { game.set_pokedaisy_intro(expand); }
-        let name = self.shelves[self.active].carts
-            .get(self.shelves[self.active].index)
-            .map_or("", |cart| cart.stem.as_str());
-        if let Some((root, _)) = PATHS.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
-            if let Err(err) = crate::pokedaisy_view::write_intro(root, name, expand) {
-                set_error_message("Couldn't save the intro setting.", &err);
-            }
-        }
-    }
 
-    /// ZOOM's steps for the game played on this panel, as PokeDaisy has them.
-    fn pokedaisy_zoom_steps(&self) -> u8 {
-        crate::pokedaisy_view::zoom_steps(panel_size(),
-            crate::pokedaisy_view::game_frame(self.current_cart_platform()))
-    }
 
-    fn video_mode_toast(&self) -> Toast {
-        match self.game_screen_modes().canonical(self.video_mode) {
-            VideoMode::Actual => Toast::ScreenInteger,
-            VideoMode::Aspect => Toast::ScreenRatio,
-            VideoMode::Stretch => Toast::ScreenStretch,
-        }
-    }
 
-    /// A short Android message when the chosen bezel can't frame this size.
-    fn tell_hidden_bezel(&self) {
-        if self.current_cart_platform() == Platform::Gba {return;}
-        if !video_mode::bezel_offered(self.current_cart_platform(),panel_size()) {return;}
-        let bezel=self.game_settings().bezel_for(self.current_cart_platform());
-        if let Some(message)=video_mode::bezel_hidden_message(bezel,self.video_mode) {
-            set_message(message.into());
-        }
-    }
 
-    /// The home console's display aspect and frame size, for its overlay.
-    fn home_shape(&self) -> (f32, (u32, u32)) {
-        let platform = self.current_cart_platform();
-        self.game.as_ref().map_or((4.0 / 3.0, (256, 224)), |session| (
-            video_mode::home_aspect(platform, session.display_aspect(), session.frame_size(),
-                self.game_square()),
-            video_mode::logical_frame(platform, session.frame_size())))
-    }
 
-    /// Native 3:2 KONKR: GBA fills the panel and has no overlay. GB/GBC
-    /// keep the official 720x480 slot. bezel; every system has Watomsk's
-    /// overlays, placed by video_mode::watomsk_fit for the real panel (the
-    /// picture moves to the top when his logo goes under it). A bezel that
-    /// can't frame the screen size is hidden, and the setting is kept.
-    /// Returns the texture and the canvas rect it covers.
-    fn game_bezel(&mut self) -> Option<(slot_gfx::TexId, [f32; 4])> {
-        use crate::settings::Bezel;
-        use video_mode::WatomskFit;
-        // PokeDaisy fills the screen itself: no bezel, no overlay.
-        if self.game.as_ref().is_some_and(|session| session.core_kind() == Core::PokeDaisy) {
-            return None;
-        }
-        let platform=self.current_cart_platform();
-        // AUTO: the Neo Geo Pocket Color or WonderSwan Color logo for a
-        // Color game, the plain one otherwise.
-        let colour=self.game.as_ref().is_some_and(GameSession::colour);
-        let bezel=match self.game_settings().bezel_for(platform) {
-            Bezel::NgpAuto=>if colour {Bezel::NgpColor} else {Bezel::Ngp},
-            Bezel::WsAuto=>if colour {Bezel::WsColor} else {Bezel::Ws},
-            // PC Engine AUTO: TurboGrafx-16 for an American HuCard.
-            Bezel::PceAuto=>if self.american_cart() {Bezel::TurboGrafx} else {Bezel::PcEngine},
-            bezel=>bezel,
-        };
-        let panel=panel_size();
-        let fit=video_mode::watomsk_fit(bezel,platform,self.video_mode,panel,self.home_shape());
-        let top=matches!(fit,Some(WatomskFit::Band(_)|WatomskFit::Own(slot_ui::own_overlay::Place::Band,_)));
-        if top!=self.picture_top {
-            self.picture_top=top;
-            self.apply_video_geometry();
-        }
-        let whole=[0.0,0.0,slot_gfx::out_w() as f32,OUT_H as f32];
-        let rect=|r: [f32; 4]| r.map(|v| v.round() as i32);
-        let (key,rgba)=if bezel==Bezel::Default {
-            if !video_mode::bezel_fits(bezel,self.video_mode) ||
-                !matches!(platform,Platform::Gb|Platform::Gbc) {return None;}
-            if !fitted_canvas() {
-                let tex=if platform==Platform::Gb {self.gb_bezel_tex} else {self.gbc_bezel_tex};
-                // Bezels frame the 3:2 game frame, wherever it sits.
-                return Some((tex,slot_gfx::default_area()));
-            }
-            if !video_mode::bezel_has_room(bezel,platform,panel) {return None;}
-            let window=video_mode::bezel_window(bezel,platform,panel);
-            let key=(bezel,platform,panel,rect(window));
-            if let Some((tex,fitted))=self.fitted_bezel {
-                if fitted==key {return Some((tex,whole));}
-            }
-            use slot_ui::{bitmaps, fit_overlay::{fit_overlay, slot_bezel_sized}};
-            let (master,mw,mh)=slot_ui::decode_png(bitmaps::bezel_master(platform==Platform::Gbc))?;
-            (key,fit_overlay(&slot_bezel_sized(&master,(mw,mh)),panel,window))
-        } else {
-            let fit=fit?;
-            let key=(bezel,platform,panel,rect(match fit {
-                WatomskFit::Side(_,r)|WatomskFit::Band(r)|WatomskFit::Own(_,r)=>r,
-            }));
-            // On the KONKR the 3:2 game frame is the whole panel.
-            let area=if fitted_canvas() {whole} else {slot_gfx::default_area()};
-            if let Some((tex,fitted))=self.fitted_bezel {
-                if fitted==key {return Some((tex,area));}
-            }
-            use slot_ui::{watomsk, own_overlay, fit_overlay::{fit_band, fit_overlay}};
-            let rgba=match fit {
-                WatomskFit::Side(shape,window)=>{
-                    let side=watomsk::side(bezel.watomsk()?,shape)?;
-                    fit_overlay(&side.art(),panel,window)
-                }
-                WatomskFit::Band(pic)=>{
-                    let band=watomsk::band(bezel.watomsk()?)?;
-                    fit_band(&band.art(),panel,pic)
-                }
-                WatomskFit::Own(place,pic)=>own_overlay::draw(bezel.own(colour)?,place,panel,pic)?,
-            };
-            let tex=self.bezel_texture(panel,&rgba);
-            self.fitted_bezel=Some((tex,key));
-            return Some((tex,area));
-        };
-        let tex=self.bezel_texture(panel,&rgba);
-        self.fitted_bezel=Some((tex,key));
-        Some((tex,whole))
-    }
 
-    fn bezel_texture(&mut self, panel: (u32, u32), rgba: &[u8]) -> slot_gfx::TexId {
-        match self.fitted_bezel {
-            Some((tex,_)) => { self.gpu.update_texture(tex,panel.0,panel.1,rgba); tex }
-            None => self.gpu.create_texture(panel.0,panel.1,rgba),
-        }
-    }
 
-    // The Bezel row shows only where an overlay can appear on this panel
-    // (video_mode::bezel_offered): not GBA on the KONKR, not the Game Boys
-    // on near-square screens, not NES/SNES on 4:3 or narrower.
-    fn screen_rows(platform: Platform)-> &'static [usize] {
-        Self::screen_rows_on(platform,panel_size())
-    }
-    fn screen_rows_on(platform: Platform, panel: (u32,u32))-> &'static [usize] {
-        let bezel=video_mode::bezel_offered(platform,panel);
-        // A system whose shape the panel already has offers no Screen Size,
-        // in game as on its Settings page (Siham 2026-11-21), when Integer
-        // is that whole screen too (issue #140, 2026-11-29).
-        let fits=!video_mode::sizes_offered(platform,panel);
-        match (platform,bezel) {
-            // Dmussi fork: played in another app, nothing of slot.'s to set.
-            (Platform::Nds|Platform::N3ds | Platform::Psx | Platform::N64 | Platform::Psp | Platform::Dc | Platform::Gc,..)=>&[],
-            (Platform::Snes|Platform::Md|Platform::Ws|Platform::Lynx,false) if fits=>&[124],
-            (Platform::Snes|Platform::Md|Platform::Ws|Platform::Lynx,true) if fits=>&[124,90],
-            // The Pokemon mini has no Shader: its LCD Filter is the core's
-            // own (Siham 2026-11-22), in the rows after these.
-            (Platform::Pokemini,false) if fits=>&[],
-            (Platform::Pokemini,true) if fits=>&[90],
-            (Platform::Pokemini,false)=>&[120],
-            (Platform::Pokemini,true)=>&[120,90],
-            (Platform::Gba,false)=>&[34,29],
-            (Platform::Gba,true)=>&[34,29,90],
-            (Platform::Gbc,false)=>&[88,29],
-            (Platform::Gbc,true)=>&[88,29,90],
-            // No Color Correction row: a Game Boy picture is its palette,
-            // the cores correct only GBC/GBA colours (Siham, 2026-11-04).
-            (Platform::Gb,false)=>&[89,36],
-            (Platform::Gb,true)=>&[89,36,90],
-            // NES sizes with L1/R1 in game: no Screen Size row (Siham
-            // 2026-11-06); SNES and Mega Drive games use L/R themselves.
-            (Platform::Nes,false)=>&[124],
-            (Platform::Nes,true)=>&[124,90],
-            (Platform::Snes|Platform::Md,false)=>&[120,124],
-            (Platform::Snes|Platform::Md,true)=>&[120,124,90],
-            // Master System, Game Gear and Neo Geo Pocket size with L1/R1,
-            // as the NES; the WonderSwan's L1/R1 are its Y buttons, the
-            // Lynx's its Options, the Pokemon mini's Shake and C.
-            (Platform::Sms|Platform::Gg|Platform::Ngp,false)=>&[124],
-            (Platform::Sms|Platform::Gg|Platform::Ngp,true)=>&[124,90],
-            (Platform::Ws|Platform::Lynx,false)=>&[120,124],
-            (Platform::Ws|Platform::Lynx,true)=>&[120,124,90],
-            // PICO-8: Shader, and Bezel where its overlays have room.
-            (Platform::Pico8,false) if fits=>&[124],
-            (Platform::Pico8,true) if fits=>&[124,90],
-            (Platform::Pico8,false)=>&[120,124],
-            (Platform::Pico8,true)=>&[120,124,90],
-            // Neo Geo as the Mega Drive, PC Engine as the SNES (Siham
-            // 2026-11-27): Screen Size unless the panel fits, then Shader.
-            (Platform::NeoGeo|Platform::Pce,false) if fits=>&[124],
-            (Platform::NeoGeo|Platform::Pce,true) if fits=>&[124,90],
-            (Platform::NeoGeo|Platform::Pce,false)=>&[120,124],
-            (Platform::NeoGeo|Platform::Pce,true)=>&[120,124,90],
-        }
-    }
-    fn screen_keys(platform: Platform)-> &'static [usize] {
-        Self::screen_keys_on(platform,panel_size())
-    }
-    fn screen_keys_on(platform: Platform, panel: (u32,u32))-> &'static [usize] {
-        let bezel=video_mode::bezel_offered(platform,panel);
-        let fits=!video_mode::sizes_offered(platform,panel);
-        match (platform,bezel) {
-            // Dmussi fork: played in another app, nothing of slot.'s to set.
-            (Platform::Nds|Platform::N3ds | Platform::Psx | Platform::N64 | Platform::Psp | Platform::Dc | Platform::Gc,..)=>&[],
-            (Platform::Snes,false) if fits=>&[48],
-            (Platform::Md,false) if fits=>&[49],
-            (Platform::Snes,true) if fits=>&[48,45],
-            (Platform::Md,true) if fits=>&[49,46],
-            (Platform::Ws,false) if fits=>&[SHADER_WS_KEY],
-            (Platform::Ws,true) if fits=>&[SHADER_WS_KEY,BEZEL_WS_KEY],
-            (Platform::Lynx,false) if fits=>&[SHADER_LYNX_KEY],
-            (Platform::Lynx,true) if fits=>&[SHADER_LYNX_KEY,BEZEL_LYNX_KEY],
-            (Platform::Pokemini,false) if fits=>&[],
-            (Platform::Pokemini,true) if fits=>&[BEZEL_POKEMINI_KEY],
-            (Platform::Gba,false)=>&[0,22],
-            (Platform::Gba,true)=>&[0,22,25],
-            (Platform::Gbc,false)=>&[21,23],
-            (Platform::Gbc,true)=>&[21,23,26],
-            (Platform::Gb,false)=>&[1,3],
-            (Platform::Gb,true)=>&[1,3,27],
-            (Platform::Nes,false)=>&[47],
-            (Platform::Snes,false)=>&[SCREEN_SIZE_KEY,48],
-            (Platform::Md,false)=>&[SCREEN_SIZE_KEY,49],
-            (Platform::Nes,true)=>&[47,44],
-            (Platform::Snes,true)=>&[SCREEN_SIZE_KEY,48,45],
-            (Platform::Md,true)=>&[SCREEN_SIZE_KEY,49,46],
-            (Platform::Sms,false)=>&[SHADER_SMS_KEY],
-            (Platform::Sms,true)=>&[SHADER_SMS_KEY,BEZEL_SMS_KEY],
-            (Platform::Gg,false)=>&[SHADER_GG_KEY],
-            (Platform::Gg,true)=>&[SHADER_GG_KEY,BEZEL_GG_KEY],
-            (Platform::Ngp,false)=>&[SHADER_NGP_KEY],
-            (Platform::Ngp,true)=>&[SHADER_NGP_KEY,BEZEL_NGP_KEY],
-            (Platform::Ws,false)=>&[SCREEN_SIZE_KEY,SHADER_WS_KEY],
-            (Platform::Ws,true)=>&[SCREEN_SIZE_KEY,SHADER_WS_KEY,BEZEL_WS_KEY],
-            (Platform::Lynx,false)=>&[SCREEN_SIZE_KEY,SHADER_LYNX_KEY],
-            (Platform::Lynx,true)=>&[SCREEN_SIZE_KEY,SHADER_LYNX_KEY,BEZEL_LYNX_KEY],
-            (Platform::Pokemini,false)=>&[SCREEN_SIZE_KEY],
-            (Platform::Pokemini,true)=>&[SCREEN_SIZE_KEY,BEZEL_POKEMINI_KEY],
-            (Platform::Pico8,false) if fits=>&[SHADER_PICO8_KEY],
-            (Platform::Pico8,true) if fits=>&[SHADER_PICO8_KEY,BEZEL_PICO8_KEY],
-            (Platform::Pico8,false)=>&[SCREEN_SIZE_KEY,SHADER_PICO8_KEY],
-            (Platform::Pico8,true)=>&[SCREEN_SIZE_KEY,SHADER_PICO8_KEY,BEZEL_PICO8_KEY],
-            (Platform::NeoGeo,false) if fits=>&[SHADER_NEOGEO_KEY],
-            (Platform::NeoGeo,true) if fits=>&[SHADER_NEOGEO_KEY,BEZEL_NEOGEO_KEY],
-            (Platform::Pce,false) if fits=>&[SHADER_PCE_KEY],
-            (Platform::Pce,true) if fits=>&[SHADER_PCE_KEY,BEZEL_PCE_KEY],
-            (Platform::NeoGeo,false)=>&[SCREEN_SIZE_KEY,SHADER_NEOGEO_KEY],
-            (Platform::NeoGeo,true)=>&[SCREEN_SIZE_KEY,SHADER_NEOGEO_KEY,BEZEL_NEOGEO_KEY],
-            (Platform::Pce,false)=>&[SCREEN_SIZE_KEY,SHADER_PCE_KEY],
-            (Platform::Pce,true)=>&[SCREEN_SIZE_KEY,SHADER_PCE_KEY,BEZEL_PCE_KEY],
-        }
-    }
-    // Settings > Systems opens with the system's default core, then its
-    // Screen Size, then the screen rows a paused game of that system also
-    // shows. A system whose shape the panel already has (GBA on the KONKR)
-    // offers neither Screen Size nor a bezel (Siham 2026-11-02).
-    /// The rows after a system's own ones: LCD Effect (Game Boys) or
-    /// Dither Blending (Mega Drive), then Frame Blending, as row labels
-    /// and Settings keys.
-    fn look_rows(platform: Platform) -> (Vec<usize>, Vec<usize>) {
-        let mut rows = Vec::new();
-        let mut keys = Vec::new();
-        // Vignette and Curvature, moved under Shader (crt_after_shader).
-        if let (Some(vignette), Some(curve)) = (Settings::crt_key(platform, false), Settings::crt_key(platform, true)) {
-            rows.extend([187, 188]);
-            keys.extend([vignette, curve]);
-        }
-        if let Some(key) = Settings::look_key(platform) {
-            rows.push(if platform == Platform::Md { 132 } else { 131 });
-            keys.push(key);
-        }
-        rows.push(126);
-        keys.push(Settings::blending_key(platform));
-        (rows, keys)
-    }
-    /// The 3.0 systems' own core options (3.0.0-materials3), as row
-    /// labels and Settings keys. `in_game` leaves out what needs the game
-    /// restarted (the Neo Geo Pocket's language).
-    fn extra_rows(platform: Platform, in_game: bool) -> (Vec<usize>, Vec<usize>) {
-        use crate::settings::{SPRITE_LIMIT_SMS_KEY, SPRITE_LIMIT_GG_KEY, NGP_LANGUAGE_KEY,
-            WS_PALETTE_KEY, POKEMINI_PALETTE_KEY, POKEMINI_LCD_MODE_KEY, LEFT_BAR_SMS_KEY,
-            FM_SMS_KEY, WS_LANGUAGE_KEY, POKEMINI_SHAKE_KEY, LEFT_BAR_NES_KEY,
-            NES_AUDIO_FILTER_KEY, MD_FM_SOUND_KEY, WS_AUDIO_FILTER_KEY};
-        // What changes the picture shows in game too (Siham 2026-11-22);
-        // sound and language, read when the game starts, only here.
-        let (mut rows, mut keys): (Vec<usize>, Vec<usize>) = match platform {
-            Platform::Sms => (vec![164, 168], vec![SPRITE_LIMIT_SMS_KEY, LEFT_BAR_SMS_KEY]),
-            Platform::Gg => (vec![164], vec![SPRITE_LIMIT_GG_KEY]),
-            Platform::Nes => (vec![175], vec![LEFT_BAR_NES_KEY]),
-            Platform::Ws => (vec![171], vec![WS_PALETTE_KEY]),
-            Platform::Pokemini => (vec![163, 172, 166, 170],
-                vec![POKEMINI_FILTER_KEY, POKEMINI_PALETTE_KEY, POKEMINI_LCD_MODE_KEY, POKEMINI_SHAKE_KEY]),
-            _ => (Vec::new(), Vec::new()),
-        };
-        if !in_game {
-            match platform {
-                Platform::Sms => { rows.push(169); keys.push(FM_SMS_KEY); }
-                Platform::Nes => { rows.push(176); keys.push(NES_AUDIO_FILTER_KEY); }
-                Platform::Md => { rows.push(169); keys.push(MD_FM_SOUND_KEY); }
-                Platform::Ngp => { rows.push(165); keys.push(NGP_LANGUAGE_KEY); }
-                // Read when the game starts (Siham 2026-11-27).
-                Platform::NeoGeo => {
-                    rows.push(184); keys.push(crate::settings::NEOGEO_BIOS_KEY);
-                    rows.push(185); keys.push(crate::settings::NEOGEO_REGION_KEY);
-                }
-                Platform::Pce => { rows.push(186); keys.push(crate::settings::PCE_PAD_KEY); }
-                Platform::Ws => {
-                    rows.push(165); keys.push(WS_LANGUAGE_KEY);
-                    rows.push(176); keys.push(WS_AUDIO_FILTER_KEY);
-                }
-                _ => {}
-            }
-        }
-        (rows, keys)
-    }
-    /// The in-game Screen page: its rows, then LCD Effect or Dither
-    /// Blending, then Frame Blending.
-    fn pause_screen_page_rows(&self) -> Vec<usize> {
-        self.pause_screen_page().0
-    }
-    fn pause_screen_page_key(&self, row: usize) -> Option<usize> {
-        self.pause_screen_page().1.get(row).copied()
-    }
-    /// The in-game Screen page's rows and their Settings keys, side by side.
-    fn pause_screen_page(&self) -> (Vec<usize>, Vec<usize>) {
-        let own = self.pause_screen_rows();
-        let mut rows = Vec::new();
-        let mut keys = Vec::new();
-        for (row, &label) in own.iter().enumerate() {
-            if let Some(key) = self.pause_screen_key(row) { rows.push(label); keys.push(key); }
-        }
-        // All systems expose the ratio in the same place, even where the
-        // shoulders are a shortcut. PokeDaisy keeps its own views and Intro.
-        if self.pokedaisy_running() && self.pokedaisy_view.within(self.pokedaisy_zoom_steps())
-            != crate::pokedaisy_view::View::Original {
-            rows.push(181); keys.push(POKEDAISY_INTRO_KEY);
-        }
-        // A GBA Video cart has no LCD Effect and no Frame Blending.
-        if !self.playing_video() {
-            let platform = self.current_cart_platform();
-            let (look_rows, look_keys) = Self::look_rows(platform);
-            rows.extend(look_rows); keys.extend(look_keys);
-            let (extra_rows, extra_keys) = Self::extra_rows(platform, true);
-            rows.extend(extra_rows); keys.extend(extra_keys);
-            // A 3.0 game's Bezel row only when this game has room for its
-            // overlay: on the KPA a WonderSwan game held upright has, one
-            // played across has none (Siham 2026-11-22).
-            if matches!(platform, Platform::Sms | Platform::Gg | Platform::Ngp | Platform::Ws
-                | Platform::Lynx | Platform::Pokemini) && !self.game_has_bezel_room() {
-                while let Some(at) = keys.iter().position(|&k| Settings::bezel_platform(k).is_some()) {
-                    rows.remove(at); keys.remove(at);
-                }
-            }
-        }
-        Self::order_game_screen(&mut rows, &mut keys, self.screen_page_sizes());
-        (rows, keys)
-    }
 
-    /// The same relative order on every game's Screen page. Keep labels and
-    /// their values together so a new core option can never shift a key.
-    /// The old system-page ordering remains independent.
-    fn screen_rank(row: usize) -> usize {
-        match row {
-            120 => 0,                         // Screen Ratio
-            181 => 1,                         // PokeDaisy Intro
-            34 | 88 | 89 | 124 | 163 => 2,    // Shader / Pokemon mini LCD Filter
-            136 => 3,                         // Upscaler
-            29 => 4,                          // Color Correction
-            36 | 167 | 171 | 172 => 5,         // Palette
-            131 => 6,                         // LCD Effect
-            166 => 7,                         // LCD Mode
-            187 => 8,                         // Vignette
-            188 => 9,                         // Curvature
-            90 | 173 => 10,                   // Bezel
-            132 => 11,                        // Dither Blending
-            126 => 12,                        // Frame Blending
-            _ => 13,                          // Other system-specific options
-        }
-    }
-    fn order_game_screen(rows: &mut Vec<usize>, keys: &mut Vec<usize>, ratio: bool) {
-        debug_assert_eq!(rows.len(), keys.len());
-        let mut pairs: Vec<_> = rows.iter().copied().zip(keys.iter().copied())
-            .filter(|&(_, key)| key != SCREEN_SIZE_KEY).collect();
-        if ratio { pairs.push((120, SCREEN_SIZE_KEY)); }
-        pairs.sort_by_key(|&(row, _)| Self::screen_rank(row));
-        (*rows, *keys) = pairs.into_iter().unzip();
-    }
 
-    /// Whether the game played has room on this screen for its system's own
-    /// overlay (its own shape: a WonderSwan game is wide or upright).
-    fn game_has_bezel_room(&self) -> bool {
-        let (aspect, frame) = self.home_shape();
-        video_mode::own_place(aspect, frame, VideoMode::Aspect, panel_size(),
-            video_mode::crop_limit(self.current_cart_platform())).is_some()
-    }
-    fn core_key_platform(key:usize)->Option<Platform> {
-        match key {
-            29=>Some(Platform::Gba), 30=>Some(Platform::Gbc), 31=>Some(Platform::Gb),
-            41=>Some(Platform::Nes), 42=>Some(Platform::Snes), 43=>Some(Platform::Md),
-            crate::settings::CORE_SMS_KEY=>Some(Platform::Sms),
-            crate::settings::CORE_GG_KEY=>Some(Platform::Gg),
-            crate::settings::CORE_NGP_KEY=>Some(Platform::Ngp),
-            crate::settings::CORE_LYNX_KEY=>Some(Platform::Lynx),
-            crate::settings::CORE_PICO8_KEY=>Some(Platform::Pico8),
-            crate::settings::CORE_PCE_KEY=>Some(Platform::Pce),
-            _=>None,
-        }
-    }
-    /// The Default Core row swaps between the system's two cores.
-    fn cycle_default_core(&mut self, platform: Platform) {
-        let Some((storage,library))=PATHS.lock().unwrap_or_else(|e| e.into_inner()).clone()
-            else { return };
-        let at=platform as usize;
-        let core=if self.default_cores[at]==Core::primary_for(platform) {
-            Core::alternate_for(platform)
-        } else { Core::primary_for(platform) };
-        if !library.join(format!("lib{}_libretro.so", core.as_str())).is_file() {
-            set_message(format!("{} isn't installed.", core.text()));
-            return;
-        }
-        if core == Core::Pico8 && !crate::pico8::installed(&storage) {
-            set_message(crate::pico8::MISSING.to_string());
-            return;
-        }
-        match core_selection::set_default(&storage,platform,core) {
-            Ok(()) => self.default_cores[at]=core,
-            Err(err) => set_error_message("Couldn't save the default core.", &err),
-        }
-    }
 
-    fn pause_screen_rows(&self) -> &'static [usize] {
-        // PokeDaisy: its views in Screen Size, first; no bezel (it fills
-        // the screen).
-        if self.pokedaisy_running() {
-            return match self.current_cart_platform() {
-                Platform::Gba => &[120,34,29],
-                Platform::Gbc => &[120,88,29],
-                _ if self.game.as_ref().is_some_and(GameSession::can_change_gb_palette) => &[120,89,36],
-                _ => &[120,89],
-            };
-        }
-        // GB/GBC resize with L1/R1; GBA's shoulders belong to the game.
-        let bezel=video_mode::bezel_offered(self.current_cart_platform(),panel_size());
-        // GBA Video: Shader, Upscaler, Color Correction (Siham 2026-11-10).
-        if self.playing_video() {
-            return match (fitted_canvas(),bezel) {
-                (true,true)=>&[34,136,29,120,90], (true,false)=>&[34,136,29,120],
-                (false,true)=>&[34,136,29,90], (false,false)=>&[34,136,29],
-            };
-        }
-        if self.current_cart_platform()==Platform::Gba && fitted_canvas() {
-            return if bezel {&[34,29,120,90]} else {&[34,29,120]};
-        }
-        if self.current_cart_platform()==Platform::Gb &&
-            !self.game.as_ref().is_some_and(GameSession::can_change_gb_palette) {
-            if bezel {&[89,90]} else {&[89]}
-        } else {
-            Self::screen_rows(self.current_cart_platform())
-        }
-    }
-    fn pause_screen_key(&self,row:usize)->Option<usize> {
-        if self.pokedaisy_running() {
-            let keys: &[usize] = match self.current_cart_platform() {
-                Platform::Gba => &[SCREEN_SIZE_KEY,0,22],
-                Platform::Gbc => &[SCREEN_SIZE_KEY,21,23],
-                _ if self.game.as_ref().is_some_and(GameSession::can_change_gb_palette) => &[SCREEN_SIZE_KEY,1,3],
-                _ => &[SCREEN_SIZE_KEY,1],
-            };
-            return keys.get(row).copied();
-        }
-        if self.playing_video() {
-            let rows=self.pause_screen_rows();
-            return rows.get(row).map(|label| match label {
-                34=>0, 136=>70, 29=>22, 120=>SCREEN_SIZE_KEY, _=>25,
-            });
-        }
-        if self.current_cart_platform()==Platform::Gba && fitted_canvas() {
-            return [0,22,SCREEN_SIZE_KEY,25].get(row).copied();
-        }
-        if self.current_cart_platform()==Platform::Gb &&
-            !self.game.as_ref().is_some_and(GameSession::can_change_gb_palette) {
-            [1,27].get(row).copied()
-        } else {
-            Self::screen_keys(self.current_cart_platform()).get(row).copied()
-        }
-    }
-    /// The paused game's Emulation page, its rows and their Settings keys
-    /// (pause_emulation_page).
-    fn pause_emulation(&self) -> (Vec<usize>, Vec<usize>) {
-        let game = self.game.as_ref();
-        pause_emulation_page(game.map(GameSession::core_kind), self.current_cart_platform(),
-            game.is_some_and(GameSession::solar), game.is_some_and(GameSession::motion))
-    }
-    fn pause_emulation_rows(&self) -> Vec<usize> { self.pause_emulation().0 }
-    /// The paused game's Gameplay page, rows and keys (pause_gameplay_page).
-    fn pause_gameplay(&self) -> (Vec<usize>, Vec<usize>) {
-        pause_gameplay_page(self.game.as_ref().map(GameSession::core_kind), self.current_cart_platform())
-    }
-    fn pause_settings_rows(&self) -> &'static [usize] {
-        if self.game.as_ref().is_some_and(GameSession::linked) {
-            // Display-only settings cannot alter GBA Link/RFU state.
-            &[32]
-        } else {
-            &[32,33,49,125,57]
-        }
-    }
 
-    /// The Frame Delay to apply in this callback: only while a solo game
-    /// runs at 1x in RETROARCH mode with the display clocking the core.
-    fn frame_delay_wanted(&self, vsync_frame_ns: i64) -> Option<i64> {
-        let session = self.game.as_ref()?;
-        let display_hz = f64::from(DISPLAY_REFRESH_MILLIHZ.load(Ordering::Acquire)) / 1000.0;
-        let clocked = vsync_frame_ns > 0
-            && matches!(self.overlay, ShelfOverlay::None)
-            && !self.exiting_screen && !self.rewind_held
-            && !self.ff_held && !self.ff_latched && !session.linked()
-            && !RA_SWAP_LOOP.load(Ordering::Acquire)
-            && crate::ra_sync::display_can_clock_core(display_hz, session.fps);
-        clocked.then(|| self.frame_delay.delay_ns())
-    }
 
-    /// Called once the frame is drawn: feeds this callback's cost (VSync to
-    /// now, minus the delay) back into the automatic Frame Delay.
-    fn observe_frame_delay(&mut self, vsync_frame_ns: i64) {
-        let Some(delay) = self.frame_delay_used_ns.take() else { return };
-        let reported = f64::from(DISPLAY_REFRESH_MILLIHZ.load(Ordering::Acquire)) / 1000.0;
-        if !(reported > 0.0) { return; }
-        let period = (1e9 / self.ra_sync_steps.display_hz(reported)) as i64;
-        let cost = crate::ra_sync::monotonic_ns() - vsync_frame_ns - delay;
-        self.frame_delay.observe_frame(cost, period);
-    }
 
-    fn current_emulation(&self) -> EmulationProfile {
-        let mut profile = self.game_emulation
-            .unwrap_or_else(|| EmulationProfile::from_settings(&self.settings));
-        // Legacy per-cart profiles inherit global Show Stats. Newly
-        // customized profiles can override it explicitly per cartridge.
-        profile.show_fps = profile.show_fps_override.unwrap_or(self.settings.show_fps);
-        // Only gpSP needs the private mixer snapshot ABI. If an unexpected
-        // unpatched core is loaded, do not run speculative frames with audio
-        // corruption; preserve the user's requested profile on disk.
-        if self.game.as_ref().is_some_and(|game| !game.runahead_supported()) {
-            profile.run_ahead_frames = 0;
-        }
-        profile
-    }
-    fn selected_emulation_core(&self) -> Core {
-        // GB/GBC never invoke gpSP, nor GBA Gambatte, even if a stale core
-        // preference exists.
-        // A running game names its own core (MBC7 carts run on mGBA).
-        if let Some(game) = self.game.as_ref() { return game.core_kind(); }
-        let platform = self.current_cart_platform();
-        let Some(uri) = self.selected_rom_uri() else { return Core::default_for(platform); };
-        PATHS.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
-            .map(|(root, _)| core_selection::selected_for(root, &uri, platform))
-            .unwrap_or_else(|| Core::default_for(platform))
-    }
     fn selected_rom_uri(&self) -> Option<String> {
         self.shelves.get(self.active)?.carts
             .get(self.shelves[self.active].index)
             .map(|cart| cart.rom.to_string_lossy().into_owned())
     }
-    fn load_selected_emulation(&mut self) {
-        let uri = self.selected_rom_uri();
-        let core = self.selected_emulation_core();
-        self.game_emulation = uri.as_deref().and_then(|uri| {
-            PATHS.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
-                .and_then(|(root, _)| EmulationProfile::load(root, uri, core))
-        });
-    }
-    /// The in-game Screen page previews a look option the core draws itself
-    /// at once: the paused game redrawn, the game not moved (Siham
-    /// 2026-11-06).
-    /// PokeDaisy: drawn again without running (its view, its colours), or,
-    /// with `runs`, a few frames run and undone as for mGBA (a Game Boy
-    /// palette, which the game applies as it draws).
-    fn redraw_paused_game(&mut self, runs: bool) {
-        if self.pokedaisy_running() && !runs {
-            let platform = self.current_cart_platform();
-            let (view, mode) = (self.pokedaisy_view, self.video_mode);
-            let Some(session) = self.game.as_mut() else { return };
-            if !session.redraw_held() { return; }
-            let size = session.frame_size();
-            self.gpu.upload_game_sized(session.frame(), size);
-            self.gpu.set_game_fit(video_mode::pokedaisy_fit(view, platform, mode, size));
-            if let Some(hud) = session.take_pokedaisy_hud() { self.pokedaisy_hud.update(&mut self.gpu, hud); }
-            if let Some(view) = session.take_pokedaisy_view() { self.keep_pokedaisy_view(view); }
-            return;
-        }
-        let platform = self.current_cart_platform();
-        let blending = self.game_blending(platform);
-        let dither = platform == Platform::Md && self.game_dither();
-        let Some(session) = self.game.as_mut() else { return };
-        session.set_frame_blending(blending);
-        // The frames before the last one go through slot.'s Frame Blending
-        // as in play: the paused picture mixes with its own game's frames,
-        // not with what was shown before the change.
-        let (mode, blend) = (session.slot_blending(), &mut self.frame_blend);
-        if !session.redraw_paused(|frame, size| { blend.apply(mode, frame, size); }) { return; }
-        if session.frame_size() == (slot_retro::GBA_W, slot_retro::GBA_H)
-            && session.display_aspect() <= 0.0 {
-            self.gpu.upload_game(session.frame());
-        } else {
-            let size = session.frame_size();
-            let picture = self.frame_blend.apply(session.slot_blending(), session.frame(), size);
-            let picture = if dither { self.dither_blend.apply(picture, size) } else { picture };
-            self.gpu.upload_game_sized(picture, size);
-        }
-    }
 
-    fn change_game_screen_or_gameplay(&mut self, key: usize, right: bool) {
-        if key == POKEDAISY_INTRO_KEY {
-            if self.pokedaisy_running() { self.toggle_pokedaisy_intro(); }
-            return;
-        }
-        if key == SCREEN_SIZE_KEY && self.pokedaisy_running() {
-            self.step_pokedaisy_view(right);
-            return;
-        }
-        if key == SCREEN_SIZE_KEY {
-            self.step_screen_size(right);
-            return;
-        }
-        let Some(uri)=self.selected_rom_uri() else { return };
-        let core=self.selected_emulation_core();
-        let platform=self.current_cart_platform();
-        if key == 2 && self.game_settings().shader_for(platform).includes_gba_color() {
-            // These two RetroArch presets bake GBA Color into the shader.
-            // Never silently toggle an option that cannot affect the picture.
-            set_message("This shader already corrects color.".into());
-            return;
-        }
-        let linked=self.game.as_ref().is_some_and(GameSession::linked);
-        let relaunch=self.game.as_ref().is_some_and(GameSession::requires_relaunch);
-        // Shader and color-correction are display-only and safe while linked;
-        // never change input, save states, emulation speed or rewind in Link.
-        if relaunch || (linked && !matches!(key,0|1|2|21|22|23|24|25|26|27|44|45|46|47|48|49|60..=70
-            |crate::settings::SHADER_SMS_KEY..=crate::settings::BEZEL_POKEMINI_KEY
-            |crate::settings::SHADER_NEOGEO_KEY..=crate::settings::BEZEL_PCE_KEY
-            |crate::settings::BEZEL_PICO8_KEY
-            |crate::settings::VIGNETTE_NES_KEY..=crate::settings::CURVATURE_PCE_KEY)
-            && Settings::lcd_effect_platform(key) != Some(platform)) {
-            set_message("Not available during Multiplayer.".into());
-            return;
-        }
-        // The 3.0 systems' sound and language are the system's (read when a
-        // game starts); their picture options are this game's, below.
-        if matches!(key, crate::settings::NGP_LANGUAGE_KEY | crate::settings::WS_LANGUAGE_KEY
-            | crate::settings::FM_SMS_KEY) {
-            if !self.settings.change(key,right) { return; }
-            self.persist_settings();
-            return;
-        }
-        // This method is only called from the paused game, not the carousel.
-        let mut profile=self.game_emulation
-            .unwrap_or_else(|| EmulationProfile::from_settings(&self.settings));
-        // The per-game profile keeps only Palette ON/OFF; which palette is
-        // the shared choice, exactly as the in-game SELECT shortcut keeps it.
-        let palette = (key==3).then(|| {
-            let mut view=self.game_settings();
-            view.change(3,right);
-            view.gb_palette
-        });
-        if !profile.change_visual_and_gameplay(&self.cart_globals(),platform,key,right) { return; }
-        if let Some(index)=palette {
-            if self.settings.gb_palette!=index {
-                self.settings.gb_palette=index;
-                self.persist_settings();
-            }
-        }
-        if !save_profile_later(profile, &uri, core) { return; }
-        self.game_emulation=Some(profile);
-        if (crate::settings::POKEMINI_FILTER_KEY..=crate::settings::POKEMINI_SHAKE_KEY).contains(&key)
-            || key == crate::settings::LEFT_BAR_NES_KEY {
-            // The core takes the game's own values at its next frame.
-            let extras=crate::settings::CoreExtras::of(&self.game_settings());
-            if let Some(session)=self.game.as_mut() { session.apply_core_extras(extras,platform); }
-        }
-        if matches!(key,26|27) {self.tell_hidden_bezel();}
-        let view=self.game_settings();
-        if Settings::lcd_effect_platform(key).is_some() || matches!(key,0|1|3|21|47|48|49|70) || matches!(key,
-            crate::settings::SHADER_SMS_KEY|crate::settings::SHADER_GG_KEY
-            |crate::settings::SHADER_NGP_KEY|crate::settings::SHADER_WS_KEY
-            |crate::settings::SHADER_LYNX_KEY|crate::settings::SHADER_POKEMINI_KEY
-            |crate::settings::SHADER_PICO8_KEY|SHADER_NEOGEO_KEY|SHADER_PCE_KEY)
-            || Settings::crt_platform(key).is_some() {
-            self.apply_game_look();
-        }
-        // A shader change can switch to/from a preset with its own GBA Color.
-        // Recompute core colour here as well as when the correction toggle moves.
-        if matches!(key,0|1|21|2|22|23|24) {
-            if let Some(session)=self.game.as_mut() {
-                session.set_colour_correction(view.shader_for(platform)
-                    .core_colour(view.colour_for(platform)));
-            }
-        }
-        if key==3 {
-            if let Some(session)=self.game.as_mut() {
-                session.set_gb_palette_mode(view.gb_palettes,view.palette_name());
-            }
-        }
-        if key==5 {
-            FF_AUDIO_ENABLED.store(view.ff_sound,Ordering::Release);
-            AUDIO.lock().unwrap_or_else(|e|e.into_inner()).clear();
-        }
-        // No stale FF, rewind or frame debt after an option changes.
-        if (4..=9).contains(&key) { self.reset_time_controls(); }
-    }
 
-    fn change_game_emulation(&mut self, key: usize, right: bool) {
-        if self.game.as_ref().is_some_and(|game|game.linked() || game.requires_relaunch()) {
-            // In a linked session, do not alter the effective frame cadence
-            // or speculative time travel. Keep the current session in sync.
-            set_message("Not available during Multiplayer.".into());
-            return;
-        }
-        if key == 12 && self.game.as_ref().is_some_and(|game|
-            game.sma4_runahead_blocked()) {
-            set_message("Run-Ahead off to protect saves.".into());
-            return;
-        }
-        if key == 12 && self.game.as_ref().is_some_and(|game|
-            game.mgba_flash_runahead_blocked()) {
-            set_message("mGBA: Run-Ahead off to protect saves.".into());
-            return;
-        }
-        if key == 12 && self.game.as_ref().is_some_and(|game|
-            !game.runahead_supported()) {
-            set_message("Run-Ahead isn't available for this game.".into());
-            return;
-        }
-        let Some(uri) = self.selected_rom_uri() else { return; };
-        let core = self.selected_emulation_core();
-        // Edit the persisted intent, not the safety-clamped effective profile.
-        // A core that temporarily disables speculative frames must not erase
-        // saved Run-Ahead preference when we change Show Stats / pacing.
-        let mut profile = self.game_emulation
-            .unwrap_or_else(|| EmulationProfile::from_settings(&self.settings));
-        profile.show_fps = profile.show_fps_override.unwrap_or(self.settings.show_fps);
-        if !profile.change(key, right) { return; }
-        if !save_profile_later(profile, &uri, core) { return; }
-        self.game_emulation = Some(profile);
-        // Avoid reinterpreting a frame debt accumulated under the previous
-        // timing policy, and discard any prior predictive video/audio frame.
-        // The core stays alive; edits take effect on the first resumed frame.
-        self.game_accum = 0.0;
-        self.ra_clock.reset();
-        self.ra_sync_steps.reset();
-        self.frame_delay.reset();
-        AUDIO.lock().unwrap_or_else(|e| e.into_inner()).clear();
-    }
-    fn sun_top(&self) -> u8 {
-        self.game.as_ref().map_or(10, |game| game.sun_top())
-    }
-    fn change_game_sun(&mut self, right: bool) {
-        if self.game.as_ref().is_some_and(|game|game.linked() || game.requires_relaunch()) {
-            set_message("Not available during Multiplayer.".into());
-            return;
-        }
-        let Some(uri) = self.selected_rom_uri() else { return; };
-        let core = self.selected_emulation_core();
-        let mut profile = self.game_emulation
-            .unwrap_or_else(|| EmulationProfile::from_settings(&self.settings));
-        profile.change_sun(light_sensor(), self.sun_top(), right);
-        self.save_game_sun(profile, &uri, core);
-    }
-    /// L3 / R3 (and SELECT + L2 / R2) in a solar game, as mGBA's own R3
-    /// brighten / L3 darken: one step of the same round as the menu,
-    /// 0 … top, SENSOR, AUTO, 0.
-    fn nudge_sun(&mut self, brighter: bool) {
-        if self.game.as_ref().is_some_and(|game|game.linked() || game.requires_relaunch()) {
-            return;
-        }
-        let Some(uri) = self.selected_rom_uri() else { return; };
-        let core = self.selected_emulation_core();
-        let mut profile = self.game_emulation
-            .unwrap_or_else(|| EmulationProfile::from_settings(&self.settings));
-        let time = self.born.elapsed().as_millis() as u64;
-        profile.change_sun(light_sensor(), self.sun_top(), brighter);
-        // The same banner as State Saved or a shader change.
-        self.hud.toast(match profile.sun(light_sensor(), self.sun_top()) {
-            crate::emulation::SUN_SENSOR => Toast::SunSensor,
-            crate::emulation::SUN_AUTO => Toast::SunAuto,
-            sun => Toast::Sun(sun),
-        }, time);
-        self.save_game_sun(profile, &uri, core);
-    }
-    fn change_game_motion(&mut self, up: bool) {
-        let Some(uri) = self.selected_rom_uri() else { return; };
-        let core = self.selected_emulation_core();
-        let mut profile = self.game_emulation
-            .unwrap_or_else(|| EmulationProfile::from_settings(&self.settings));
-        profile.change_motion(up);
-        self.save_game_motion(profile, &uri, core);
-    }
-    /// L3 / R3 (and SELECT + L2 / R2) in a tilt or gyro game, as for
-    /// Boktai's sun: one step of its sensitivity, with the banner.
-    fn nudge_motion(&mut self, up: bool) {
-        let Some(uri) = self.selected_rom_uri() else { return; };
-        let core = self.selected_emulation_core();
-        let mut profile = self.game_emulation
-            .unwrap_or_else(|| EmulationProfile::from_settings(&self.settings));
-        let time = self.born.elapsed().as_millis() as u64;
-        profile.change_motion(up);
-        self.hud.toast(Toast::Motion(profile.motion()), time);
-        self.save_game_motion(profile, &uri, core);
-    }
-    fn save_game_motion(&mut self, profile: EmulationProfile, uri: &str, core: Core) {
-        if !save_profile_later(profile, uri, core) { return; }
-        self.game_emulation = Some(profile);
-        apply_motion(self.game.as_ref(), profile.motion());
-    }
-    fn save_game_sun(&mut self, profile: EmulationProfile, uri: &str, core: Core) {
-        if !save_profile_later(profile, uri, core) { return; }
-        self.game_emulation = Some(profile);
-        if let Some(session) = self.game.as_mut() {
-            session.set_sun(profile.sun(light_sensor(), session.sun_top()));
-        }
-    }
-    fn reset_game_emulation(&mut self) {
-        if self.game.as_ref().is_some_and(|game|game.linked() || game.requires_relaunch()) {
-            set_message("Not available during Multiplayer.".into());
-            return;
-        }
-        let Some(uri) = self.selected_rom_uri() else { return; };
-        let core = self.selected_emulation_core();
-        if let Some((root, _)) = PATHS.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
-            if let Err(error) = EmulationProfile::clear(root, &uri, core) {
-                set_error_message("Couldn't reset this game's settings.", &error);
-                return;
-            }
-        } else { return; }
-        self.game_emulation = None;
-        if let Some(session) = self.game.as_mut() {
-            session.set_sun(crate::emulation::default_sun(light_sensor()));
-        }
-        apply_motion(self.game.as_ref(), crate::emulation::MOTION_DEFAULT);
-        let globals=self.game_settings();
-        let platform=self.current_cart_platform();
-        self.apply_game_look();
-        // The 3.0 picture options back to the system's.
-        let extras=crate::settings::CoreExtras::of(&globals);
-        if let Some(session)=self.game.as_mut() { session.apply_core_extras(extras,platform); }
-        if let Some(session)=self.game.as_mut() {
-            session.set_colour_correction(globals.shader_for(platform)
-                .core_colour(globals.colour_for(platform)));
-            session.set_gb_palette_mode(globals.gb_palettes,globals.palette_name());
-        }
-        FF_AUDIO_ENABLED.store(globals.ff_sound,Ordering::Release);
-        self.reset_time_controls();
-        AUDIO.lock().unwrap_or_else(|e| e.into_inner()).clear();
-    }
     fn persist_settings(&self) {
         crate::settings::CoreExtras::store(&self.settings);
         if let Some((root, _)) = PATHS.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
@@ -7674,7 +3513,7 @@ impl Engine {
     /// the menu closed. Not while a game is seated or played. False when
     /// no shelf holds it (rescanned away since).
     fn select_cart_by_uri(&mut self, uri: &str) -> bool {
-        if self.inserted || self.game.is_some() || self.pending_game.is_some() || self.awaiting_game {
+        if self.inserted || self.awaiting_game {
             return false;
         }
         let racks = (0..self.shelves.len()).filter(|&r| r != RECENTS_RACK && r != FAVORITES_RACK);
@@ -7948,41 +3787,6 @@ impl Engine {
         }
     }
 
-    /// The CRT-off / black-hold picture: dark slot, seated cartridge.
-    fn push_hold_scene(&self, commands: &mut Vec<Draw>) {
-        commands.push(Draw::Rect {
-            x: 0.0, y: 0.0, w: out_w() as f32, h: OUT_H as f32,
-            // The shelf's own ground: black in OLED, as the shelf after it;
-            // with Wallpaper None the theme's colour, as the shelf (Siham
-            // 2026-11-14: no dark flash on insert/eject in Light/Original).
-            colour: if self.wallpaper_none() {
-                menu_style::shelf_ground()
-            } else { menu_style::page_ground([0.085, 0.085, 0.093, 1.0]) },
-        });
-        // A wallpaper stays under the cart as on the shelf, tinted the same:
-        // no dark screen before it on insert or eject (Siham 2026-11-18).
-        if let Some((tex, tint, _)) = self.active_wallpaper() {
-            slot_ui::draw_ground_tinted(Some(tex), tint, commands);
-        }
-        if let Some(shelf) = self.shelves.get(self.active) {
-            if let Some(cart) = shelf.carts.get(shelf.index) {
-                let (rest, scale) = shelf.selected_at();
-                // Match upstream slot. v1.7: neighbours move out/fade in sync with
-                // the 450ms seat animation and return on reverse ejection.
-                shelf.draw_row(Some(cart.stem.as_str()), 0.0, self.progress, 1.0, commands);
-                SlotChrome {
-                    cart, face: shelf.face(shelf.index), rest, scale,
-                    seat: self.progress, alert: None, dim: 0.0,
-                    screen: self.screen_power, game: true, over: false,
-                    slot_faces: pick_slot_faces(self.slot_faces, self.home_slot_faces, Some(cart)),
-                }.draw_with_closer(commands,self.clear_layers().0,self.clear_layers().1,
-                    pick_closer(self.slot_faces, self.home_closers, Some(cart)),
-                    !self.inserted && self.progress > 0.0);
-            } else {
-                commands.push(Draw::Game);
-            }
-        }
-    }
 
     /// The closed Rotate's shelf on a cart at random (its own shelf).
     fn lid_random_cart(&mut self) {
@@ -8121,61 +3925,6 @@ impl Engine {
         self.push_lid_battery(cx, next + 6.0, alpha, commands);
     }
 
-    /// Game Info (Settings > Handheld > Game Info): NOW PLAYING at `top`, then
-    /// the title and the system / time, under it or from `below` (Full
-    /// Cart's, under the cart). Nothing when Off.
-    fn push_game_info(&mut self, cx: f32, top: f32, below: Option<f32>, alpha: f32,
-                      commands: &mut Vec<Draw>) {
-        let info = self.settings.rotate_game_info.min(3);
-        if info == 0 || alpha <= 0.0 { return; }
-        let (title, time) = (info & 1 != 0, info & 2 != 0);
-        let width = out_w() as f32;
-        // At `scale` of the menus' 30 px face, centred, cut with a fade if
-        // too wide for the screen.
-        let line = |engine: &mut Self, slot: usize, text: String, y: f32, scale: f32,
-                        lit: bool, a: f32, commands: &mut Vec<Draw>| -> f32 {
-            let key = format!("{text}/{lit}");
-            if slot == 4 && engine.lid_clock_faces[slot].0 != key {
-                engine.lid_title_started = None;
-            }
-            let Some((tex, w, h)) = engine.lid_clock_face(slot, &key,
-                || slot_ui::quick_value_face_within(&text, lit, 1400)) else { return 0.0 };
-            let (w, h) = (w * scale, h * scale);
-            let room = width - 48.0;
-            if w <= room {
-                commands.push(Draw::Tex { x: cx - w / 2.0, y, w, h, tex, alpha: a });
-            } else {
-                let travel = w - room;
-                let shift = if slot == 4 && engine.lid_covered && a >= 1.0 {
-                    let since = engine.lid_title_started.get_or_insert_with(Instant::now);
-                    finite_title_scroll(travel, since.elapsed().as_secs_f32()).0
-                } else { 0.0 };
-                commands.push(Draw::Span(Some(slot_gfx::Span {
-                    left: 24.0, right: width - 24.0,
-                    feather_left: if shift > 0.5 { 24.0 } else { 0.01 },
-                    feather_right: if travel - shift > 0.5 { 24.0 } else { 0.01 } })));
-                commands.push(Draw::Tex { x: 24.0 - shift, y, w, h, tex, alpha: a });
-                commands.push(Draw::Span(None));
-            }
-            h
-        };
-        line(self, 3, "NOW PLAYING".into(), top, 0.62, false, alpha * 0.85, commands);
-        let mut y = below.unwrap_or(top + 34.0);
-        let cart_title = self.shelves.get(self.active).and_then(|s| s.carts.get(s.index))
-            .map(slot_ui::label_text).unwrap_or_default();
-        let system = self.current_cart_platform().name().to_string();
-        let played = played_text(self.play_time);
-        if title && !cart_title.is_empty() {
-            y += line(self, 4, cart_title, y, 0.78, true, alpha, commands) + 2.0;
-        }
-        let rest = match (title, time) {
-            (true, true) => format!("{system}  \u{b7}  {played}"),
-            (true, false) => system,
-            _ => played,
-        };
-        let scale = if title { 0.52 } else { 0.7 };
-        line(self, 5, rest, y, scale, !title, alpha * if title { 0.8 } else { 0.9 }, commands);
-    }
 
     /// The closed Rotate in a game (Settings > Interface > RG Rotate > In
     /// Game): the screen switches off like a CRT, then the cover comes in.
@@ -8186,84 +3935,6 @@ impl Engine {
         t * t * (3.0 - 2.0 * t)
     }
 
-    fn draw_lid_game(&mut self) {
-        let t = self.lid_k();
-        let mode = self.settings.rotate_game_cover;
-        let mut commands = Vec::new();
-        if mode == 2 {
-            // The game's last frame, dimmed.
-            self.gpu.set_screen_power(1.0);
-            commands.push(Draw::Game);
-            commands.push(Draw::Rect { x: 0.0, y: 0.0, w: out_w() as f32, h: OUT_H as f32,
-                colour: [0.0, 0.0, 0.0, 0.62 * t] });
-            self.push_lid_status(false, t, &mut commands);
-        } else {
-            let screen = (1.0 - t * 2.0).clamp(0.0, 1.0);
-            let cover = ((t - 0.5) * 2.0).clamp(0.0, 1.0);
-            // First half: the game's screen switching off, alone. The cover
-            // drawn over it hid it under black (beta42: the first 225 ms
-            // were a black screen, then the cover all at once).
-            if screen > 0.0 {
-                self.gpu.set_screen_power(screen);
-                commands.push(Draw::Game);
-                self.gpu.fit(self.size);
-                self.gpu.begin_frame();
-                self.gpu.draw_list(&commands);
-                self.gpu.end_frame(self.size);
-                return;
-            }
-            let mut scene = Vec::new();
-            if mode == 0 {
-                self.push_lid_scene(&mut scene);
-            } else {
-                scene.push(Draw::Rect { x: 0.0, y: 0.0, w: out_w() as f32, h: OUT_H as f32,
-                    colour: menu_style::page_ground([0.085, 0.085, 0.093, 1.0]) });
-                if let Some(shelf) = self.shelves.get(self.active) {
-                    shelf.draw_selected_centred(out_w() as f32 / 2.0, OUT_H as f32 * 0.55,
-                        out_w() as f32 * 0.62, OUT_H as f32 * 0.56, 1.0, 1.0, &mut scene);
-                }
-            }
-            // Full Cart settles in, a touch closer as it comes. Inserted
-            // Cart keeps its size: shrunk, it pulled the part of the seated
-            // cart below the screen's edge into view, label and all
-            // (Siham 2026-11-14).
-            let k = if mode == 0 { 1.0 } else { 0.94 + 0.06 * cover };
-            let (cx, cy) = (out_w() as f32 / 2.0, OUT_H as f32 / 2.0);
-            // Drawn whole, then faded from the switched-off screen's black:
-            // fading each layer let the cart show through the slot's front,
-            // label and all (Siham 2026-11-14).
-            commands.extend(scene.into_iter().map(|d| lid_place(d, cx, cy, k, 0.0, 1.0)));
-            if cover < 1.0 {
-                commands.push(Draw::Rect { x: 0.0, y: 0.0, w: out_w() as f32, h: OUT_H as f32,
-                    colour: [0.0, 0.0, 0.0, 1.0 - cover] });
-            }
-            if mode == 0 {
-                // The cart sits low in its slot: the time and battery take
-                // the free band above it, large, as in the first Rotate
-                // betas (Siham 2026-11-14), and leave the corners empty.
-                self.push_lid_big_clock(cx, LID_INSERTED_CLOCK_Y, LID_INSERTED_CLOCK_SCALE,
-                    false, cover, &mut commands);
-                // Game Info above the slot: NOW PLAYING, the title, then the
-                // system and time on one line.
-                self.push_game_info(cx, OUT_H as f32 - MOUTH_H - 132.0, None, cover, &mut commands);
-            } else {
-                self.push_lid_status(false, cover, &mut commands);
-                // Full Cart: NOW PLAYING over the cart, the title, system
-                // and time under it, like a music player's (Siham 2026-11-15).
-                let cart = self.shelves.get(self.active).and_then(|shelf| shelf.selected_centred_box(
-                    out_w() as f32 / 2.0, OUT_H as f32 * 0.55, out_w() as f32 * 0.62, OUT_H as f32 * 0.56));
-                if let Some((_, y, _, h)) = cart {
-                    // As lid_place puts it: k times as far from the middle.
-                    let (top, bottom) = (cy + (y - cy) * k, cy + (y + h - cy) * k);
-                    self.push_game_info(cx, top - 36.0, Some(bottom + 14.0), cover, &mut commands);
-                }
-            }
-        }
-        self.gpu.fit(self.size);
-        self.gpu.begin_frame();
-        self.gpu.draw_list(&commands);
-        self.gpu.end_frame(self.size);
-    }
 
     /// The closed Rotate with no game, over the shelf already drawn: the
     /// shelf steps back from the top line (Drifting Shelf), or the cover
@@ -8316,28 +3987,9 @@ impl Engine {
         }
     }
 
-    /// The closed RG Rotate during a game: the hold scene's cartridge,
-    /// seated, in front of a switched-off screen.
-    fn push_lid_scene(&self, commands: &mut Vec<Draw>) {
-        commands.push(Draw::Rect {
-            x: 0.0, y: 0.0, w: out_w() as f32, h: OUT_H as f32,
-            colour: menu_style::page_ground([0.085, 0.085, 0.093, 1.0]),
-        });
-        let Some(shelf) = self.shelves.get(self.active) else { return };
-        let Some(cart) = shelf.carts.get(shelf.index) else { return };
-        let (rest, scale) = shelf.selected_at();
-        shelf.draw_row(Some(cart.stem.as_str()), 0.0, 1.0, 1.0, commands);
-        SlotChrome {
-            cart, face: shelf.face(shelf.index), rest, scale,
-            seat: 1.0, alert: None, dim: 0.0,
-            screen: 0.0, game: true, over: false,
-            slot_faces: pick_slot_faces(self.slot_faces, self.home_slot_faces, Some(cart)),
-        }.draw_with_closer(commands, self.clear_layers().0, self.clear_layers().1,
-            pick_closer(self.slot_faces, self.home_closers, Some(cart)), false);
-    }
 
     fn refresh_selected_title(&mut self) {
-        if !self.settings.show_titles || self.game.is_some() {return;}
+        if !self.settings.show_titles {return;}
         // Original v1.7 shelf Game Titles use label_text() (cleaned
         // filename), NOT the GBA internal ROM header. Reuse the same value
         // and Slot's native fit/ellipsis, without arbitrary 39-char clipping.
@@ -8389,68 +4041,17 @@ impl Engine {
     }
 
     fn change_setting(&mut self, key: usize, right: bool) {
-        if key == SCREEN_SIZE_KEY {
-            return;
-        }
-        if let Some(platform)=Self::core_key_platform(key) {
-            self.cycle_default_core(platform);
-            return;
-        }
-        if matches!(key,2|22) && self.settings.shader_gba.includes_gba_color() {
-            set_message("This shader already corrects color.".into());
-            return;
-        }
         if !self.settings.change(key, right) { return; }
         // Clock formatting can change independently of Android's next
         // status event. Force one re-render of the existing clock value.
         if key == 28 { self.last_system_status_rev = 0; }
-        if Settings::lcd_effect_platform(key).is_some() && self.game.is_some() { self.apply_game_look(); }
-        if key == 5 {
-            FF_AUDIO_ENABLED.store(self.settings.ff_sound, Ordering::Release);
-            AUDIO.lock().unwrap_or_else(|e| e.into_inner()).clear();
-        }
-        if matches!(key,0|1|21|2|22|23|24) {
-            let platform=self.current_cart_platform();
-            let view=self.game_settings();
-            let colour=view.shader_for(platform).core_colour(view.colour_for(platform));
-            if let Some(game) = self.game.as_mut() {
-                game.set_colour_correction(colour);
-            }
-        }
         self.persist_settings();
     }
 
-    /// The Palette row's value face while a palette is on; None shows OFF.
-    fn palette_value(&self) -> Option<(slot_gfx::TexId, u32, u32)> {
-        let scoped = if matches!(self.overlay, ShelfOverlay::PauseScreenSettings { .. }) {
-            self.game_settings()
-        } else { self.settings.clone() };
-        scoped.gb_palettes.then(|| self.palette_values.get(scoped.gb_palette as usize).copied()).flatten()
-    }
 
     /// The value face a Settings key shows, None for an action-only row.
     fn setting_value(&self, key: usize) -> Option<usize> {
-        if key == SCREEN_SIZE_KEY && self.pokedaisy_running()
-            && matches!(self.overlay, ShelfOverlay::PauseScreenSettings { .. }) {
-            return Some(pokedaisy_view_value(self.pokedaisy_view.within(self.pokedaisy_zoom_steps())));
-        }
-        if key == POKEDAISY_INTRO_KEY {
-            return Some(pokedaisy_view_value(if self.pokedaisy_intro {
-                crate::pokedaisy_view::View::Expand
-            } else { crate::pokedaisy_view::View::Original }));
-        }
-        let profile = if matches!(self.overlay, ShelfOverlay::PauseEmulationSettings { .. }) {
-            self.current_emulation()
-        } else { EmulationProfile::from_settings(&self.settings) };
-        let scoped = if matches!(self.overlay,
-            ShelfOverlay::PauseScreenSettings { .. } |
-            ShelfOverlay::PauseGameplaySettings { .. }) {
-            self.game_settings()
-        } else { self.settings.clone() };
-        // Original Ratio shown as Integer while they are the same picture.
-        let video = self.game_screen_modes().canonical(self.video_mode);
-        setting_face(key, &self.settings, &scoped, &profile,
-            self.current_cart_platform(), video, &self.default_cores)
+        setting_face(key, &self.settings)
     }
 
     /// Library's values: the slot. folder's place (nothing without one);
@@ -8565,16 +4166,7 @@ impl Engine {
     fn value_face(&self, key: usize) -> Option<(slot_gfx::TexId, u32, u32)> {
         // Only action rows (usize::MAX) have no value: setting_face
         // answers every other key, so a new key can't go blank.
-        Some(if key == MOTION_KEY {
-                    self.setting_values[54 + usize::from(self.current_emulation().motion())]
-                } else if key == SUN_KEY {
-                    let sun = self.current_emulation().sun(light_sensor(), self.sun_top());
-                    self.setting_values[match sun {
-                        crate::emulation::SUN_SENSOR => 53,
-                        crate::emulation::SUN_AUTO => 66,
-                        sun => 54 + sun as usize,
-                    }]
-                } else if key == SHELF_PICK_KEY {
+        Some(if key == SHELF_PICK_KEY {
                     match self.wallpaper_edit {
                         Some(shelf) => *self.shelf_name_faces.get(shelf)?,
                         None => self.setting_values[GENERAL_VALUE],
@@ -8602,8 +4194,6 @@ impl Engine {
                 } else if key == 16 && matches!(self.settings.wallpaper,
                     crate::settings::WallpaperPick::File(_)) {
                     self.wallpaper_name_face.unwrap_or(self.setting_values[26])
-                } else if let Some(face) = (key == 3).then(|| self.palette_value()).flatten() {
-                    face
                 } else if let Some(face) = self.setting_value(key)
                     .and_then(|value| self.setting_values.get(value)) {
                     *face
@@ -8783,112 +4373,27 @@ impl Engine {
         }
     }
 
-    /// slot. original's legends with the slot up: the first at the left
-    /// edge, the second at the right, clear of the bay.
-    /// The legends either side of the seated cart's slot, each with its
-    /// word or, beside a slot too wide for it, its key alone (the Super
-    /// Nintendo's and Mega Drive's on the RG Rotate, Siham 2026-11-15).
-    fn draw_flanking_hints(&self, hints: [((slot_gfx::TexId, u32), (slot_gfx::TexId, u32)); 2],
-                           out: &mut Vec<Draw>) {
-        let seen = |w: u32| w.saturating_sub(slot_ui::HINT_EDGE) as f32;
-        let width = out_w() as f32;
-        // Closer to the edges on the narrowest screens (1:1), so the right
-        // legend still clears the bay.
-        let margin = if width < 520.0 { 8.0 } else { 16.0 };
-        // A console's own slot (NES, Super Nintendo, Mega Drive, Famicom)
-        // keeps its 320 px middle at every width; the GBA bar its mouth.
-        let home = self.shelves.get(self.active).and_then(|s| s.carts.get(s.index))
-            .and_then(slot_ui::bitmaps::home_slot_family).is_some();
-        let bay = if home && self.slot_faces.is_some() { HOME_SLOT_BAY_W } else { slot_ui::MOUTH_W };
-        let (bay_left, bay_right) = ((width - bay) / 2.0, (width + bay) / 2.0);
-        let y = self.legend_y();
-        let (full, short) = hints[0];
-        let (tex, w) = if margin + seen(full.1) <= bay_left - 4.0 { full } else { short };
-        out.push(Draw::Tex { x: margin, y, w: w as f32, h: HINT_H as f32, tex, alpha: 1.0 });
-        let (full, short) = hints[1];
-        let (tex, w) = if width - margin - seen(full.1) >= bay_right + 4.0 { full } else { short };
-        let x = (width - margin - seen(w)).max(bay_right + 4.0).round();
-        out.push(Draw::Tex { x, y, w: w as f32, h: HINT_H as f32, tex, alpha: 1.0 });
-    }
 
-    /// The in-game Screen page: rows above the slot, the game in view above,
-    /// as slot. original's in-game menu. Every other in-game page is opaque
-    /// (Siham 2026-11-06).
-    /// The game's system has a Screen Size (the screen hasn't the system's
-    /// own shape, as Systems > Screen Size), so L1 / R1 size the picture
-    /// on the in-game Screen page, row or not.
-    /// A 3.0 system's option the paused game shows at once, redrawn.
-    fn previewed_extra(key: usize) -> bool {
-        use crate::settings::*;
-        Settings::lcd_effect_platform(key).is_some()
-            || matches!(key, SPRITE_LIMIT_SMS_KEY | SPRITE_LIMIT_GG_KEY | LEFT_BAR_SMS_KEY | LEFT_BAR_NES_KEY
-            | WS_PALETTE_KEY
-            | POKEMINI_PALETTE_KEY | POKEMINI_FILTER_KEY | POKEMINI_LCD_MODE_KEY)
-            || (SHADER_SMS_KEY..=SHADER_GG_KEY).contains(&key)
-            || matches!(key, SHADER_NGP_KEY | SHADER_WS_KEY | SHADER_LYNX_KEY | SHADER_POKEMINI_KEY | SHADER_PICO8_KEY
-                | SHADER_NEOGEO_KEY | SHADER_PCE_KEY)
-    }
-    fn screen_page_sizes(&self) -> bool {
-        self.pokedaisy_running() || self.game_screen_modes().offered()
-    }
 
-    fn screen_panel(&self) -> bool {
-        self.game.is_some() && matches!(self.overlay, ShelfOverlay::PauseScreenSettings { .. })
-    }
 
     /// Where a menu's first row goes.
     fn menu_rows_top(&self, count: usize) -> f32 {
-        if self.screen_panel() {
-            (OUT_H as f32 - MOUTH_H - 6.0 - QUICK_PITCH * count as f32).round()
-        } else { settings_row_top(count) }
+ settings_row_top(count)
     }
 
-    /// How far the slot still is below its place (0 when up).
-    fn footer_dy(&self) -> f32 { (1.0 - slot_ui::ease(self.footer)) * MOUTH_H }
 
     /// The legend's line: in the slot on the in-game Screen page, at the
     /// bottom otherwise.
     fn legend_y(&self) -> f32 {
-        if self.screen_panel() {
-            OUT_H as f32 - MOUTH_H + ((MOUTH_H - HINT_H as f32) / 2.0).round() + self.footer_dy()
-        } else { 427.0 }
+        427.0
     }
 
-    /// slot. original's seated slot: the slot with the playing cart in it,
-    /// rising from below with the in-game menu.
-    fn draw_game_footer(&self, out: &mut Vec<Draw>) {
-        if self.footer <= 0.0 || self.game.is_none() { return; }
-        let Some(shelf) = self.shelves.get(self.active) else { return };
-        let Some(cart) = shelf.carts.get(shelf.index) else { return };
-        let (rest, scale) = shelf.selected_at();
-        let start = out.len();
-        SlotChrome {
-            cart, face: shelf.face(shelf.index), rest, scale,
-            seat: 1.0, alert: None, dim: 0.0, screen: 0.0, game: false, over: true,
-            slot_faces: pick_slot_faces(self.slot_faces, self.home_slot_faces, Some(cart)),
-        }.draw_with_closer(out, [None, None], None,
-            pick_closer(self.slot_faces, self.home_closers, Some(cart)), false);
-        shift_down(&mut out[start..], self.footer_dy());
-    }
-
-    /// A menu's ground: opaque, except on the in-game Screen page: there the
-    /// paused game, a scrim behind the rows, then the slot.
-    fn draw_menu_ground(&self, rows_top: f32, out: &mut Vec<Draw>) {
-        if !self.screen_panel() {
-            out.push(Draw::Rect {
-                x: 0.0, y: 0.0, w: out_w() as f32, h: OUT_H as f32,
-                colour: menu_ground(),
-            });
-            return;
-        }
-        let y = rows_top - 8.0;
-        let bottom = OUT_H as f32 - MOUTH_H + self.footer_dy();
+    /// A menu's ground: opaque.
+    fn draw_menu_ground(&self, _rows_top: f32, out: &mut Vec<Draw>) {
         out.push(Draw::Rect {
-            x: 0.0, y, w: out_w() as f32, h: (bottom - y).max(0.0),
-            // The same in OLED: the Screen page tunes the picture behind it.
-            colour: [0.0, 0.0, 0.0, GAME_MENU_SCRIM],
+            x: 0.0, y: 0.0, w: out_w() as f32, h: OUT_H as f32,
+            colour: menu_ground(),
         });
-        self.draw_game_footer(out);
     }
 
     fn draw_original_style_menu(&self, heading: usize, items: &[usize],
@@ -8961,17 +4466,6 @@ impl Engine {
         let fade = self.menu_fade(heading);
         // The in-game Screen page leaves the game in view above its rows,
         // and its legend goes either side of the seated cart.
-        if self.screen_panel() {
-            self.draw_menu_scrollbar(top, count, fade, out);
-            if values {
-                // B Back | L1 R1 Size; where the screen already has the
-                // system's shape there is no size: arrows Change.
-                let right = if self.screen_page_sizes() { (self.screen_size_hint, self.screen_key_hints[1]) }
-                    else { (self.settings_hints[1], self.screen_key_hints[2]) };
-                self.draw_flanking_hints([(self.settings_hints[0], self.screen_key_hints[0]), right], out);
-            }
-            return;
-        }
         self.draw_menu_bands(top, count, out);
         self.draw_menu_scrollbar(top, count, fade, out);
         self.draw_menu_header(self.menu_path(heading), self.menu_textures.get(heading).copied(), fade, out);
@@ -8980,18 +4474,11 @@ impl Engine {
         let hints: &[(slot_gfx::TexId, u32)] = if values {
             // The original Back / Change physical keycap legend.
             &self.settings_hints
-        } else if heading == 19 {
-            let linked = self.game.as_ref().is_some_and(|session|
-                session.linked() || session.requires_relaunch());
-            // A paused Link never offers save/load, even in its keycap hints.
-            if linked { &self.game_menu_hints[..1] } // B Back only
-            else { &self.game_menu_hints }
         } else if heading == 151 && saves_row_toggles(selected) {
             // Share Core Saves and Sync Saves with RomM are toggles.
             &self.settings_hints
         } else { &self.menu_hints };
-        let gap = if !values && heading == 19 { 15.0 } else { LEGEND_GAP };
-        for (tex, w, x) in centred_hints(hints, gap) {
+        for (tex, w, x) in centred_hints(hints, LEGEND_GAP) {
             out.push(Draw::Tex {
                 x, y: self.legend_y(), w: w as f32, h: HINT_H as f32,
                 tex, alpha: if values { 1.0 } else { fade },
@@ -8999,140 +4486,7 @@ impl Engine {
         }
     }
 
-    /// Resolve the inserted cart, including mixed shelves and regional NES moulds.
-    /// Reuse texture IDs so switching themes or cartridges cannot grow the GL cache.
-    fn prepare_link_art(&mut self) {
-        let shelf = &self.shelves[self.active];
-        let Some(cart) = shelf.carts.get(shelf.index) else { return };
-        let key = Hardware::new(slot_ui::bitmaps::console_slot_family(cart),
-            self.settings.appearance.bar_theme(), self.link_mode == LinkKind::Wireless);
-        let previous = self.link_art.as_ref();
-        if previous.is_some_and(|art| art.key == key) { return; }
-        let faces = link_hardware::hardware_art(key);
-        let mut upload = |face: slot_ui::CartFace, old: Option<Sprite>| {
-            let tex = if let Some(sprite) = old {
-                self.gpu.update_face(sprite.tex, &face);
-                sprite.tex
-            } else { self.gpu.create_face(&face) };
-            Sprite { tex, w: face.w, h: face.h }
-        };
-        // Retain the four small release-button slots when switching away from RFU.
-        let old_buttons = previous.and_then(|s| s.buttons);
-        let buttons = faces.buttons.map(|pair| {
-            let [host, join] = pair;
-            [(0, host), (1, join)].map(|(i, [left, right])| {
-                [upload(left, old_buttons.map(|b| b[i][0])),
-                 upload(right, old_buttons.map(|b| b[i][1]))]
-            })
-        }).or(old_buttons);
-        let [host,join] = faces.grips;
-        self.link_art = Some(LinkSprites {
-            key, buttons,
-            grips: [upload(host, previous.map(|s|s.grips[0])),
-                    upload(join, previous.map(|s|s.grips[1]))],
-            wall: upload(faces.wall, previous.map(|s|s.wall)),
-            front: upload(faces.front, previous.map(|s|s.front)),
-            socket: upload(faces.socket, previous.map(|s|s.socket)),
-            rim: upload(faces.rim, previous.map(|s|s.rim)),
-            contact: upload(faces.contact, previous.map(|s|s.contact)),
-            nose: upload(faces.nose, previous.map(|s|s.nose)),
-        });
-    }
 
-    fn draw_multiplayer(&self, out: &mut Vec<Draw>) {
-        out.push(Draw::Rect {
-            x: 0.0, y: 0.0, w: out_w() as f32, h: OUT_H as f32,
-            // Its cables and plugs are drawn for a dark ground, in every theme.
-            colour: menu_style::dark_ground(),
-        });
-        let Some(art) = &self.link_art else { return };
-        link_screen::draw_link_art_with(self.link_phase, self.link_millis(), art, &self.link_marks,
-            self.link_inet.entry.is_none(), out);
-        let ink = usize::from(art.key.dark_ink());
-        // While the Internet tab has its own heading, never fall back to the
-        // Local text: if its face is not rendered yet, draw no heading.
-        let wanted = self.link_inet.heading(self.link_phase, self.link_millis());
-        let internet_heading = wanted.as_ref()
-            .filter(|text| **text == self.link_inet_face_text)
-            .and(self.link_inet_face);
-        let text = if wanted.is_some() { internet_heading } else { match self.link_phase {
-            LinkMenu::Pick(role) => Some(self.link_role_faces[role.index()]),
-            LinkMenu::Working { step, .. } => Some(self.link_step_faces[step.index()]),
-            LinkMenu::Linked { .. } => Some(self.link_connected_face),
-            LinkMenu::Failed { fail, .. } => fail.shown()
-                .and_then(|i| self.link_fail_faces.get(i).copied()),
-            LinkMenu::Unplug { .. } => None,
-        } };
-        if let Some((tex, w, h)) = text {
-            out.push(Draw::Tex {
-                x: link_heading_x(w),
-                y: LINK_TEXT_Y, w: w as f32, h: h as f32,
-                tex, alpha: 1.0,
-            });
-        }
-        // LAN / WAN: the slide switch top right, level with the heading,
-        // unless a long heading reaches it on a narrow screen.
-        let switch_x = out_w() as f32 - 16.0 - slot_ui::NET_SWITCH_W as f32;
-        if text.is_none_or(|(_, w, _)| link_heading_x(w) + w as f32 + 8.0 <= switch_x) {
-            let [track, knob, house, globe] = self.net_switch_faces;
-            let heading_h = self.link_role_faces[0].2 as f32;
-            let y = (LINK_TEXT_Y + (heading_h - slot_ui::NET_SWITCH_H as f32) / 2.0).round();
-            let t = slot_ui::ease(self.net_switch_t.clamp(0.0, 1.0));
-            let [lan, wan] = slot_ui::NET_KNOB_X;
-            let kx = (switch_x + lan + (wan - lan) * t).round();
-            let ky = y + slot_ui::NET_KNOB_Y;
-            let face = |(tex, w, h): (slot_gfx::TexId, u32, u32), x: f32, y: f32, alpha: f32|
-                Draw::Tex { x, y, w: w as f32, h: h as f32, tex, alpha };
-            out.push(face(track, switch_x, y, 1.0));
-            out.push(face(knob, kx, ky, 1.0));
-            let (ix, iy) = (kx + slot_ui::NET_ICON_X, ky + slot_ui::NET_ICON_Y);
-            if t < 1.0 { out.push(face(house, ix, iy, 1.0 - t)); }
-            if t > 0.0 { out.push(face(globe, ix, iy, t)); }
-        }
-        let stock: &[(slot_gfx::TexId, u32)] =
-            match link_legend_profile(self.link_phase, self.link_mode_switchable()) {
-                LinkLegendProfile::PickerWithMode => &self.link_switch_hints[ink],
-                LinkLegendProfile::Picker => &self.link_hints[ink],
-                LinkLegendProfile::Searching => &self.link_hints[ink][..1],
-                LinkLegendProfile::ConnectedMenu => &self.link_connected_hints[ink],
-                LinkLegendProfile::Failed => &self.link_failed_hints[ink],
-                LinkLegendProfile::None => &[],
-            };
-        let inet = &self.link_inet_hints[ink];
-        let mut hints: Vec<(slot_gfx::TexId, u32)> = stock.to_vec();
-        if self.link_inet.entry.is_some() {
-            // B Back | UP Digit | arrows Move | A Join
-            hints = vec![self.link_connected_hints[ink][0], inet[3], inet[4], inet[5]];
-        } else if matches!(self.link_phase, LinkMenu::Pick(_)) {
-            // Right after B Cancel: the tab the shoulder button switches to.
-            let tab = if self.link_inet.internet { inet[1] } else { inet[0] };
-            hints.insert(1.min(hints.len()), tab);
-        } else if self.link_inet.can_share(self.link_phase) {
-            hints.push(inet[2]);
-        }
-        // Too wide for the screen (GBA's five keycaps on a 4:3 or narrower
-        // screen): closer together, then the arrows without "Swap".
-        let mut gap = link_legend_gap(&hints);
-        if gap.is_none() {
-            let swap = self.link_switch_hints[ink][2].0;
-            for hint in hints.iter_mut().filter(|hint| hint.0 == swap) {
-                *hint = self.link_swap_icon[ink];
-            }
-            gap = link_legend_gap(&hints);
-        }
-        let gap = gap.unwrap_or(LINK_LEGEND_MIN_GAP);
-        let hints = hints.as_slice();
-        let seen = |w: u32| w.saturating_sub(HINT_EDGE) as f32;
-        let mut x = link_legend_start(hints, gap);
-        for &(tex, w) in hints {
-            out.push(Draw::Tex {
-                x, y: LINK_LEGEND_Y,
-                w: w as f32, h: HINT_H as f32,
-                tex, alpha: 1.0,
-            });
-            x += (seen(w) + gap).round();
-        }
-    }
 
     /// Draw an optional version label on a common vertical centerline and
     /// return the true right edge for the following AVAILABLE glyph.
@@ -9186,25 +4540,6 @@ impl Engine {
         // The in-game Screen page stays white over the game; on Light's or
         // Original's bar its chosen row takes the theme's ink (Siham
         // 2026-11-16: white on the light bar couldn't be read).
-        if self.screen_panel() {
-            if let (Some(theme), Some([x0, x1, y, h])) = (menu_style::ink_map(), self.pill_band.get()) {
-                let pill: Vec<slot_gfx::TexId> = self.menu_pill.iter().map(|p| p.0).collect();
-                let tail = out.split_off(start);
-                for draw in tail {
-                    match draw {
-                        Draw::Tex { x, y: ty, w, h: th, tex, .. }
-                            if !pill.contains(&tex)
-                                && (ty + th / 2.0) > y && (ty + th / 2.0) < y + h
-                                && x + w / 2.0 > x0 && x + w / 2.0 < x1 => {
-                            out.push(Draw::Ink(Some(theme)));
-                            out.push(draw);
-                            out.push(Draw::Ink(None));
-                        }
-                        _ => out.push(draw),
-                    }
-                }
-            }
-        }
     }
 
     fn draw_overlay_page(&self, out: &mut Vec<Draw>) {
@@ -9271,25 +4606,6 @@ impl Engine {
             }
             ShelfOverlay::RotateSettings { row } => {
                 self.draw_settings_menu(147, &ROTATE_ROWS, row, &ROTATE_KEYS, out);
-            }
-            ShelfOverlay::PauseEmulationSettings { row } => {
-                // One value per visible row, from the same list as the rows.
-                let (rows, keys) = self.pause_emulation();
-                self.draw_settings_menu(50, &rows, row, &keys, out);
-                // Identify the selected core without changing Slot's menu
-                // layout or existing keycap typography.
-                let (tex, w, h) = self.emulation_core_labels[self.selected_emulation_core().index()];
-                // Match text_fit's 0.79x header scale and exactly the heading
-                // baseline at y=33; right align to the same 32px inset.
-                // Core names are short enough to never overlap the left title.
-                let scale = 0.79f32;
-                let fade = slot_ui::ease(
-                    (self.menu_opened.elapsed().as_secs_f32() / 0.16).clamp(0.0, 1.0));
-                out.push(Draw::Tex {
-                    x: out_w() as f32 - 32.0 - w as f32 * scale, y: menu_look::TITLE_Y,
-                    w: w as f32 * scale, h: h as f32 * scale,
-                    tex, alpha: menu_look::ROW_REST * fade,
-                });
             }
             ShelfOverlay::About { row } => {
                 // The native KONKR sticker stays intact, shifted up to make room
@@ -9372,129 +4688,19 @@ impl Engine {
                     });
                 }
             }
-            // Waiting out a second slot. tap: the paused game, no menu yet.
-            ShelfOverlay::GameMenu { .. } if self.menu_reveal_at.is_some_and(|at| Instant::now() < at) => {}
-            ShelfOverlay::GameMenu { row } => {
-                let relaunch = self.game.as_ref().is_some_and(GameSession::requires_relaunch);
-                let indices: Vec<usize> = self.game_menu_rows().iter()
-                    .map(|item| pause_row_text(*item, relaunch)).collect();
-                self.draw_original_style_menu(19, &indices, row, out);
-            }
-            ShelfOverlay::PauseSettings { row } => {
-                self.draw_original_style_menu(26, self.pause_settings_rows(), row, out);
-            }
-            ShelfOverlay::PauseScreenSettings { row } => {
-                let items=self.pause_screen_page_rows();
-                let keys: Vec<usize>=(0..items.len())
-                    .filter_map(|index|self.pause_screen_page_key(index)).collect();
-                self.draw_settings_menu(32, &items, row, &keys, out);
-            }
-            ShelfOverlay::PauseGameplaySettings { row } => {
-                let (rows, keys) = self.pause_gameplay();
-                self.draw_settings_menu(33, &rows, row, &keys, out);
-            }
-            ShelfOverlay::Multiplayer => self.draw_multiplayer(out),
             ShelfOverlay::CartStudio => self.draw_cart_studio(out),
             ShelfOverlay::CartLibrary => self.draw_cart_library(out),
             ShelfOverlay::Romm => self.draw_romm(out),
             ShelfOverlay::ControlsSettings { .. } | ShelfOverlay::ControlsPort { .. }
-            | ShelfOverlay::Hotkeys { .. } | ShelfOverlay::Cheats { .. } =>
+            | ShelfOverlay::Hotkeys { .. } =>
                 self.draw_controls(out),
-            ShelfOverlay::States => {
-                // Rendered separately as full-screen original Slot Polaroids.
-            }
         }
     }
 
 
-    /// Android removes the Polaroid's RetroArch copy too.
-    fn forget_polaroid(&self, core: &str, stamp: &str) {
-        if let Some(uri) = self.requested_uri.as_deref() {
-            let event = serde_json::json!({
-                "uri": uri, "core": core, "deleted_stamp": stamp
-            }).to_string();
-            SAVE_SYNC.lock().unwrap_or_else(|e| e.into_inner()).push_back(event);
-        }
-    }
 
-    fn delete_selected_polaroid(&mut self) {
-        let mut deleted=None;
-        if let (Some(game),Some(p))=(self.game.as_mut(),self.polaroids.as_mut()) {
-            if let Some(entry)=p.selected() {
-                if let Err(err)=game.delete_manual(&entry.stamp) {
-                    set_error_message("Couldn't delete this save state.", &err);
-                    p.keep();
-                } else {
-                    deleted=Some((game.core_kind().as_str(), entry.stamp.clone()));
-                    p.remove_selected();
-                }
-            }
-        }
-        if let Some((core,stamp))=deleted { self.forget_polaroid(core,&stamp); }
-        if self.polaroids.as_ref().is_some_and(|p|p.is_empty()) {
-            self.overlay=ShelfOverlay::None;
-        } else {
-            self.update_polaroid_title();
-        }
-    }
 
-    fn update_polaroid_title(&mut self) {
-        let Some(p)=self.polaroids.as_mut() else {return;};
-        let title=if p.confirming() { slot_ui::CONFIRM_TITLE.to_owned() }
-            else { p.title(&stamp_now()) };
-        let face=title_face(&title);
-        let tex=match self.polaroid_title_texture {
-            Some(tex)=>{
-                self.gpu.update_face(tex, &face);
-                tex
-            }
-            None=>{
-                let tex=self.gpu.create_face(&face);
-                self.polaroid_title_texture=Some(tex);
-                tex
-            }
-        };
-        p.set_title_face(Some(tex));
-    }
 
-    fn open_polaroids(&mut self) {
-        let Some(game)=self.game.as_ref() else {return;};
-        let entries=game.history();
-        if entries.is_empty() {
-            set_message("No states yet. SELECT + R1 saves one.".into());
-            return;
-        }
-        let mut polaroids=Polaroids::new(entries);
-        let mut faces=Vec::new();
-        for (index,entry) in polaroids.entries.iter().enumerate() {
-            let face=photo_face(entry);
-            let tex=if let Some(tex)=self.photo_textures.get(index).copied() {
-                self.gpu.update_face(tex, &face);
-                tex
-            } else {
-                let tex=self.gpu.create_face(&face);
-                self.photo_textures.push(tex);
-                tex
-            };
-            faces.push(tex);
-        }
-        polaroids.set_faces(faces);
-        let hints=[("B","Back"),("Y","Delete"),("A","Load"),("X","Undo")];
-        let hint_faces=hints.map(|(key,label)| {
-            let face=hint_face(crate::controls::menu_keycap(key, self.controls.menu_swap_ab),label);
-            self.gpu.create_face(&face)
-        });
-        polaroids.set_hint_faces(hint_faces.to_vec());
-        let confirm_faces=slot_ui::CONFIRM_LEGEND.map(|(key,label)| {
-            let face=hint_face(crate::controls::menu_keycap(key, self.controls.menu_swap_ab),label);
-            self.gpu.create_face(&face)
-        });
-        polaroids.set_confirm_faces(confirm_faces.to_vec());
-        if game.undo_available() {polaroids.set_undo(Some("undo"));}
-        self.polaroids=Some(polaroids);
-        self.update_polaroid_title();
-        self.overlay=ShelfOverlay::States;
-    }
 
     // 400ms hold then the original accelerated 110/85/65/50ms repeat
     // in Slot-owned menus. Android key repeats are filtered at MainActivity.
@@ -9512,29 +4718,10 @@ impl Engine {
         self.handle(Input::Key(key,true));
         self.menu_repeat_dispatch=false;
     }
-    fn draw(&mut self, vsync_frame_ns: i64, mut on_pcm_ready: impl FnMut()) {
+    fn draw(&mut self, _vsync_frame_ns: i64) {
         if !self.gpu.graphics_ready() { return; }
         self.update_menu_palette();
-        // Includes Slot-side input/menu/RA/status preparation in "other_us".
-        // The enclosing JNI caller's library gate and later EGL swap remain
-        // outside the scope; Kotlin times the broader nativeDrawFrame call.
-        let phase_native_started = Instant::now();
-        LINK_ACTIVE.store(self.game.as_ref().is_some_and(|game| game.linked()), Ordering::Release);
         self.tick_menu_repeat();
-        // A game on screen, no menu or polaroid over it: Android keeps the
-        // screen on (MainActivity.keepScreenOn).
-        let unpaused = self.game.is_some() && matches!(self.overlay, ShelfOverlay::None)
-            && self.polaroids.is_none() && !self.exiting_screen && !self.lid_covered;
-        GAME_UNPAUSED.store(unpaused, Ordering::Release);
-        let home_link = self.game.as_ref().is_some_and(|game|
-            game.linked() && game.home_netplay());
-        HOME_NETPLAY_ACTIVE.store(home_link, Ordering::Release);
-        let home_pcm = unpaused && home_link;
-        if self.home_pcm_active != home_pcm {
-            self.home_pcm_resampler.reset();
-            self.home_pcm_active = home_pcm;
-        }
-        if !unpaused || self.rewind_held { clear_rumble(); }
         let (dim, sleep) = self.settings.rotate_delays();
         ROTATE_DELAYS.store(u32::from(dim) << 16 | u32::from(sleep)
             | u32::from(self.settings.rotate_shelf_cover == 3) << 30
@@ -9546,64 +4733,21 @@ impl Engine {
         // The current wallpaper remains available. Do not spend a CRT/cart
         // transition uploading an unrelated shelf's wallpaper when the
         // active shelf already has its own. Workers retain queued results.
-        let cart_transition = self.exiting_screen || self.eject_hold_remaining > 0.0
-            || (self.game.is_none() && (self.inserted || self.progress > 0.0));
+        let cart_transition = self.inserted || self.progress > 0.0;
         let active_wallpaper_ready = self.shelf_wallpaper_ready.get(self.active).copied().unwrap_or(false);
         if !self.poll_wallpaper() && !(cart_transition && active_wallpaper_ready) {
             self.poll_shelf_wallpapers();
         }
         crate::frame_watch::part(crate::frame_watch::PART_WALLPAPER, wallpaper_at.elapsed());
         let before_at = Instant::now();
-        // Poll the already-running achievement evaluator without blocking GL.
-        // Only Android's foreground UI displays notices; the worker never
-        // touches JNI, an Activity, the renderer or the filesystem here.
-        if let Some(service) = self.ra_service.as_ref() {
-            let status = service.sync_status();
-            let detail = service.sync_detail();
-            let progress = service.sync_progress();
-            let pending = service.sync_pending();
-            let unsaved = service.has_unsaved_awards();
-            let key = u64::from(status as u8)
-                | (u64::from(progress.map_or(256u16, u16::from)) << 8)
-                | ((pending as u64) << 24)
-                | ((unsaved as u64) << 25)
-                | (u64::from(detail as u8) << 26);
-            if RA_STATUS_KEY.swap(key, Ordering::AcqRel) != key {
-                let snapshot = serde_json::json!({
-                    "state": format!("{status:?}"),
-                    "detail": format!("{detail:?}"),
-                    "pending": pending,
-                    "unsaved": unsaved,
-                    "progress": progress,
-                }).to_string();
-                *RA_STATUS.lock().unwrap_or_else(|e| e.into_inner()) = Some(snapshot);
-            }
-            // Bound per-frame overhead and pending Android UI messages.
-            for _ in 0..4 {
-                let Some(notice) = service.take_notice() else { break };
-                let payload = ra_notice_payload(
-                    &notice.title, &notice.detail,
-                    notice.kind == slot_achievements::NoticeKind::Earned,
-                    notice.badge.as_deref(),
-                );
-                let mut queue = RA_NOTICES.lock().unwrap_or_else(|e| e.into_inner());
-                queue_ra_notice(&mut queue, payload);
-            }
-        }
         let now = Instant::now();
         // After an idle gap (the settled shelf draws at 4 Hz) the first frame
         // advances one display frame, not a 50 ms jump: a scroll that wakes
         // the carousel then starts as smoothly as one that continues.
         let elapsed = (now - self.last).as_secs_f32();
-        let mut dt = if elapsed > 0.1 && self.game.is_none() { 1.0 / 60.0 }
+        let dt = if elapsed > 0.1 { 1.0 / 60.0 }
             else { elapsed.min(0.05) };
         self.last = now;
-        // Game Info's time: one add a frame, while the game really runs. A
-        // gap (slot. in the background) counts at most a quarter second.
-        if GAME_UNPAUSED.load(Ordering::Relaxed) && !self.lid_covered && self.lid_t == 0.0 {
-            self.play_time += elapsed.min(0.25);
-        }
-        let mut cover_with_hold = false;
         {
             let goal = if self.lid_covered { 1.0 } else { 0.0 };
             // From rest (the shelf may have been drawing at 4 Hz) the first
@@ -9613,7 +4757,7 @@ impl Engine {
             // The lid's first animated frame, timed on Android's uptime, to
             // set against the lid's key and the display's turn (beta43).
             if at_rest && self.lid_t != goal {
-                crate::game::log_launch_timing(&format!("Rotate: [{}] lid animation starts ({})",
+                crate::log_info(&format!("Rotate: [{}] lid animation starts ({})",
                     uptime_ms(), if self.lid_covered { "closing" } else { "opening" }));
             }
             let lid_dt = if at_rest { 1.0 / 60.0 } else { elapsed.min(0.1) };
@@ -9621,76 +4765,6 @@ impl Engine {
             self.lid_t = if goal > self.lid_t { (self.lid_t + step).min(goal) } else { (self.lid_t - step).max(goal) };
         }
 
-        // Measure real libretro simulation FPS independently of the optional
-        // performance HUD. No display toggles or simulation timing changes.
-        // The 1Hz snapshot is read on Android's existing 100ms UI heartbeat.
-        if self.game.is_some() {
-            let show_fps = self.current_emulation().show_fps;
-            if show_fps {
-                PERF_ACTIVE.store(true, Ordering::Release);
-            } else if PERF_ACTIVE.swap(false, Ordering::AcqRel) {
-                *PERF_STATUS.lock().unwrap_or_else(|e| e.into_inner()) = None;
-            }
-            self.perf_rendered += 1;
-            let span = self.perf_last.elapsed().as_secs_f64();
-            if span >= 1.0 {
-                let emu = self.perf_emulated as f64 / span;
-                let render = self.perf_rendered as f64 / span;
-                let catchup = 100.0 * self.perf_catchup as f64 /
-                    self.perf_rendered.max(1) as f64;
-                let (target, core, linked) = self.game.as_ref().map_or(
-                    (60.0, "none", false),
-                    |g| (g.fps, g.core_kind().as_str(), g.linked()));
-                let profile = self.current_emulation();
-                let requested = profile.run_ahead_frames;
-                let probe = self.game.as_mut()
-                    .map(|g| g.take_runahead_probe()).unwrap_or_default();
-                *EMULATION_DIAGNOSTICS.lock().unwrap_or_else(|e|e.into_inner()) =
-                    Some(format!(
-                        "core={core} emu_fps={emu:.3} target_fps={target:.3} display_callbacks_fps={render:.3} catchup_percent={catchup:.1} pacing_mode=retroarch frame_debt_ms={:.3} emu_step0_1s={} emu_step1_1s={} emu_step_multi_1s={} runahead_requested={} runahead_calls={} runahead_snapshot_us={} runahead_speculative_us={} runahead_restore_us={} runahead_max_us={} runahead_failures={} runahead_second_instance_calls={} runahead_preemptive_rollbacks={} ra_sync_rate_adjust={:.5} ra_display_hz={:.3} frame_delay_ms={:.1} ra_loop={} linked={linked}",
-                        self.game_accum * 1000.0,
-                        self.perf_step0, self.perf_step1, self.perf_step_multi,
-                        requested, probe.calls, probe.snapshots_us,
-                        probe.speculative_us, probe.restores_us, probe.max_us,
-                        probe.failures, probe.second_instance_calls,
-                        probe.preemptive_rollbacks, self.ra_adjust,
-                        self.ra_sync_steps.display_hz(
-                            f64::from(DISPLAY_REFRESH_MILLIHZ.load(Ordering::Acquire)) / 1000.0),
-                        self.frame_delay.delay_ns() as f64 / 1e6,
-                        if RA_SWAP_LOOP.load(Ordering::Acquire) { "swap" } else { "vsync" }));
-                if show_fps {
-                    *PERF_STATUS.lock().unwrap_or_else(|e|e.into_inner()) =
-                        Some(format!("EMU {emu:.1}/{target:.1} | DISPLAY {render:.1} | CATCHUP {catchup:.0}%"));
-                }
-                self.perf_last = now;
-                self.perf_rendered = 0;
-                self.perf_emulated = 0;
-                self.perf_catchup = 0;
-                self.perf_step0 = 0;
-                self.perf_step1 = 0;
-                self.perf_step_multi = 0;
-            }
-        } else {
-            self.perf_last = now;
-            self.perf_rendered = 0;
-            self.perf_emulated = 0;
-            self.perf_catchup = 0;
-            self.perf_step0 = 0;
-            self.perf_step1 = 0;
-            self.perf_step_multi = 0;
-            *EMULATION_DIAGNOSTICS.lock().unwrap_or_else(|e|e.into_inner()) = None;
-            if PERF_ACTIVE.swap(false, Ordering::AcqRel) {
-                *PERF_STATUS.lock().unwrap_or_else(|e|e.into_inner()) = None;
-            }
-        }
-
-        // RetroArch Frame Delay: wait after VSync before reading the buttons,
-        // so the core runs on fresher input for the same refresh.
-        self.frame_delay_used_ns = self.frame_delay_wanted(vsync_frame_ns);
-        if let Some(delay) = self.frame_delay_used_ns {
-            let wait = (vsync_frame_ns + delay - crate::ra_sync::monotonic_ns()).min(delay);
-            if wait > 0 { std::thread::sleep(Duration::from_nanos(wait as u64)); }
-        }
         let events: Vec<Input> = INPUT
             .lock()
             .unwrap_or_else(|poison| poison.into_inner())
@@ -9702,47 +4776,9 @@ impl Engine {
             self.handle(event);
         }
         self.publish_menu_keys();
-        self.poll_multiplayer();
         self.settle_studio_flight();
         self.touch_tick();
         self.shelves_glide();
-        if self.menu_reveal_at.is_some_and(|at| Instant::now() >= at) {
-            self.menu_reveal_at = None;
-            self.menu_seen = 0; // the menu's own fade-in, now
-        }
-        if !matches!(self.overlay, ShelfOverlay::GameMenu { .. }) { self.menu_reveal_at = None; }
-        // slot. original: the slot rises with the in-game menu and slides
-        // back down as the game resumes, over a power-on's 220 ms.
-        if self.game.is_none() || matches!(self.overlay, ShelfOverlay::States | ShelfOverlay::Multiplayer) {
-            self.footer = 0.0;
-            self.screen_closing = false;
-            self.screen_direct = false;
-        } else {
-            let step = dt / SCREEN_POWER_ON_S;
-            self.footer = if self.screen_panel() && !self.screen_closing { (self.footer + step).min(1.0) }
-                else { (self.footer - step).max(0.0) };
-            // Leaving the Screen page: once the slot is down, Settings (or
-            // the game, when its hotkey opened it).
-            if self.screen_closing && self.footer <= 0.0 {
-                self.screen_closing = false;
-                if self.screen_panel() {
-                    self.overlay = if self.screen_direct { ShelfOverlay::None }
-                        else { ShelfOverlay::PauseSettings { row: 0 } };
-                }
-            }
-            if !self.screen_panel() { self.screen_direct = false; self.screen_hotkey_held = false; }
-        }
-        // Multiplayer's LAN / WAN knob slides over 220 ms, as the slot.
-        {
-            let wan = if self.link_inet.internet || self.link_inet.entry.is_some() { 1.0 } else { 0.0 };
-            if matches!(self.overlay, ShelfOverlay::Multiplayer) {
-                let step = dt / SCREEN_POWER_ON_S;
-                self.net_switch_t = if wan > self.net_switch_t { (self.net_switch_t + step).min(wan) }
-                    else { (self.net_switch_t - step).max(wan) };
-            } else {
-                self.net_switch_t = wan;
-            }
-        }
         let menus_at = Instant::now();
         {
             use crate::frame_watch::{span, SPAN_MENU_CONTROLS, SPAN_MENU_LIBRARY, SPAN_MENU_LOOK, SPAN_MENU_ROMM, SPAN_MENU_STUDIO};
@@ -9769,15 +4805,9 @@ impl Engine {
             ShelfOverlay::Menu { row } => (1u8, row, MAIN_MENU_ROWS.len()),
             ShelfOverlay::Library { row } => (2u8, row, library_rows().len()),
             ShelfOverlay::SavesStates { row } => (33u8, row, saves_rows().len()),
-            ShelfOverlay::GameMenu { row } => (3u8, row, self.game_menu_rows().len()),
-            ShelfOverlay::PauseSettings { row } => (13u8, row, self.pause_settings_rows().len()),
-            ShelfOverlay::PauseScreenSettings { row } =>
-                (14u8, row, self.pause_screen_page_rows().len()),
-            ShelfOverlay::PauseGameplaySettings { row } => (15u8, row, self.pause_gameplay().1.len()),
-            ShelfOverlay::Multiplayer => (11u8, 0, 0usize),
             ShelfOverlay::Settings { row } => (4u8, row, settings_rows().len()),
             ShelfOverlay::ControlsSettings { .. } | ShelfOverlay::ControlsPort { .. }
-            | ShelfOverlay::Hotkeys { .. } | ShelfOverlay::Cheats { .. } =>
+            | ShelfOverlay::Hotkeys { .. } =>
                 self.controls_cursor().unwrap_or((0, 0, 0)),
             ShelfOverlay::GeneralSettings { row } =>
                 (12u8, row, self.general_rows().len()),
@@ -9785,8 +4815,6 @@ impl Engine {
             ShelfOverlay::InterfaceSettings { row } => (10u8, row, interface_rows().0.len()),
             ShelfOverlay::RotateSettings { row } => (18u8, row, ROTATE_ROWS.len()),
             ShelfOverlay::WallpaperSettings { row } => (19u8, row, self.wallpaper_rows().0.len()),
-            ShelfOverlay::PauseEmulationSettings { row } =>
-                (9u8, row, self.pause_emulation_rows().len()),
             ShelfOverlay::CartStudio => (30u8, 0, 0),
             ShelfOverlay::CartLibrary => (31u8, 0, 0),
             ShelfOverlay::Romm => (32u8, 0, 0),
@@ -9814,700 +4842,9 @@ impl Engine {
             self.menu_scroll_y += (self.menu_scroll_top as f32 * QUICK_PITCH - self.menu_scroll_y) * response;
         }
 
-        // Upstream CRT: 160ms extinction, 350ms black hold, 450ms ejection.
-        // Do not move the cart during screen power-off or the blank hold.
-        if self.exiting_screen || self.eject_hold_remaining > 0.0 {
-            if self.exiting_screen {
-                self.screen_power = (self.screen_power - dt / SCREEN_POWER_OFF_S).max(0.0);
-            } else {
-                self.eject_hold_remaining = (self.eject_hold_remaining - dt).max(0.0);
-            }
-            self.gpu.set_screen_power(self.screen_power);
-            if !self.exiting_screen && self.game.is_none() {
-                // Keep the GPU on the shelf's workload through the black hold:
-                // a frozen (dt = 0) shelf frame is drawn over the hold picture
-                // at 1/255 opacity, so its textures are really sampled (an
-                // occluded draw would be culled) and the GPU clock stays up.
-                cover_with_hold = true;
-                dt = 0.0;
-            } else {
-                let mut commands = Vec::new();
-                self.push_hold_scene(&mut commands);
-                self.gpu.fit(self.size);
-                self.gpu.begin_frame();
-                self.gpu.draw_list(&commands);
-                self.gpu.end_frame(self.size);
-                if self.screen_power <= 0.0 { self.exiting_screen = false; }
-                return;
-            }
-        }
-        if self.game.is_some() {
-            self.screen_power = (self.screen_power + dt / SCREEN_POWER_ON_S).min(1.0);
-            self.gpu.set_screen_power(self.screen_power);
-        }
-        // Holding physical MENU saves, ejects, and returns to shelf without
-        // requiring a second keypress or sending MENU to libretro.
-        if self.game.is_some()
-            && self.mode_down_at.is_some_and(|t| t.elapsed().as_millis() >= 650)
-        {
-            self.mode_down_at = None;
-            crate::game::log_launch_timing(&format!(
-                "Exit requested by held MODE key (rewind_held={})", self.rewind_held));
-            self.handle(Input::Exit);
-        }
-
-        // A long A press skips loading the auto-save state, but preserves SRAM.
-        // At least 400ms must pass before treating a held A as a fresh launch.
-        if let Some(when) = self.a_down_at {
-            if when.elapsed().as_millis() >= 400 {
-                self.fresh_launch = true;
-                self.a_down_at = None;
-            }
-        }
-        // Mirror original Slot: the cartridge seats at 450ms and remains
-        // seated until 730ms (or until the core is ready, if later).
-        // Use the hold to initialize mGBA/gpSP and restore SRAM/auto-state
-        // instead of running this work only AFTER the insertion has ended.
-        if self.inserted && self.game.is_none() {
-            // Read wall time, not accumulated clipped frame dt: a slow core
-            // load must be hidden INSIDE the hold, not added after it.
-            let inserted_for = self.insert_started.map_or(0.0, |t| t.elapsed().as_secs_f32());
-            let mut core_opened_now = false;
-            if inserted_for >= SEATED_AT && self.a_down_at.is_none()
-                && self.pending_game.is_none()
-            {
-                if let Some(local) = self.prepared_rom.take() {
-                    core_opened_now = true;
-                    crate::frame_watch::core_started();
-                    let core_at = Instant::now();
-                    self.prepare_game_core(&local);
-                    crate::frame_watch::did(crate::frame_watch::WORK_CORE);
-                    crate::frame_watch::core_prepared(core_at.elapsed());
-                }
-            }
-            // Re-read wall time after core.load() and save-state import.
-            let inserted_for = self.insert_started.map_or(0.0, |t| t.elapsed().as_secs_f32());
-            if inserted_for < INSERT_S && self.pending_game.is_some() && !core_opened_now {
-                // The frame after the core opened, the cart still seated:
-                // the coming screen is made ready (3.2 perf).
-                self.ready_coming_screen();
-            }
-            if inserted_for >= INSERT_S {
-                if let Some(session) = self.pending_game.take() {
-                    crate::game::log_launch_timing(&format!(
-                        "Start CRT: {}ms since A (upstream target 730ms)",
-                        self.insert_started.map_or(0, |at| at.elapsed().as_millis())
-                    ));
-                    crate::frame_watch::insert_done();
-                    self.buttons = 0;
-                    // RETROARCH resamples to 48kHz; open AudioTrack there once.
-                    let ra_sync = !session.linked();
-                    SAMPLE_RATE.store(if ra_sync { crate::ra_sync::OUTPUT_RATE }
-                        else { session.sample_rate }, Ordering::Release);
-                    self.ra_resampler.reset();
-                    self.ra_sync_steps.reset();
-                    let mut session = session;
-                    if session.resume_refused() {
-                        set_message("Incompatible save state — game started fresh.".into());
-                    }
-                    let top = session.sun_top();
-                    session.set_sun(self.current_emulation().sun(light_sensor(), top));
-                    apply_motion(Some(&session), self.current_emulation().motion());
-                    self.game = Some(session);
-                    self.play_time = 0.0;
-                    // Focus and Recents were persisted during core
-                    // preparation; avoid synchronous IO/rebuilding the
-                    // carousel in the first game-frame callback.
-                    self.game_accum = 0.0;
-                    let look_at = Instant::now();
-                    // The game's look is applied once, below, with its own
-                    // screen size (apply_video_geometry): no look applied
-                    // first with the last game's size (3.2 perf).
-                    // The exact Slot upstream geometry: GB/GBC 160x144
-                    // is centred within the 240x160 libretro canvas.
-                    let platform = self.current_cart_platform();
-                    // Read while the cart was seated, else now.
-                    let ready = match self.screen_ready.take() {
-                        Some(ready) => ready,
-                        None => {
-                            let session = self.game.as_ref().expect("game just set");
-                            self.screen_settings(session)
-                        }
-                    };
-                    let ScreenReady { mode, source, frame, square, view, intro } = ready;
-                    self.video_mode = mode;
-                    let reported = self.game.as_ref().map_or((0, 0), GameSession::frame_size);
-                    crate::log_info(&format!("Screen size {:?} ({source}) for {platform:?}: core {}x{}, chosen for {}x{}, square {square}, panel {}x{}",
-                        self.video_mode, reported.0, reported.1, frame.0, frame.1, panel_size().0, panel_size().1));
-                    self.pokedaisy_view = view;
-                    self.pokedaisy_intro = intro;
-                    self.pokedaisy_menu = false;
-                    self.pokedaisy_hud.clear();
-                    let settings_ms = look_at.elapsed().as_millis();
-                    self.apply_video_geometry();
-                    crate::game::log_launch_timing(&format!(
-                        "Screen on work: screen settings {settings_ms}ms, shader and look {}ms",
-                        look_at.elapsed().as_millis() - settings_ms));
-                    self.screen_power = 0.0;
-                    self.exiting_screen = false;
-                    self.gpu.set_screen_power(0.0);
-                    PLAYING.store(true, Ordering::Release);
-                }
-            }
-        }
-
-        if self.game.is_some() && (self.lid_covered || self.lid_t > 0.0) {
-            // RG Rotate closed: the game waits under its cover. No libretro
-            // frame, so no audio either, until the lid is open again.
-            if let Some(game) = self.game.as_mut() { game.set_link_paused(true); }
-            self.game_accum = 0.0;
-            self.draw_lid_game();
-            return;
-        }
-        if self.game.is_some() && matches!(self.overlay, ShelfOverlay::States) {
-            // Polaroids are a full-screen, paused overlay. Render once per
-            // display frame (not from a key event) and never advance libretro
-            // or enqueue audio while browsing saved states.
-            self.game_accum = 0.0;
-            let mut commands = Vec::new();
-            if let Some(p) = self.polaroids.as_mut() {
-                p.set_undo(self.game.as_ref()
-                    .is_some_and(|game| game.undo_available())
-                    .then_some("undo"));
-                p.draw(None, Printed::default(), None, Printed::default(), &mut commands);
-            }
-            self.gpu.fit(self.size);
-            self.gpu.begin_frame();
-            self.gpu.draw_list(&commands);
-            self.gpu.end_frame(self.size);
-            return;
-        }
-        if self.game.is_some() && matches!(self.overlay,
-            ShelfOverlay::GameMenu { .. } | ShelfOverlay::Multiplayer |
-            ShelfOverlay::PauseSettings { .. } | ShelfOverlay::PauseScreenSettings { .. } |
-            ShelfOverlay::PauseGameplaySettings { .. } | ShelfOverlay::PauseEmulationSettings { .. } |
-            ShelfOverlay::Cheats { .. }) {
-            // Coordinate the pause with the remote game. Without this
-            // the other Cable peer times out and gpSP RFU can drift.
-            if let Some(game) = self.game.as_mut() { game.set_link_paused(true); }
-            // No libretro frames are evaluated while a native overlay is
-            // visible. Poll transport atomics here as well; otherwise a remote
-            // End Link or a broken socket is invisible until the local player
-            // closes the menu, potentially leaving a permanent "Linked" UI.
-            if let Some(fault) = self.game.as_ref().and_then(GameSession::link_fault) {
-                self.peer_link_stopped(fault);
-            }
-            self.game_accum = 0.0;
-            // The paused game as it plays: under its overlay, which the
-            // Screen page changes live.
-            let bezel = self.game_bezel();
-            let mut commands = vec![Draw::Game];
-            if let Some((tex,[x,y,w,h])) = bezel {
-                commands.push(Draw::Tex { x,y,w,h,tex,alpha:1.0 });
-            }
-            if let Some(session) = self.game.as_ref().filter(|s| s.core_kind() == Core::PokeDaisy) {
-                self.pokedaisy_hud.draw(self.gpu.game_rect(), session.frame_size(), &mut commands);
-            }
-            self.draw_overlay(&mut commands);
-            // The original Slot app draws the HUD AFTER draw_game_menu()
-            // (app.rs), including during its Linked animation. The four
-            // cyan/purple chain badges are already loaded into our Hud but
-            // used to disappear behind the Multiplayer overlay because we
-            // skipped this final HUD pass. Keep the exact upstream z-order.
-            // The Screen page shows the game, and its toasts (Integer,
-            // Original Ratio, Stretch) at the top as in game.
-            if matches!(self.overlay, ShelfOverlay::Multiplayer) || self.screen_panel() {
-                self.hud.draw(self.born.elapsed().as_millis() as u64, &mut commands);
-            }
-            self.gpu.fit(self.size);
-            self.gpu.begin_frame();
-            self.gpu.draw_list(&commands);
-            self.gpu.end_frame(self.size);
-            return;
-        }
-        if self.game.is_some() && self.select_down_at.is_some_and(
-            |at| at.elapsed().as_millis() >= SELECT_CHORD_MS)
-            && !self.select_chorded && !self.select_forwarded
-        {
-            self.select_forwarded = true;
-            self.buttons |= ButtonMask::SELECT;
-        }
-        let profile = self.current_emulation();
-        // Only a game draws its bezel: fitting one on the shelf, each time
-        // the selected cart's system changed, held a shelf switch ~200ms on
-        // the KONKR (beta41 bench); the game's first frame fits it.
-        let bezel = if self.game.is_some() { self.game_bezel() } else { None }; // resolved before mutably borrowing GameSession
-        let cart_platform=self.current_cart_platform();
-        let live=self.live_game_options(); // Copy, zero allocations on 60/120Hz callback
-        FF_AUDIO_ENABLED.store(live.ff_sound,Ordering::Release);
-        if live.ff_speed == 0 && (self.ff_held || self.ff_latched) {
-            // Fast Forward was set to Off while held or latched: a 0x
-            // multiplier would freeze the game, so drop back to 1x.
-            self.ff_held = false;
-            self.ff_latched = false;
-            AUDIO_SPEED_PERMILLE.store(1000, Ordering::Release);
-            self.hud.set_ff(FfState::Off);
-        }
-        // Android's frame callback switches GLSurfaceView to Choreographer
-        // frame requests while a solo game runs (RetroArch pacing). No engine
-        // work or GL resource ownership ever leaves the GL render thread.
-        // Linked sessions keep continuous rendering and wall-clock pacing.
-        let solo = self.game.as_ref().is_some_and(|session| !session.linked());
-        DISPLAY_SYNC.store(solo, Ordering::Release);
-        RA_SWAP_LOOP.store(solo && !profile.responsive_loop, Ordering::Release);
-        // Grab clear-cart textures before borrowing the mutable emulator
-        // session. They are used only for the 220ms CRT start transition.
-        let (transition_back, transition_front) = self.clear_layers();
-        let a12_native_started = Instant::now();
-        let mut frame_phases = crate::frame_phases::FramePhaseSample::default();
-        self.apply_layouts(live.turbo);
-        let blending = self.game_blending(cart_platform);
-        if let Some(game) = self.game.as_mut() { game.set_frame_blending(blending); }
-        let dither = cart_platform == Platform::Md && self.game_dither();
-        if self.tilt_on {
-            let [x, y] = self.tilt.step(slot_retro::sensors::gravity());
-            self.gpu.set_light(x, y);
-        }
-        // The slot sliding back down over the game just resumed.
-        let mut footer_draws = Vec::new();
-        self.draw_game_footer(&mut footer_draws);
-        // Read before the session's borrow: the low battery sign (#87).
+        // The low battery sign (#87), read before the shelf is borrowed.
         let mut low_battery = Vec::new();
         self.push_low_battery(&mut low_battery);
-        // PokeDaisy's view and menu as this frame leaves them.
-        let mut pd_view_seen = None;
-        let mut pd_menu_now = self.pokedaisy_menu;
-        if let Some(session) = self.game.as_mut() {
-            // Resume only after the remote has also left its pause menu;
-            // LinkPlay::frame holds either core while peer_paused is true.
-            session.set_link_paused(false);
-            session.set_throttle(if self.rewind_held { slot_retro::Throttle::Rewinding }
-                else if self.ff_held || self.ff_latched { slot_retro::Throttle::FastForward }
-                else { slot_retro::Throttle::Normal });
-            // In-game HUD replaces the shelf chrome; never let the upper
-            // Android indicators remain visible on the first game frame.
-            SHELF_INDICATOR_FLAGS.store(0, Ordering::Release);
-            let mut stepped = 0;
-            let mut peer_fault = None;
-            // RETROARCH mode runs Run-Ahead as RetroArch's Preemptive Frames.
-            let mut preemptive = false;
-            if self.rewind_held {
-                self.ra_clock.reset();
-                self.ra_sync_steps.reset();
-                // Rewind is mutually exclusive with forward libretro frames.
-                // Restore up to 3 historical snapshots per render frame and
-                // never pass rewound audio into the normal AudioTrack.
-                self.game_accum = 0.0;
-                // At 1x this restores 10 snapshots/s; at 2x (upstream feel)
-                // 20/s; at 5x, 50/s. Native Slot replays ~60 of its 30
-                // captures per second. Each restored state
-                // refreshes just one video frame, with no forward PCM or
-                // speculative Run-Ahead; keep bounded work per callback.
-                let rewind_period = crate::settings::rewind_step_seconds(live.rewind_speed);
-                self.rewind_accum = (self.rewind_accum + dt).min(0.30);
-                while self.rewind_accum >= rewind_period && stepped < 3 {
-                    self.rewind_accum -= rewind_period;
-                    let rewind_started = Instant::now();
-                    let rewound = session.rewind_step();
-                    frame_phases.rewind_work_us = frame_phases.rewind_work_us
-                        .saturating_add(rewind_started.elapsed().as_micros() as u64);
-                    if !rewound {
-                        self.rewind_accum = 0.0;
-                        break;
-                    }
-                    stepped += 1;
-                }
-                AUDIO.lock().unwrap_or_else(|e| e.into_inner()).clear();
-                self.hud.show(HudKind::Rewind, session.rewind_fill(), false,
-                    self.born.elapsed().as_millis() as u64);
-            } else {
-                // Original Slot offers 2/3/4/6x, independent of display Hz.
-                let fast = self.ff_held || self.ff_latched;
-                // MAX: as many frames as fit in most of one refresh, leaving
-                // the rest to draw and to read the keys (Siham 2026-11-11).
-                let ff_max = fast && live.ff_speed == crate::settings::FF_MAX;
-                let ff_max_until = Instant::now() + Duration::from_micros(FF_MAX_BUDGET_US);
-                let multiplier = if fast { f64::from(live.ff_speed) } else { 1.0 };
-                let period = 1.0 / session.fps;
-                // RETROARCH: the display refresh clocks the core whenever the
-                // panel is within RetroArch's 5% timing skew of the core rate.
-                // Audio is always resampled to 48kHz in solo play (also while
-                // fast-forwarding) so the AudioTrack is never rebuilt.
-                let ra_sync = !session.linked();
-                let display_hz = f64::from(DISPLAY_REFRESH_MILLIHZ.load(Ordering::Acquire)) / 1000.0;
-                let ra_display_clocked = ra_sync && !fast
-                    && crate::ra_sync::display_can_clock_core(display_hz, session.fps);
-                // Fast Forward at 2/3/4/6x on a panel at the core's rate:
-                // exactly that many frames each refresh, never a catch-up
-                // burst (3.2.1-beta4: GBA at 3x on the RG Rotate was emulated
-                // at full speed but shown at 20 fps, up to 12 frames between
-                // two pictures). A device too slow for the speed runs a little
-                // slower instead of jerking.
-                let ff_clocked = ra_sync && fast && !ff_max
-                    && crate::ra_sync::display_can_clock_core(display_hz, session.fps);
-                let wanted_rate = if ra_sync { crate::ra_sync::OUTPUT_RATE } else { session.sample_rate };
-                let current_rate = SAMPLE_RATE.load(Ordering::Acquire);
-                if current_rate != 0 && current_rate != wanted_rate {
-                    // Mode switched mid-game: never play PCM at the wrong rate.
-                    SAMPLE_RATE.store(wanted_rate, Ordering::Release);
-                    AUDIO.lock().unwrap_or_else(|e| e.into_inner()).clear();
-                    AUDIO_OUT_QUEUED_FRAMES.store(0, Ordering::Release);
-                    self.ra_resampler.reset();
-                }
-                let home_pcm_control = self.home_pcm_active && !fast;
-                let ra_ratio = if ra_sync {
-                    let core_rate = f64::from(session.sample_rate);
-                    let base = if ra_display_clocked {
-                        crate::ra_sync::base_ratio(core_rate, session.fps,
-                            self.ra_sync_steps.display_hz(display_hz))
-                    } else { f64::from(crate::ra_sync::OUTPUT_RATE) / core_rate };
-                    self.ra_adjust = if fast { 1.0 } else {
-                        let fifo_frames = AUDIO.lock().unwrap_or_else(|e| e.into_inner()).len() / 2;
-                        let track = AUDIO_OUT_QUEUED_FRAMES.load(Ordering::Acquire).max(0) as usize;
-                        let capacity = AUDIO_OUT_CAPACITY_FRAMES.load(Ordering::Acquire).max(0) as usize;
-                        crate::ra_sync::rate_control_adjust(fifo_frames + track, capacity)
-                    };
-                    base * self.ra_adjust
-                } else {
-                    self.ra_resampler.reset();
-                    self.ra_adjust = if home_pcm_control {
-                        let fifo_frames = AUDIO.lock().unwrap_or_else(|e| e.into_inner()).len() / 2;
-                        let track = AUDIO_OUT_QUEUED_FRAMES.load(Ordering::Acquire).max(0) as usize;
-                        let capacity = AUDIO_OUT_CAPACITY_FRAMES.load(Ordering::Acquire).max(0) as usize;
-                        crate::ra_sync::home_netplay_audio_adjust(fifo_frames + track, capacity, session.sample_rate)
-                    } else { 1.0 };
-                    self.ra_adjust
-                };
-                // When the panel cannot clock the core, accumulate UI VSync
-                // time instead of GL wall time (RA CLOCK).
-                let ra_clock = ra_sync && !ra_display_clocked && !fast;
-                let ra_elapsed = if ra_clock {
-                    self.ra_clock.sample(vsync_frame_ns, f64::from(dt))
-                } else {
-                    self.ra_clock.reset();
-                    f64::from(dt)
-                };
-                // Preemptive Frames: only real frames are shown, and the core
-                // rolls back and replays only when the buttons change.
-                preemptive = ra_sync && !fast;
-                session.set_preemptive_frames(
-                    if preemptive { profile.run_ahead_frames } else { 0 });
-                // A11: this is the *same* double-GBA lockstep on both ends,
-                // even for equal ROMs. One late packet must not make gameplay
-                // and audio permanently lose an emulated frame. Restrict
-                // recovery to mGBA Cable; gpSP and solo retain their policy.
-                let mgba_cable_pacing = session.linked()
-                    && session.core_kind() == Core::Mgba && !fast
-                    && MGBA_CABLE_RECOVERY.load(Ordering::Acquire);
-                // Linked home games do not use ra_display_clocked: that
-                // path explicitly excludes every linked session. Keep bounded
-                // native-rate debt here instead (never predict remote input).
-                let home_netplay_pacing = session.linked() && session.home_netplay() && !fast;
-                if ra_display_clocked {
-                    // No fractional debt: run exactly the refreshes that elapsed.
-                    let refreshes = if RA_SWAP_LOOP.load(Ordering::Acquire) {
-                        self.ra_sync_steps.swap_paced_steps(vsync_frame_ns, display_hz)
-                    } else {
-                        self.ra_sync_steps.steps(vsync_frame_ns, display_hz)
-                    };
-                    self.game_accum = period * refreshes as f64;
-                } else if home_netplay_pacing {
-                    self.ra_sync_steps.reset();
-                    self.game_accum = crate::settings::frame_debt_home_netplay(
-                        self.game_accum, f64::from(dt), period);
-                } else if mgba_cable_pacing {
-                    self.ra_sync_steps.reset();
-                    self.game_accum = crate::settings::frame_debt_mgba_cable(
-                        self.game_accum, f64::from(dt), period);
-                } else if ff_max {
-                    self.game_accum = period * FF_MAX_FRAMES as f64;
-                } else if ff_clocked {
-                    self.game_accum = period * multiplier;
-                } else if ra_clock {
-                    self.game_accum = crate::settings::frame_debt_ra_clock(
-                        self.game_accum, ra_elapsed, multiplier, period);
-                } else {
-                    self.game_accum = crate::settings::frame_debt(
-                        self.game_accum, f64::from(dt), multiplier, fast);
-                    // Other panels' Fast Forward: at most one frame more than
-                    // the speed of debt, so it never piles up into bursts.
-                    if fast { self.game_accum = self.game_accum.min(period * (multiplier + 1.0)); }
-                }
-                // RA CLOCK commits strictly one frame per callback: two-frame
-                // catch-up measured worse motion and controls on the KONKR.
-                let frame_limit = if ra_display_clocked || mgba_cable_pacing || home_netplay_pacing { 2 }
-                    else if ff_max { FF_MAX_FRAMES }
-                    else if ff_clocked { usize::from(live.ff_speed) }
-                    else if fast { usize::from(live.ff_speed) + 1 }
-                    else if ra_clock { 1 } else { 4 };
-                // A13.1: revert the experimental second-frame budget.
-                // Real-world A13 KONKR/AVD tests suffered repeated Link
-                // wait_peer stalls and severe AudioTrack starvation.
-                // A12's A11 bounded-debt/2-frame policy was smoother.
-                while self.game_accum >= period && stepped < frame_limit {
-                    // Cable lockstep must not consume emulation time while
-                    // the remote frame has not arrived. NEVER invent a solo
-                    // frame or perform speculative Run-Ahead on a held link.
-                    session.set_port2(self.buttons2);
-                    let advanced = session.advance(self.buttons, live.turbo,
-                        live.rewind && !session.linked());
-                    let timing = session.last_step_timings();
-                    frame_phases.core_us = frame_phases.core_us
-                        .saturating_add(timing.core_us);
-                    frame_phases.rewind_work_us = frame_phases.rewind_work_us
-                        .saturating_add(timing.rewind_work_us);
-                    frame_phases.periodic_battery_us = frame_phases.periodic_battery_us
-                        .saturating_add(timing.periodic_battery_us);
-                    if !advanced {
-                        // A waiting frame is not an emulated frame. Home
-                        // multiplayer retains bounded native-rate debt; mGBA
-                        // Cable retains its existing recovery policy.
-                        self.game_accum = if home_netplay_pacing && session.link_fault().is_none() {
-                            self.game_accum.min(period * 3.0)
-                        } else if mgba_cable_pacing && session.link_fault().is_none() {
-                            self.game_accum.min(period * 2.0)
-                        } else { 0.0 };
-                        if let Some(fault) = session.link_fault() {
-                            // Release the session borrow after its last frame, then recover.
-                            peer_fault = Some(fault);
-                        }
-                        break;
-                    }
-                    // This frame read every pending press: apply held releases.
-                    self.unseen_presses = 0;
-                    self.buttons &= !self.held_releases;
-                    self.held_releases = 0;
-                    self.unseen2 = 0;
-                    self.buttons2 &= !self.held_releases2;
-                    self.held_releases2 = 0;
-                    self.perf_emulated = self.perf_emulated.saturating_add(1);
-                    frame_phases.core_steps = frame_phases.core_steps.saturating_add(1);
-                    self.game_accum -= period;
-                    stepped += 1;
-                    if ff_max && Instant::now() >= ff_max_until { self.game_accum = 0.0; }
-                    let samples = session.take_audio();
-                    let queue_pcm = (!fast || (live.ff_sound &&
-                        FF_AUDIO_SUPPORTED.load(Ordering::Acquire)))
-                        && !samples.is_empty();
-                    if queue_pcm {
-                        // Only the committed timeline's PCM is forwarded.
-                        // Drop AUDIO's lock before waking its Java writer;
-                        // speculative Run-Ahead MUST never supply audio.
-                        {
-                            let mut audio = AUDIO.lock().unwrap_or_else(|e| e.into_inner());
-                            // Extracted, host-tested copy of the beta8 FIFO
-                            // policy. The observed dropped-old count never
-                            // changes ordering, capacity or playback timing.
-                            let pcm: &[i16] = if ra_sync {
-                                self.ra_resampled.clear();
-                                self.ra_resampler.process(&samples, ra_ratio, &mut self.ra_resampled);
-                                &self.ra_resampled
-                            } else if home_pcm_control {
-                                self.ra_resampled.clear();
-                                self.home_pcm_resampler.process(&samples, ra_ratio, &mut self.ra_resampled);
-                                &self.ra_resampled
-                            } else { &samples };
-                            // RETROARCH keeps at most one output buffer
-                            // waiting here, so audio can never lag the picture
-                            // by more than that even if production runs fast.
-                            let limit = if ra_sync && !fast {
-                                crate::ra_sync::fifo_limit_shorts(
-                                    AUDIO_OUT_CAPACITY_FRAMES.load(Ordering::Acquire).max(0) as usize)
-                            } else { 96_000 };
-                            let dropped = crate::audio_pcm::enqueue_pcm_bounded(
-                                &mut audio, pcm, limit);
-                            if dropped > 0 {
-                                AUDIO_FIFO_OVERFLOW_EVENTS.fetch_add(1, Ordering::Relaxed);
-                                AUDIO_FIFO_DROPPED_SHORTS.fetch_add(dropped as u64, Ordering::Relaxed);
-                            }
-                        }
-                        // The Android notification otherwise happens only
-                        // AFTER speculation + GLES. Wake AudioTrack as soon
-                        // as committed PCM exists, so its writer can run
-                        // during speculation.
-                        if (ra_sync || home_netplay_pacing) && !fast { on_pcm_ready(); }
-                    }
-                    // The only consumer has already queued/muted these samples.
-                    // Retain its Vec allocation for the next committed frame.
-                    // No changes to packet contents, audio scheduling or
-                    // speculative Run-Ahead frame ordering.
-                    session.recycle_audio(samples);
-                }
-                // Solo display-clocked play and MAX start afresh. Linked
-                // home games carry their bounded debt to the next callback.
-                if ra_display_clocked || ff_max { self.game_accum = 0.0; }
-            }
-            if stepped > 0 && !self.rewind_held && !self.ff_held && !self.ff_latched
-                && profile.run_ahead_frames > 0 && !preemptive {
-                // The normal frames and their audio are already consumed.
-                // Predicted video never advances the real saved/RA timeline.
-                let speculation_started = Instant::now();
-                session.set_port2(self.buttons2);
-                session.prepare_runahead(self.buttons, live.turbo,
-                    profile.run_ahead_frames);
-                frame_phases.speculative_us = speculation_started.elapsed().as_micros() as u64;
-            }
-            // Run-Ahead or Preemptive Frames may have quarantined the session.
-            if session.runahead_rollback_failed() {
-                // A partially restored speculative core must never tick
-                // or reach any periodic/manual/eject save path. Stop audio
-                // and force a visible, retryable unsaved-exit warning.
-                self.game_accum = 0.0;
-                self.rewind_held = false;
-                self.ff_held = false;
-                self.ff_latched = false;
-                clear_rumble();
-                PLAYING.store(false, Ordering::Release);
-                AUDIO.lock().unwrap_or_else(|e| e.into_inner()).clear();
-                self.overlay = ShelfOverlay::GameMenu { row: 0 };
-                set_message("Save protected. Eject twice to quit.".into());
-            }
-            match stepped {
-                0 => self.perf_step0 = self.perf_step0.saturating_add(1),
-                1 => self.perf_step1 = self.perf_step1.saturating_add(1),
-                _ => self.perf_step_multi = self.perf_step_multi.saturating_add(1),
-            }
-            if stepped > 1 {
-                self.perf_catchup = self.perf_catchup.saturating_add(1);
-            }
-            if stepped > 0 {
-                if self.select_tap_frames > 0 {
-                    self.select_tap_frames = self.select_tap_frames.saturating_sub(stepped as u8);
-                    if self.select_tap_frames == 0 { self.buttons &= !ButtonMask::SELECT; }
-                }
-                let upload_started = Instant::now();
-                if session.frame_size() == (slot_retro::GBA_W, slot_retro::GBA_H)
-                    && session.display_aspect() <= 0.0 {
-                    self.gpu.upload_game(session.frame());
-                } else {
-                    // Home consoles: the frame at its own size, fitted at
-                    // the aspect the core reports (it may change mid-game).
-                    // NES, SNES and Mega Drive Frame Blending: mixed here,
-                    // before any shader draws the picture.
-                    let size = session.frame_size();
-                    let picture = self.frame_blend.apply(session.slot_blending(), session.frame(), size);
-                    let picture = if dither { self.dither_blend.apply(picture, size) } else { picture };
-                    self.gpu.upload_game_sized(picture, size);
-                    let square = video_mode::square_game(cart_platform, panel_size(),
-                        session.square_listed());
-                    self.gpu.set_game_fit(if session.core_kind() == Core::PokeDaisy {
-                        video_mode::pokedaisy_fit(self.pokedaisy_view, cart_platform, self.video_mode, size)
-                    } else {
-                        video_mode::home_fit(cart_platform, self.video_mode,
-                            session.display_aspect(), session.frame_size(), square)
-                    });
-                }
-                if let Some(hud) = session.take_pokedaisy_hud() {
-                    self.pokedaisy_hud.update(&mut self.gpu, hud);
-                }
-                pd_view_seen = session.take_pokedaisy_view();
-                pd_menu_now = session.pokedaisy_menu();
-                frame_phases.gpu_upload_us = upload_started.elapsed().as_micros() as u64;
-                let peak = session.take_rumble_peak();
-                if live.rumble && !self.rewind_held && GAME_UNPAUSED.load(Ordering::Acquire) {
-                    RUMBLE_PEAK.fetch_max(scale_rumble(peak, live.rumble_level), Ordering::AcqRel);
-                    RUMBLE_STRENGTH.store(scale_rumble(session.rumble_strength(), live.rumble_level), Ordering::Release);
-                } else { clear_rumble(); }
-            }
-            // CPU wall time issuing the GL draw work. This is NOT asynchronous
-            // GPU execution and excludes Android's later eglSwapBuffers.
-            let submit_started = Instant::now();
-            self.gpu.fit(self.size);
-            self.gpu.begin_frame();
-            frame_phases.submit_setup_us = submit_started.elapsed().as_micros() as u64;
-            let build_started = Instant::now();
-            let mut commands = Vec::new();
-            if self.screen_power < 1.0 {
-                // Native Slot v1.7 draws the seated cart and slot behind the
-                // CRT picture while the LCD grows to full width (220ms).
-                // We use the existing GamePass screen-power shader, without
-                // adding a separate full-screen fade or extra libretro frames.
-                let shelf = &self.shelves[self.active];
-                if let Some(cart) = shelf.carts.get(shelf.index) {
-                    let (rest, scale) = shelf.selected_at();
-                    slot_ui::draw_ground_tinted(None, 0.0, &mut commands);
-                    SlotChrome {
-                        cart, face: shelf.face(shelf.index), rest, scale,
-                        seat: self.progress, alert: None, dim: 0.0,
-                        screen: self.screen_power, game: true, over: false,
-                        slot_faces: pick_slot_faces(self.slot_faces, self.home_slot_faces, Some(cart)),
-                    }.draw_with_closer(&mut commands, transition_back, transition_front,
-                    pick_closer(self.slot_faces, self.home_closers, Some(cart)),
-                    !self.inserted && self.progress > 0.0);
-                } else {
-                    commands.push(Draw::Game);
-                }
-            } else {
-                commands.push(Draw::Game);
-            }
-            if let Some((tex,[x,y,w,h]))=bezel {
-                commands.push(Draw::Tex { x,y,w,h,tex,alpha:1.0 });
-            }
-            if session.core_kind() == Core::PokeDaisy {
-                self.pokedaisy_hud.draw(self.gpu.game_rect(), session.frame_size(), &mut commands);
-            }
-            commands.extend_from_slice(&footer_draws);
-            commands.append(&mut low_battery);
-            self.hud.draw(self.born.elapsed().as_millis() as u64, &mut commands);
-            frame_phases.submit_build_us = build_started.elapsed().as_micros() as u64;
-            let draw_started = Instant::now();
-            self.gpu.draw_list(&commands);
-            frame_phases.submit_draw_us = draw_started.elapsed().as_micros() as u64;
-            let blit_started = Instant::now();
-            let end_phases = self.gpu.end_frame_profiled(self.size);
-            if std::mem::take(&mut self.screenshot_requested) { capture_screenshot(&self.gpu, self.size); }
-            frame_phases.submit_blit_us = blit_started.elapsed().as_micros() as u64;
-            frame_phases.end_setup_us = end_phases.setup_us;
-            frame_phases.end_geometry_us = end_phases.geometry_us;
-            frame_phases.end_bind_us = end_phases.bind_us;
-            frame_phases.end_viewport_us = end_phases.viewport_us;
-            frame_phases.end_clear_us = end_phases.clear_us;
-            frame_phases.end_state_us = end_phases.state_us;
-            frame_phases.end_quad_us = end_phases.quad_us;
-            frame_phases.end_bezel_us = end_phases.bezel_us;
-            // The nested setup/build/draw/blit timers are subsets of submit;
-            // do not add them a second time in the native residual.
-            frame_phases.gpu_submit_us = submit_started.elapsed().as_micros() as u64;
-            frame_phases.native_total_us = phase_native_started.elapsed().as_micros() as u64;
-            FRAME_PHASE_PROBE.with(|probe| {
-                let mut probe = probe.borrow_mut();
-                let window = probe.get_or_insert_with(crate::frame_phases::PhaseWindow::new);
-                if let Some(summary) = window.add(frame_phases) {
-                    // Exactly one log entry per ~5s; never stringify each draw.
-                    crate::game::log_launch_timing(&summary.report());
-                    // What the core last showed and where this thread ran:
-                    // a black screen that is the core's own, or a slow core
-                    // left on a little CPU (Geolith, 3.2.0).
-                    let (w, h) = session.frame_size();
-                    crate::game::log_launch_timing(&format!(
-                        "Game picture: {} ({w}x{h}, {}), on CPU {}",
-                        crate::frame_phases::picture_light(session.frame()),
-                        session.core_kind().text(), crate::frame_phases::current_cpu()));
-                }
-            });
-            a12_draw_sample(session.linked() && session.core_kind() == Core::Mgba,
-                stepped, a12_native_started.elapsed().as_micros() as u64,
-                MGBA_CABLE_RECOVERY.load(Ordering::Acquire));
-            let shut_down = session.shut_down();
-            if let Some(view) = pd_view_seen { self.keep_pokedaisy_view(view); }
-            if pd_menu_now != self.pokedaisy_menu {
-                self.pokedaisy_menu = pd_menu_now;
-                self.apply_game_look();
-            }
-            if let Some(fault) = peer_fault { self.peer_link_stopped(fault); }
-            if shut_down {
-                crate::game::log_launch_timing("The game shut itself down: ejecting");
-                self.handle(Input::Exit);
-            }
-            return;
-        }
-
-        // Shelf mode clears the opt-in clock between cartridges.
-        self.ra_clock.reset();
-        self.ra_sync_steps.reset();
-        self.frame_delay.reset();
-        // Shelf mode is not emulation: do not merge idle UI into game phases.
-        FRAME_PHASE_PROBE.with(|probe| *probe.borrow_mut() = None);
         let ms = self.born.elapsed().as_millis() as u64;
         let repeated_letter = if !self.inserted && matches!(self.overlay,ShelfOverlay::None) {
             self.shelves[self.active].tick(ms)
@@ -10526,28 +4863,7 @@ impl Engine {
         self.prepare_visible();
         self.prepare_shelves_grid();
         crate::frame_watch::part(crate::frame_watch::PART_UPLOAD, upload_at.elapsed());
-        // Only warm a settled carousel selection. Actual ROM I/O takes place
-        // on an independently cancelable Android background executor.
-        let warming = !self.inserted && self.game.is_none()
-            && self.pending_game.is_none() && !self.awaiting_game
-            && self.progress <= 0.0
-            && matches!(self.overlay, ShelfOverlay::None)
-            && !self.shelves[self.active].is_scrolling()
-            && self.last_cart_navigation.elapsed() >= Duration::from_millis(900);
-        let candidate = if warming {
-            self.shelves[self.active].carts
-                .get(self.shelves[self.active].index)
-                // A DS or 3DS game is played elsewhere: never copied ahead.
-                .filter(|cart| !cart.platform.external_only())
-                .map(|cart|cart.rom.to_string_lossy().into_owned())
-                // only ROM files are copied ahead (Splore is none)
-                .filter(|uri|uri.starts_with("content://"))
-        } else { None };
-        let mut last = WARM_ROM_URI.lock().unwrap_or_else(|e|e.into_inner());
-        if *last != candidate { *last = candidate; }
-        drop(last);
-        let on_shelf = !self.inserted && self.game.is_none()
-            && self.pending_game.is_none() && !self.awaiting_game
+        let on_shelf = !self.inserted && !self.awaiting_game
             && matches!(self.overlay, ShelfOverlay::None);
         let selected = if on_shelf {
             self.shelves[self.active].carts
@@ -10803,17 +5119,7 @@ impl Engine {
         crate::frame_watch::span(crate::frame_watch::SPAN_OVERLAY, overlay_at.elapsed());
         let chrome_at = Instant::now();
         self.draw_menu_task_pill(&mut commands);
-        if cover_with_hold {
-            let mut hold = Vec::with_capacity(commands.len() + 8);
-            self.push_hold_scene(&mut hold);
-            hold.extend(commands.iter().filter_map(|draw| ghost(*draw)));
-            self.gpu.fit(self.size);
-            self.gpu.begin_frame();
-            self.gpu.draw_list(&hold);
-            self.gpu.end_frame(self.size);
-            return;
-        }
-        let lid = self.game.is_none() && self.lid_t > 0.0;
+        let lid = self.lid_t > 0.0;
         if lid { self.push_lid_shelf(&mut commands, lid_row); }
         // Keep the upper indicators on the identical visibility lifecycle
         // as Slot's footer: only on an idle, menu-free cartridge carousel.
@@ -10888,7 +5194,6 @@ impl Engine {
         // Idle throttle is an output-only pacing hint; never change upstream
         // animation timings, input handling, or cartridge prefetch priorities.
         let quiet = !self.inserted
-            && self.game.is_none() && self.pending_game.is_none()
             && !self.awaiting_game && !self.external_pending
             && self.progress <= 0.0
             && matches!(self.overlay, ShelfOverlay::None)
@@ -10909,56 +5214,10 @@ impl Engine {
     }
 }
 
-/// The same draw at 1/255 opacity: invisible, but never culled by the GPU.
-fn ghost(draw: Draw) -> Option<Draw> {
-    const GHOST: f32 = 1.0 / 255.0;
-    match draw {
-        Draw::Rect { x, y, w, h, colour: [r, g, b, a] } =>
-            Some(Draw::Rect { x, y, w, h, colour: [r, g, b, a * GHOST] }),
-        Draw::Tex { x, y, w, h, tex, alpha } =>
-            Some(Draw::Tex { x, y, w, h, tex, alpha: alpha * GHOST }),
-        Draw::Turned { x, y, w, h, tex, alpha, turn } =>
-            Some(Draw::Turned { x, y, w, h, tex, alpha: alpha * GHOST, turn }),
-        Draw::Game | Draw::Shot { .. } | Draw::Ink(_) | Draw::Span(_) => None,
-    }
-}
 
-/// Do not report an unsuccessful core reopen as "solo restored".
-/// Always surface the genuine checkpoint error to the user: the durable
-/// solo state and battery files remain on disk for safe cartridge relaunch.
-/// Match the upstream Eject-first rule even if Android onPause occurs
-/// outside the Multiplayer menu. Pure so its fullscreen branch cannot
-/// silently regress when editing the lifecycle handling.
-fn suspend_returns_to_eject_menu(requires_relaunch: bool,
-                                 menu_is_multiplayer: bool) -> bool {
-    requires_relaunch || menu_is_multiplayer
-}
 
-fn link_boot_failure(context: &str, error: &str,
-                     recovery: Result<(), String>) -> String {
-    match recovery {
-        Ok(()) => {
-            crate::game::log_launch_timing(&format!(
-                "{context}: {error}; original solo progress restored"));
-            "Couldn't start the link. Your game is back to solo.".into()
-        }
-        Err(cause) => {
-            crate::game::log_launch_timing(&format!(
-                "{context}: {error}; solo recovery failed: {cause}"));
-            "Couldn't start the link. Eject and reinsert the cartridge; your saves are safe.".into()
-        }
-    }
-}
 
-// Keep the upstream centred heading and keycaps. The hints sit below the
-// sockets on the console’s 58-pixel bar, including on narrow canvases.
-const LINK_TEXT_Y: f32 = 44.0;
-const LINK_LEGEND_Y: f32 = OUT_H as f32 - HINT_H as f32 - 11.0;
-const LINK_LEGEND_GAP: f32 = 40.0;
 
-fn link_heading_x(width: u32) -> f32 {
-    ((out_w() as f32 - width as f32) / 2.0).round()
-}
 
 /// Room kept free each side of a legend.
 const LEGEND_MARGIN: f32 = 8.0;
@@ -10975,222 +5234,21 @@ fn legend_too_wide(hints: &[(slot_gfx::TexId, u32)]) -> bool {
     legend_width(hints) > out_w() as f32 - 2.0 * LEGEND_MARGIN
 }
 
-const LINK_LEGEND_MIN_GAP: f32 = 14.0;
 
-/// The gap that fits the legend on screen with 12 px either side: the
-/// original 40 px, or less, down to 14; None if even that is too wide.
-fn link_legend_gap(hints: &[(slot_gfx::TexId, u32)]) -> Option<f32> {
-    let gaps = hints.len().saturating_sub(1) as f32;
-    let keys = hints.iter().map(|(_, w)| w.saturating_sub(HINT_EDGE) as f32).sum::<f32>();
-    let room = out_w() as f32 - 24.0 - keys;
-    if gaps == 0.0 { return (room >= 0.0).then_some(LINK_LEGEND_GAP); }
-    let gap = (room / gaps).min(LINK_LEGEND_GAP).floor();
-    (gap >= LINK_LEGEND_MIN_GAP).then_some(gap)
-}
 
-fn link_legend_start(hints: &[(slot_gfx::TexId, u32)], gap: f32) -> f32 {
-    let total = hints.iter().map(|(_, w)| w.saturating_sub(HINT_EDGE) as f32)
-        .sum::<f32>() + gap * hints.len().saturating_sub(1) as f32;
-    ((out_w() as f32 - total) / 2.0).round()
-}
 
-/// Original Slot / fork draw_game_menu() picks exactly these groups of
-/// bottom keycaps. Keep selection separate from the GL scene so changes
-/// cannot accidentally show A Link while searching/linked or conceal
-/// SELECT Mode on a real gpSP RFU/Cable switchable title.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-enum LinkLegendProfile {
-    PickerWithMode, // B CANCEL | SELECT MODE | arrows SWAP | A LINK
-    Picker,         // B CANCEL | arrows SWAP | A LINK
-    Searching,      // B CANCEL
-    ConnectedMenu,  // B BACK | A END LINK (only reopened overlay)
-    Failed,         // A OK
-    None,           // initial LINKED / animated Unplug
-}
 
-fn link_legend_profile(menu: LinkMenu, selectable_mode: bool) -> LinkLegendProfile {
-    match menu {
-        LinkMenu::Pick(_) if selectable_mode => LinkLegendProfile::PickerWithMode,
-        LinkMenu::Pick(_) => LinkLegendProfile::Picker,
-        LinkMenu::Working { .. } => LinkLegendProfile::Searching,
-        LinkMenu::Linked { opened: true, .. } => LinkLegendProfile::ConnectedMenu,
-        LinkMenu::Linked { opened: false, .. } | LinkMenu::Unplug { .. } =>
-            LinkLegendProfile::None,
-        LinkMenu::Failed { .. } => LinkLegendProfile::Failed,
-    }
-}
 
-/// A Link Mode toggle must never lie about actual physical/serial support.
-fn link_mode_can_switch(core: Core, chosen: LinkKind, code: &str,
-                        title: &str, clean: bool) -> bool {
-    if core != Core::Gpsp || !link_kind::link_carried(code, title)
-        || !link_kind::has_wireless_adapter(code)
-        || !link_kind::gpsp_runtime_mode_supported(code, chosen)
-        || !link_kind::gpsp_runtime_mode_supported(code, chosen.other()) { return false; }
-    let automatic = link_kind::link_kind(code, title, clean);
-    let selected_serial = link_kind::serial_option(chosen, automatic, code, title);
-    let opposite_serial = link_kind::serial_option(chosen.other(), automatic, code, title);
-    selected_serial != opposite_serial
-}
 
-/// These rows are modelled by *action*, not by a hardcoded screen index.
-/// It prevents a linked session from routing "Save & Eject" to "Resume".
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum PauseRow { Resume, States, Multiplayer, Cheats, Settings, SaveEject }
-const SOLO_PAUSE_ROWS: &[PauseRow] = &[
-    PauseRow::Resume, PauseRow::States, PauseRow::Multiplayer, PauseRow::Cheats,
-    PauseRow::Settings, PauseRow::SaveEject,
-];
-const LINK_PAUSE_ROWS: &[PauseRow] = &[
-    PauseRow::Resume, PauseRow::Multiplayer, PauseRow::Settings,
-    PauseRow::SaveEject,
-];
-// If a Link core must be relaunched before solo, it must not expose
-// unsafe actions or a misleading Resume control.
-const RELAUNCH_PAUSE_ROWS: &[PauseRow] = &[
-    PauseRow::SaveEject, PauseRow::Multiplayer,
-];
-/// A system with no Multiplayer at all shows no Multiplayer row (Siham
-/// 2026-11-22): the Game Gear (no second pad, no Gear-to-Gear over the
-/// network), the Neo Geo Pocket, the WonderSwan, the Lynx, the Pokemon mini.
-const SOLO_ONLY_PAUSE_ROWS: &[PauseRow] = &[
-    PauseRow::Resume, PauseRow::States, PauseRow::Cheats,
-    PauseRow::Settings, PauseRow::SaveEject,
-];
-/// Neither Multiplayer nor Cheats: the Neo Geo Pocket, the Lynx, the
-/// Pokemon mini and PICO-8, whose cores apply no cheats (3.2.0-beta11).
-const PLAIN_PAUSE_ROWS: &[PauseRow] = &[
-    PauseRow::Resume, PauseRow::States, PauseRow::Settings, PauseRow::SaveEject,
-];
-const SOLO_NO_CHEATS_PAUSE_ROWS: &[PauseRow] = &[
-    PauseRow::Resume, PauseRow::States, PauseRow::Multiplayer,
-    PauseRow::Settings, PauseRow::SaveEject,
-];
-fn multiplayer_offered(platform: Platform) -> bool {
-    !matches!(platform, Platform::Gg | Platform::Ngp | Platform::Ws | Platform::Lynx | Platform::Pokemini
-        | Platform::Pico8)
-}
-/// A core that plays Multiplayer: the home consoles' netplay cores and the
-/// handhelds' Link cores. Not bsnes nor Gearsystem (3.2.0-beta11 audit).
-fn core_has_multiplayer(core: Core) -> bool {
-    core.netplay() || matches!(core, Core::Mgba | Core::Gpsp | Core::Gambatte)
-}
-/// Whether the paused game offers Cheats: not where its cores apply none
-/// (NeoPop, RACE, Handy, Beetle Lynx, PokeMini, fake-08, PICO-8: their
-/// retro_cheat_set does nothing), nor the Neo Geo (FinalBurn Neo and
-/// Geolith apply none). The PC Engine's are Beetle PCE Fast's: a game on
-/// Beetle PCE (SuperGrafx) offers none.
-fn cheats_offered(platform: Platform) -> bool {
-    !matches!(platform, Platform::Ngp | Platform::Lynx | Platform::Pokemini | Platform::Pico8
-        | Platform::NeoGeo)
-}
-/// Cheats for this game's core: its system's, but none with Beetle PCE
-/// (retro_cheat_set does nothing), and on the Neo Geo only FinalBurn Neo's
-/// own (Geolith has none).
-fn core_cheats_offered(platform: Platform, core: Core) -> bool {
-    match core {
-        Core::BeetlePce => false,
-        Core::FbNeo => true,
-        _ => cheats_offered(platform),
-    }
-}
-/// A system one of whose cores makes the handheld rumble (mGBA, gpSP,
-/// Gambatte, PokeDaisy, PokeMini ask for rumble; the others never do).
-fn rumble_offered(platform: Platform) -> bool {
-    matches!(platform, Platform::Gb | Platform::Gbc | Platform::Gba | Platform::Pokemini)
-}
-/// A core that never runs ahead: bsnes (its first frame after a load),
-/// PokeDaisy (its map past the edges), PICO-8's two (their states' size).
-fn core_runs_ahead(core: Core) -> bool {
-    !matches!(core, Core::Bsnes | Core::PokeDaisy | Core::Pico8 | Core::Fake08)
-}
-/// The paused game's Emulation page: rows and the Settings key of each,
-/// one for one (3.2.0-beta9 drew Run-Ahead's value under two rows).
-fn pause_emulation_page(core: Option<Core>, platform: Platform, solar: bool, motion: bool)
-    -> (Vec<usize>, Vec<usize>) {
-    let mut page = vec![(51, 10), (52, 11)];
-    let ahead = core.map_or(true, core_runs_ahead) && platform != Platform::Pico8;
-    if ahead { page.push((55, 12)); }
-    if solar { page.push((119, SUN_KEY)); } else if motion { page.push((137, MOTION_KEY)); }
-    page.into_iter().unzip()
-}
-/// The paused game's Gameplay page: no Rumble where no core rumbles, no
-/// Rewind on the player's own PICO-8 (its 33 MB state).
-fn pause_gameplay_page(core: Option<Core>, platform: Platform) -> (Vec<usize>, Vec<usize>) {
-    GAMEPLAY_ROWS.into_iter().zip(GAMEPLAY_KEYS)
-        .filter(|&(label, _)| label != 30 || rumble_offered(platform))
-        .filter(|&(label, _)| label != 37 || core != Some(Core::Pico8))
-        .unzip()
-}
-fn pause_rows(linked: bool, requires_relaunch: bool, offered: bool) -> &'static [PauseRow] {
-    pause_rows_with(linked, requires_relaunch, offered, true)
-}
-/// The pause menu's rows, with Multiplayer (`offered`) and Cheats
-/// (`cheats`) only where the game's core plays them.
-fn pause_rows_with(linked: bool, requires_relaunch: bool, offered: bool, cheats: bool) -> &'static [PauseRow] {
-    if requires_relaunch { RELAUNCH_PAUSE_ROWS }
-    else if linked { LINK_PAUSE_ROWS }
-    else if offered && cheats { SOLO_PAUSE_ROWS }
-    else if offered { SOLO_NO_CHEATS_PAUSE_ROWS }
-    else if cheats { SOLO_ONLY_PAUSE_ROWS }
-    else { PLAIN_PAUSE_ROWS }
-}
-fn pause_row_text(row: PauseRow, requires_relaunch: bool) -> usize {
-    match row {
-        PauseRow::Resume => 20,
-        PauseRow::States => 22,
-        PauseRow::Multiplayer => 66, // Entry always opens status; End Link stays inside adapter
-        PauseRow::Cheats => 134,
-        PauseRow::Settings => 25,
-        PauseRow::SaveEject if requires_relaunch => 78,
-        PauseRow::SaveEject => 21,
-    }
-}
 
-/// Ejection and resume are never inferred from their displayed row numbers.
-#[cfg(test)]
-fn game_menu_ejects(row: usize, linked: bool, requires_relaunch: bool) -> bool {
-    matches!(pause_rows(linked, requires_relaunch, true).get(row), Some(PauseRow::SaveEject))
-}
 
-/// The original Slot HUD distinguishes a remote end and a BIOS mismatch.
-fn link_fault_toast(fault: crate::link_play::LinkError) -> Toast {
-    match fault {
-        crate::link_play::LinkError::BiosMismatch => Toast::BiosMismatch,
-        crate::link_play::LinkError::PeerEnded
-        | crate::link_play::LinkError::Disconnected
-        | crate::link_play::LinkError::InvalidState
-        | crate::link_play::LinkError::Timeout => Toast::PeerEnded,
-    }
-}
 
-/// Map the negotiated on-wire role to upstream Slot Link icon variants.
-fn link_badge_for(role: LinkRow, disconnected: bool) -> LinkBadge {
-    match (role, disconnected) {
-        (LinkRow::Host, false) => LinkBadge::Hosting,
-        (LinkRow::Join, false) => LinkBadge::Joined,
-        (LinkRow::Host, true) => LinkBadge::HostingLost,
-        (LinkRow::Join, true) => LinkBadge::JoinedLost,
-    }
-}
 
-/// Only the initial "Linked" seating animation is self-dismissing.
-/// Reopening from SELECT+HOME must keep End Link/Back visible until input.
-fn link_menu_auto_closes(phase: LinkMenu, now: u64) -> bool {
-    matches!(phase, LinkMenu::Linked { since, opened: false, .. }
-        if now.saturating_sub(since) >= 1000)
-}
 
-/// Hold the screen through the cable or RFU release and its settling time.
-fn link_unplug_complete(phase: LinkMenu, now: u64) -> bool {
-    // Includes the RFU’s initial button press and the return to the free pose.
-    matches!(phase, LinkMenu::Unplug { since, .. }
-        if now.saturating_sub(since) >= 420)
-}
 
 /// A library refresh may never terminate an inserted or pending game.
-fn may_apply_library_update(game_active: bool, inserted: bool, awaiting: bool) -> bool {
-    !game_active && !inserted && !awaiting
+fn may_apply_library_update(inserted: bool, awaiting: bool) -> bool {
+    !inserted && !awaiting
 }
 
 /// A clean install has three shelves but zero cartridges. Never enqueue
@@ -11242,15 +5300,6 @@ fn restore_shelf_focus(shelves: &mut [Shelf], active: usize, uris: &[Option<Path
     }
 }
 
-/// Slot. keeps the label timer alive even when fade-in alpha is initially zero.
-/// Time-based expiry (not alpha-based) is essential for reliable GBA startup
-/// and every L1/R1 GB/GBC/GBA switch on a high-refresh-rate Android panel.
-/// Game Info's time played: 42:13 under an hour, 1:02:13 from one.
-fn played_text(seconds: f32) -> String {
-    let s = seconds.max(0.0) as u64;
-    let (h, m, s) = (s / 3600, s / 60 % 60, s % 60);
-    if h == 0 { format!("{m}:{s:02}") } else { format!("{h}:{m:02}:{s:02}") }
-}
 
 fn platform_name_running(elapsed_ms: u64) -> bool {
     elapsed_ms < 200 + 1200 + 800
@@ -11343,17 +5392,6 @@ fn move_menu_row(row: usize, key: i32, count: usize, repeating: bool) -> usize {
     }
 }
 
-/// Match Slot's centred menu row layout on the 720x480 design canvas.
-/// Move draws down by `dy` (the slot rising with the in-game menu).
-fn shift_down(draws: &mut [Draw], dy: f32) {
-    if dy == 0.0 { return; }
-    for draw in draws {
-        match draw {
-            Draw::Rect { y, .. } | Draw::Tex { y, .. } | Draw::Turned { y, .. } => *y += dy,
-            Draw::Game | Draw::Shot { .. } | Draw::Ink(_) | Draw::Span(_) => {}
-        }
-    }
-}
 
 fn settings_row_top(rows: usize) -> f32 {
     ((OUT_H as f32 - QUICK_PITCH * rows as f32) / 2.0).round()
@@ -11393,7 +5431,7 @@ const GBA_SLOT: usize = 6;
 /// thread (beta41): the slot bars in both themes, every console's bars in
 /// the three bar themes, the GB and GBC bezels, the carts' shadows. In
 /// upload order.
-enum StartJob { Band(&'static [u8]), Bezel(bool), Shadow(Option<GbShell>), HomeShadow(slot_ui::HomeMould) }
+enum StartJob { Band(&'static [u8]), Shadow(Option<GbShell>), HomeShadow(slot_ui::HomeMould) }
 
 /// A StartJob's result, ready for the GPU.
 enum StartPicture { Texture(Vec<u8>, u32, u32), Face(slot_ui::CartFace) }
@@ -11412,7 +5450,6 @@ impl StartJob {
                 jobs.extend([StartJob::Band(back), StartJob::Band(front)]);
             }
         }
-        jobs.extend([StartJob::Bezel(false), StartJob::Bezel(true)]);
         jobs.extend([StartJob::Shadow(None), StartJob::Shadow(Some(GbShell::Notched)),
             StartJob::Shadow(Some(GbShell::Rounded))]);
         jobs.extend(slot_ui::HomeMould::ALL.map(StartJob::HomeShadow));
@@ -11427,10 +5464,6 @@ impl StartJob {
                 let wide = (w as f32 * out_w() as f32 / slot_ui::bitmaps::SLOT_W as f32)
                     .round() as u32;
                 StartPicture::Texture(slot_ui::refit_band(&rgba, w, h, wide), wide, h)
-            }
-            StartJob::Bezel(gbc) => {
-                let (rgba, w, h) = slot_ui::native_png(slot_ui::bitmaps::bezel_master(gbc), 720, 480);
-                StartPicture::Texture(rgba, w, h)
             }
             StartJob::Shadow(None) => StartPicture::Face(cart_shadow()),
             StartJob::Shadow(Some(shell)) => StartPicture::Face(gb_cart_shadow(shell)),
@@ -11453,7 +5486,6 @@ impl StartJob {
         };
         let (png, what): (&[u8], &str) = match *self {
             StartJob::Band(png) => (png, "band"),
-            StartJob::Bezel(gbc) => (slot_ui::bitmaps::bezel_master(gbc), "bezel"),
             StartJob::Shadow(_) | StartJob::HomeShadow(_) => (&[], shadow.as_str()),
         };
         if build == "dev" && png.is_empty() { return None; }
@@ -11541,23 +5573,18 @@ mod ui_feedback_tests;
 #[cfg(test)]
 mod settings_pages_tests;
 
-#[cfg(test)]
-mod link_hardware_tests;
 
 mod jni_exports;
 mod controls_ui;
 mod menu_look;
-mod cheats_ui;
 mod cart_studio;
 mod cart_library;
 mod romm;
 mod carousel_delete;
 mod touch;
-mod pokedaisy_hud;
 mod shelves_grid;
 use carousel_delete::VIDEO_RACK;
 #[cfg(all(test, target_os = "linux"))]
-pub(crate) use jni_exports::exercise_session_graphics_recovery;
 
 /// Every row of every Settings and game menu shows its value, on every
 /// screen shape and for every choice the row cycles through. A key missing
@@ -11582,110 +5609,27 @@ mod texture_pool_tests {
 mod settings_value_tests {
     use super::*;
 
-
-    #[test]
-    fn every_game_screen_has_one_order_and_only_distinct_ratios() {
-        for platform in Platform::ALL {
-            for panel in PANELS {
-                let mut rows = Engine::screen_rows_on(platform, panel).to_vec();
-                let mut keys = Engine::screen_keys_on(platform, panel).to_vec();
-                let (look, look_keys) = Engine::look_rows(platform);
-                rows.extend(look); keys.extend(look_keys);
-                let (extra, extra_keys) = Engine::extra_rows(platform, true);
-                rows.extend(extra); keys.extend(extra_keys);
-                let expected: std::collections::BTreeSet<_> = keys.iter().copied()
-                    .filter(|&key| key != SCREEN_SIZE_KEY).collect();
-                let ratio = video_mode::sizes_offered(platform, panel);
-                Engine::order_game_screen(&mut rows, &mut keys, ratio);
-                assert_eq!(rows.len(), keys.len());
-                assert_eq!(keys.iter().filter(|&&k| k == SCREEN_SIZE_KEY).count(), usize::from(ratio));
-                if ratio { assert_eq!(rows[0], 120); assert_eq!(keys[0], SCREEN_SIZE_KEY); }
-                assert!(rows.windows(2).all(|pair| Engine::screen_rank(pair[0]) <= Engine::screen_rank(pair[1])));
-                assert_eq!(expected, keys.iter().copied().filter(|&k| k != SCREEN_SIZE_KEY).collect::<std::collections::BTreeSet<_>>());
-            }
-        }
-        assert_eq!(MENU_TEXT[120], "Screen Ratio");
-    }
-
-
-
-    #[test]
-    fn a_games_own_option_shows_its_own_value() {
-        use crate::settings::*;
-        let system = Settings::default();
-        let mut game = system.clone();
-        game.hide_left_bar_sms = !system.hide_left_bar_sms;
-        game.no_sprite_limit_gg = !system.no_sprite_limit_gg;
-        game.ws_palette = 2;
-        game.pokemini_no_shake = !system.pokemini_no_shake;
-        let profile = EmulationProfile::from_settings(&system);
-        for (key, cart) in [(LEFT_BAR_SMS_KEY, Platform::Sms), (SPRITE_LIMIT_GG_KEY, Platform::Gg),
-            (WS_PALETTE_KEY, Platform::Ws), (POKEMINI_SHAKE_KEY, Platform::Pokemini)] {
-            let shown = |scoped: &Settings| setting_face(key, &system, scoped, &profile, cart,
-                VideoMode::Aspect, &[]);
-            assert_ne!(shown(&game), shown(&system), "key {key}: the game's own value");
-        }
-    }
-
-
-
-    const PANELS: [(u32, u32); 7] = [(960, 640), (1240, 1080), (1920, 1080),
-        (720, 720), (1024, 768), (1280, 720), (1920, 1152)];
-
-
-    fn menu_keys() -> Vec<(String, usize, Platform)> {
+    /// Every key a shelf menu page lists, with the page it is on.
+    fn menu_keys() -> Vec<(String, usize)> {
         let mut keys = Vec::new();
-        for platform in Platform::ALL {
-            for panel in PANELS {
-                let screen = (Engine::screen_rows_on(platform, panel),
-                    Engine::screen_keys_on(platform, panel));
-                assert_eq!(screen.0.len(), screen.1.len(),
-                    "{platform:?} game menu Screen on {panel:?}: rows and values differ");
-                for key in screen.1 {
-                    keys.push((format!("{platform:?} game menu > Screen on {panel:?}"), *key, platform));
-                }
-            }
-            let (look_rows, look_keys) = Engine::look_rows(platform);
-            assert_eq!(look_rows.len(), look_keys.len());
-            for key in look_keys {
-                keys.push((format!("{platform:?} LCD Effect / Frame Blending"), key, platform));
-            }
-            // The 3.0 systems' own options, each with a label and a value.
-            for in_game in [false, true] {
-                let (rows, extras) = Engine::extra_rows(platform, in_game);
-                assert_eq!(rows.len(), extras.len(), "{platform:?}: own options' rows and values differ");
-                assert!(rows.iter().all(|&row| row < MENU_TEXT.len()), "{platform:?}: own option label");
-                for key in extras {
-                    keys.push((format!("{platform:?} own options (in game {in_game})"), key, platform));
-                }
-            }
-            for key in GAMEPLAY_KEYS {
-                keys.push(("Gameplay".into(), key, platform));
-            }
-            for key in INTERFACE_KEYS.into_iter().chain([10, 11, 12]).chain(16..=20)
-                // 85 is Android's "Lock the screen" right, not a setting.
-                .chain(ROTATE_KEYS.into_iter().filter(|&key| key != 85)) {
-                keys.push(("Interface/Emulation/General".into(), key, platform));
-            }
+        for key in INTERFACE_KEYS.into_iter().chain(16..=20)
+            // 85 is Android's "Lock the screen" right, not a setting.
+            .chain(ROTATE_KEYS.into_iter().filter(|&key| key != 85)) {
+            keys.push(("Interface / Status Bar / Handheld".into(), key));
         }
-        // A GBA Video cart's Screen: Shader, Upscaler, Color Correction.
-        for key in [0, 70, 22] {
-            keys.push(("GBA Video game menu > Screen".into(), key, Platform::Gba));
-        }
-        assert_eq!(GAMEPLAY_ROWS.len(), GAMEPLAY_KEYS.len());
         assert_eq!(INTERFACE_ROWS.len(), INTERFACE_KEYS.len());
+        assert_eq!(ROTATE_ROWS.len(), ROTATE_KEYS.len());
         keys
     }
 
-    fn face(settings: &Settings, key: usize, cart: Platform, video: VideoMode) -> Option<usize> {
-        setting_face(key, settings, settings, &EmulationProfile::from_settings(settings),
-            cart, video, &Platform::ALL.map(Core::default_for))
+    fn face(settings: &Settings, key: usize) -> Option<usize> {
+        setting_face(key, settings)
     }
 
     #[test]
     fn interface_shelves_reads_scroll_grid_or_off() {
         let mut s = Settings::default();
-        let name = |s: &Settings| SETTING_VALUE_NAMES[face(s, SHELVES_LAYOUT_KEY, Platform::Gba, VideoMode::Aspect).unwrap()];
+        let name = |s: &Settings| SETTING_VALUE_NAMES[face(s, SHELVES_LAYOUT_KEY).unwrap()];
         assert_eq!(name(&s), "SCROLL");
         s.shelves_grid = true;
         assert_eq!(name(&s), "GRID");
@@ -11696,50 +5640,25 @@ mod settings_value_tests {
         assert!(old.shelves_grid && !old.shelves_off);
     }
 
-
     #[test]
     fn every_settings_row_shows_its_value() {
-        for (menu, key, platform) in menu_keys() {
+        for (menu, key) in menu_keys() {
             let mut settings = Settings::default();
             let mut seen = std::collections::BTreeSet::new();
             // Walk every choice the row offers, both ways.
             for step in 0..40 {
-                seen.insert(face(&settings, key, platform, VideoMode::Aspect));
-                for video in [VideoMode::Actual, VideoMode::Aspect, VideoMode::Stretch] {
-                    let value = face(&settings, key, platform, video).unwrap_or_else(||
-                        panic!("{menu}: key {key} shows no value"));
-                    assert!(value < SETTING_VALUE_NAMES.len(),
-                        "{menu}: key {key} points at value {value}, past the names");
-                }
+                let value = face(&settings, key).unwrap_or_else(||
+                    panic!("{menu}: key {key} shows no value"));
+                assert!(value < SETTING_VALUE_NAMES.len(),
+                    "{menu}: key {key} points at value {value}, past the names");
+                seen.insert(value);
                 settings.change(key, step < 20);
             }
-            // Screen Size and Default Core keep their own files, and General
-            // (16-20) changes through cycle_general_row, not Settings::change.
-            let own_file = key == SCREEN_SIZE_KEY || Engine::core_key_platform(key).is_some()
-                || (16..=20).contains(&key);
-            assert!(own_file || seen.len() > 1, "{menu}: key {key} never changes its value");
+            // General (16-20) changes through cycle_general_row, not
+            // Settings::change.
+            assert!((16..=20).contains(&key) || seen.len() > 1,
+                "{menu}: key {key} never changes its value");
         }
-    }
-
-    #[test]
-    fn every_core_and_bezel_has_a_name() {
-        for core in Core::ALL {
-            assert!(core_value(core) < SETTING_VALUE_NAMES.len(), "{core:?}");
-            if matches!(core, Core::Fake08 | Core::Pico8) {
-                assert_eq!(SETTING_VALUE_NAMES[core_value(core)], core.text(), "{core:?}");
-            }
-        }
-        use crate::settings::Bezel;
-        for bezel in Bezel::GB.into_iter().chain(Bezel::GBC).chain(Bezel::GBA)
-            .chain(Bezel::NES).chain(Bezel::SNES).chain(Bezel::MD)
-            .chain(Bezel::SMS).chain(Bezel::GG).chain(Bezel::NGP).chain(Bezel::WS)
-            .chain(Bezel::LYNX).chain(Bezel::POKEMINI) {
-            assert!(bezel_value(bezel) < SETTING_VALUE_NAMES.len(), "{bezel:?}");
-        }
-        // slot.'s own: each its own name, AUTO for the two that follow the game.
-        assert_eq!(SETTING_VALUE_NAMES[bezel_value(Bezel::NgpAuto)], "AUTO");
-        assert_eq!(SETTING_VALUE_NAMES[bezel_value(Bezel::WsColor)], "WONDERSWAN COLOR");
-        assert_eq!(SETTING_VALUE_NAMES[bezel_value(Bezel::PokemonMini)], "POKEMON MINI");
         assert_eq!(SETTING_VALUE_NAMES[ROTATE_VALUES], "INSERTED CART");
     }
 }
@@ -11782,24 +5701,6 @@ mod library_update_tests {
 }
 
 
-#[cfg(test)]
-mod hotkey_eject_tests {
-    use super::*;
-
-    #[test]
-    fn select_b_save_eject_leaves_no_hotkey_held() {
-        // #139: Save and Eject on SELECT + B, let go on the shelf.
-        let _surface = slot_gfx::TestEgl::new();
-        let mut engine = Engine::new(0, None).unwrap();
-        engine.hk_mod_down = true;
-        engine.hk_chorded = true;
-        engine.hk_forwarded = true;
-        engine.hk_releases.insert(97, crate::controls::Action::SaveEject);
-        engine.handle(Input::Exit);
-        assert!(!engine.hk_mod_down && !engine.hk_chorded && !engine.hk_forwarded);
-        assert!(engine.hk_releases.is_empty(), "B's release is no hotkey in the next game");
-    }
-}
 
 #[cfg(test)]
 mod audio_and_refresh_parity_tests {
@@ -11817,18 +5718,4 @@ mod audio_and_refresh_parity_tests {
         assert_eq!(SETTING_VALUE_NAMES[ROTATE_VALUES], "INSERTED CART");
     }
 
-    #[test]
-    fn high_refresh_native_only_on_exact_native_refresh_multiples() {
-        // KPA 60 Hz, 120 Hz panels: 60 Hz pulldown avoids 72/75 fps throttling.
-        for hz in [60.0, 120.0] {
-            assert!(handheld_core_60hz_for_display(72.0, hz));
-            assert!(handheld_core_60hz_for_display(75.47, hz));
-        }
-        // A rare native-refresh panel should keep original timing.
-        assert!(!handheld_core_60hz_for_display(72.0, 72.0));
-        assert!(!handheld_core_60hz_for_display(72.0, 144.0));
-        assert!(!handheld_core_60hz_for_display(75.47, 75.47));
-        assert!(!handheld_core_60hz_for_display(75.47, 150.0));
-        assert!(handheld_core_60hz_for_display(72.0, 0.0));
-    }
 }

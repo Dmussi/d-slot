@@ -39,9 +39,6 @@ internal object Romm {
     private const val MAX_JSON = 32 * 1024 * 1024
     /** An in-game save: a few hundred KB at most (GBA 128 KB, N64 none). */
     private const val MAX_SAVE = 4 * 1024 * 1024
-    /** A BIOS from the server: a full neogeo.zip (every Universe BIOS) is
-     *  more than a save's 4 MB; BiosLibrary takes up to 16 MB. */
-    private const val MAX_FIRMWARE = 16 * 1024 * 1024
     private const val PAGE = 500
     /** Asked first; a viewer account only holds the read ones. */
     // collections.read: the account's favourites, for the page's filter.
@@ -772,47 +769,7 @@ internal object Romm {
         return serverAsset(reply.json() ?: throw IOException("RomM $what upload unreadable"))
     }
 
-    /** The firmware the player keeps on RomM for one platform; none when
-     *  the server or this account doesn't offer it. */
-    private fun firmware(context: Context, platformId: Int): List<Pair<Long, String>> {
-        val reply = authorized(context, "/api/firmware?platform_id=$platformId")
-        if (reply.code != 200) return emptyList()
-        val list = try { JSONArray(String(reply.body, Charsets.UTF_8)) } catch (_: Exception) { return emptyList() }
-        return (0 until list.length()).mapNotNull { i ->
-            val f = list.optJSONObject(i) ?: return@mapNotNull null
-            if (f.optBoolean("missing_from_fs")) return@mapNotNull null
-            val name = f.optString("file_name").takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            f.optLong("id") to name
-        }
-    }
 
-    /** Fetches recognized missing firmware only; downloading never enables a core option. */
-    fun fetchBios(context: Context, wanted: Set<String>): List<String> {
-        val systems = BiosLibrary.ROMM_AUTO_PLATFORMS
-        val permitted = systems.flatMap { BiosLibrary.automaticNamesFor(it) }
-            .map { it.lowercase(Locale.ROOT) }.toSet()
-        val left = wanted.intersect(permitted).toMutableSet()
-        val added = mutableListOf<String>()
-        if (left.isEmpty()) return added
-        for (console in consoles(context).filter { it.platform in systems }) {
-            if (left.isEmpty()) break
-            val consoleNames = BiosLibrary.automaticNamesFor(console.platform)
-                .map { it.lowercase(Locale.ROOT) }.toSet()
-            if (left.none { it in consoleNames }) continue
-            for ((id, file) in firmware(context, console.id)) {
-                val name = file.lowercase(Locale.ROOT)
-                if (name !in left || name !in consoleNames) continue
-                val reply = authorizedRaw(context, "/api/firmware/$id/content/" +
-                    URLEncoder.encode(file, "UTF-8").replace("+", "%20"), MAX_FIRMWARE)
-                if (reply.code != 200) continue
-                if (BiosLibrary.addIfMissing(context, name, reply.body)) {
-                    added += name
-                    left -= name
-                }
-            }
-        }
-        return added
-    }
 
     /** As `authorized`, for a file rather than JSON. */
     private fun authorizedRaw(context: Context, path: String, limit: Int = MAX_SAVE): Reply {

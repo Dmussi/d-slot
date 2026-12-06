@@ -302,10 +302,8 @@ internal class LidCover(
     private val step = object : Runnable {
         override fun run() {
             if (!closed) return
-            if (!activity.nativeIsPlaying()) {
-                activity.nativeLidStep()
-                activity.wakeCarouselFor(1_500L)
-            }
+            activity.nativeLidStep()
+            activity.wakeCarouselFor(1_500L)
             handler.postDelayed(this, STEP_MS)
         }
     }
@@ -441,8 +439,8 @@ internal class LidCover(
         }
         val config = activity.nativeRotateDelays()
         val (dimS, sleepS) = config[0] to config[1]
-        // No game and the Black cover: straight to sleep.
-        if (config[2] != 0 && !activity.nativeIsPlaying()) {
+        // The Black cover: straight to sleep.
+        if (config[2] != 0) {
             handler.postDelayed(sleep, 800L)
             return
         }

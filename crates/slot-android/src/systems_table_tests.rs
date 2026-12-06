@@ -129,46 +129,7 @@ fn every_system_has_a_complete_row() {
     }
 }
 
-/// The screens slot. ships on, by their panel: every system must offer a
-/// picture, a default ratio and its Settings rows on each of them.
-pub(crate) const SCREENS: [(&str, (u32, u32)); 7] = [
-    ("KPA (3:2)", (960, 640)),
-    ("RPC / 1240x1080", (1240, 1080)),
-    ("RP5 / 16:9", (1920, 1080)),
-    ("RG Rotate (1:1)", (720, 720)),
-    ("4:3", (1024, 768)),
-    ("16:9 720p", (1280, 720)),
-    ("5:3", (1920, 1152)),
-];
 
-#[test]
-fn every_system_starts_with_a_picture_on_every_screen() {
-    use crate::video_mode::{default_mode, picture_rect, VideoMode};
-    for system in &SYSTEMS {
-        for (name, panel) in SCREENS {
-            let mode = default_mode(system.platform, panel);
-            for m in [mode, VideoMode::Actual, VideoMode::Aspect, VideoMode::Stretch] {
-                let [x, y, w, h] = picture_rect(system.platform, m, panel);
-                assert!(w > 0.0 && h > 0.0, "{:?} {m:?} on {name}", system.platform);
-                let (native_w, native_h) = system.picture;
-                let cx = (-x).max(x + w - panel.0 as f32).max(0.0);
-                let cy = (-y).max(y + h - panel.1 as f32).max(0.0);
-                if m == VideoMode::Actual {
-                    // Integer may deliberately crop at most its limit of native
-                    // dots per edge (8 home, 4 handheld; one output pixel of
-                    // placement rounding).
-                    let limit = crate::video_mode::crop_limit(system.platform);
-                    assert!(cx <= limit * w / native_w as f32 + 1.0
-                        && cy <= limit * h / native_h as f32 + 1.0,
-                        "{:?} {m:?} on {name} crops too much: {cx}, {cy}", system.platform);
-                } else {
-                    assert!(cx <= 0.5 && cy <= 0.5,
-                        "{:?} {m:?} on {name} leaves the screen", system.platform);
-                }
-            }
-        }
-    }
-}
 
 #[test]
 fn the_six_systems_keep_what_they_had_before_the_table() {

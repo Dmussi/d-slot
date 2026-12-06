@@ -176,12 +176,8 @@ struct Cart {
     sound_ms: Option<u128>,
     /// Android took the launch request (3.2 perf).
     handed_ms: Option<u128>,
-    /// The core started opening (the cart seated and the ROM ready).
-    core_at_ms: Option<u128>,
     /// What the ejection's save did, part by part (3.2 perf).
     detail: String,
-    rom_ms: Option<u128>,
-    core_ms: Option<u128>,
     save_ms: Option<u128>,
     longest_ms: f32,
     /// Time the player spent in a window before the game (DELETED, TWO
@@ -196,8 +192,7 @@ fn cart() -> std::sync::MutexGuard<'static, Option<Cart>> {
 }
 
 fn new_cart(eject: bool, save_ms: Option<u128>) -> Cart {
-    Cart { eject, started: Instant::now(), sound_ms: None, handed_ms: None, core_at_ms: None, detail: String::new(),
-        rom_ms: None, core_ms: None,
+    Cart { eject, started: Instant::now(), sound_ms: None, handed_ms: None, detail: String::new(),
         save_ms, longest_ms: 0.0, asked_ms: 0 }
 }
 
@@ -206,10 +201,6 @@ pub(crate) fn insert_started() {
     *cart() = Some(new_cart(false, None));
 }
 
-/// The game was saved ([save] long) and the cart starts coming out.
-pub(crate) fn eject_started(save: Option<Duration>) {
-    *cart() = Some(new_cart(true, save.map(|d| d.as_millis())));
-}
 
 /// The cart's click was handed to Android.
 pub(crate) fn sound() {
@@ -226,48 +217,17 @@ pub(crate) fn handed() {
     if let Some(c) = cart().as_mut() { if !c.eject { c.handed_ms.get_or_insert(c.started.elapsed().as_millis()); } }
 }
 
-/// The ejection's save and the core's closing, part by part.
-pub(crate) fn eject_detail(text: String) {
-    if let Some(c) = cart().as_mut() { if c.eject { c.detail = text; } }
-}
 
-/// The core starts opening.
-pub(crate) fn core_started() {
-    if let Some(c) = cart().as_mut() { if !c.eject { c.core_at_ms.get_or_insert(c.started.elapsed().as_millis()); } }
-}
 
-/// Android prepared the ROM and its saves (MainActivity.loadGameFromSaf).
-pub(crate) fn rom_ready() {
-    if let Some(c) = cart().as_mut() { c.rom_ms.get_or_insert(c.started.elapsed().as_millis()); }
-}
 
-/// The core started, its save and state restored, in [took].
-pub(crate) fn core_prepared(took: Duration) {
-    if let Some(c) = cart().as_mut() { c.core_ms = Some(took.as_millis()); }
-}
 
-/// The game's screen goes on: the insertion's line.
-pub(crate) fn insert_done() {
-    let Some(c) = cart().take() else { return };
-    if c.eject { return; }
-    let ms = |v: Option<u128>| v.map_or("-".to_string(), |v| format!("+{v}ms"));
-    let asked = c.asked_ms;
-    let window = if asked > 0 { format!(", a window answered in {asked}ms (left out)") } else { String::new() };
-    crate::game::log_launch_timing(&format!(
-        "Insert timeline: Android took it {}, click {}, ROM and saves ready {}, core from {} for {}, \
-         screen on +{}ms (original Slot: 730ms), longest frame {:.0}ms{window}",
-        ms(c.handed_ms), ms(c.sound_ms), ms(c.rom_ms.map(|v| v.saturating_sub(asked))),
-        ms(c.core_at_ms.map(|v| v.saturating_sub(asked))),
-        c.core_ms.map_or("-".to_string(), |v| format!("{v}ms")),
-        c.started.elapsed().as_millis().saturating_sub(asked), c.longest_ms));
-}
 
 /// The cart is all the way out: the ejection's line. An insertion cancelled
 /// with B has none.
 pub(crate) fn cart_out() {
     let Some(c) = cart().take() else { return };
     if !c.eject { return; }
-    crate::game::log_launch_timing(&format!(
+    crate::log_info(&format!(
         "Eject timeline: save {}{}, click {}, cart out +{}ms, longest frame {:.0}ms",
         c.save_ms.map_or("-".to_string(), |v| format!("{v}ms")),
         if c.detail.is_empty() { String::new() } else { format!(" ({})", c.detail) },
@@ -288,7 +248,7 @@ pub(crate) fn frame(took: Duration, moment: Moment) {
     let spans = std::mem::take(&mut *SPANS.lock().unwrap_or_else(|e| e.into_inner()));
     let ms = took.as_secs_f32() * 1000.0;
     if ms > f32::from_bits(HITCH_MS.load(Ordering::Relaxed)) && !(moment.playing && !moment.ejecting) {
-        crate::game::log_launch_timing(&hitch_line(ms, &parts, &spans, moment, work));
+        crate::log_info(&hitch_line(ms, &parts, &spans, moment, work));
     }
     if let Some(c) = cart().as_mut() { c.longest_ms = c.longest_ms.max(ms); }
     if moment.playing && !moment.ejecting { return; }
@@ -318,7 +278,7 @@ pub(crate) fn frame(took: Duration, moment: Moment) {
         window.parts[if worst_us >= rest { worst } else { 3 }] += 1;
     }
     if now.duration_since(started) >= WINDOW {
-        if window.slow > 0 { crate::game::log_launch_timing(&window.line("5 s")); }
+        if window.slow > 0 { crate::log_info(&window.line("5 s")); }
         *window = Window { started: Some(now), ..Window::default() };
     }
 }
@@ -372,7 +332,7 @@ pub(crate) fn labels_frame(uploads: u32, blank: u32) {
     if now.duration_since(started) < WINDOW { return; }
     if l.disk + l.drawn + l.uploads + l.blank > 0 {
         let avg = |us: u64, n: u32| if n == 0 { "-".to_string() } else { format!("{:.1}ms", us as f64 / n as f64 / 1000.0) };
-        crate::game::log_launch_timing(&format!(
+        crate::log_info(&format!(
             "Shelf labels (5 s): {} from the disk cache (each {}), {} drawn (each {}), {} uploads, \
              {} frames with carts on screen still blank ({} cart-frames)",
             l.disk, avg(l.disk_us, l.disk), l.drawn, avg(l.drawn_us, l.drawn), l.uploads,
@@ -385,7 +345,7 @@ pub(crate) fn labels_frame(uploads: u32, blank: u32) {
 pub(crate) fn flush(why: &str) -> String {
     let mut window = SHELF.lock().unwrap_or_else(|e| e.into_inner());
     let line = window.line(why);
-    crate::game::log_launch_timing(&line);
+    crate::log_info(&line);
     *window = Window::default();
     line
 }

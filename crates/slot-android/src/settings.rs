@@ -1301,7 +1301,6 @@ impl Settings {
             None => {
                 // First 2.5 start on this handheld: its values so far are its own.
                 let _ = DeviceSettings::of(&s).save(dir);
-                crate::emulation::EmulationProfile::keep_device_fields_once(dir);
             }
         }
         s

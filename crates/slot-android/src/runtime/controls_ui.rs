@@ -1,7 +1,7 @@
 //! Settings > Controls on the engine: controller keys routed to Port 1, to
 //! the second player or to the menus, and the Controls pages themselves.
 use super::*;
-use crate::controls::{self, Action, Device, HotkeyRow, Listen, PortRow, Sink, XyRole, BUILTIN, MODE, PORTS};
+use crate::controls::{self, Device, HotkeyRow, Listen, PortRow, Sink, BUILTIN, MODE, PORTS};
 
 /// A Held key for a stick direction, apart from the same device's D-pad.
 const STICK_KEY: i32 = 1 << 20;
@@ -115,177 +115,21 @@ impl Engine {
         short
     }
 
+    /// No game plays on D-Slot's own screen: every controller reaches the
+    /// menus (Port 2's slot. button excepted).
     fn controls_moment(&self) -> controls::Moment {
-        let playing = self.game.is_some() && matches!(self.overlay, ShelfOverlay::None);
-        controls::Moment {
-            playing,
-            second_player: playing && self.game.as_ref().is_some_and(GameSession::takes_port2),
-        }
-    }
-
-    /// The name a system's controls are filed under.
-    pub(super) fn system_key(platform: Platform) -> &'static str {
-        match platform {
-            Platform::Gba => "gba", Platform::Gbc => "gbc", Platform::Gb => "gb",
-            Platform::Nes => "nes", Platform::Snes => "snes", Platform::Md => "md",
-            Platform::Sms => "sms", Platform::Gg => "gg",
-            Platform::Ngp => "ngp", Platform::Ws => "ws",
-            Platform::Lynx => "lynx", Platform::Pokemini => "pokemini",
-            Platform::Pico8 => "pico8",
-            Platform::NeoGeo => "neogeo", Platform::Pce => "pce",
-            Platform::Nds => "nds", Platform::N3ds => "n3ds",
-            Platform::Psx => "psx",
-            Platform::N64 => "n64",
-            Platform::Psp => "psp",
-            Platform::Dc => "dc",
-            Platform::Gc => "gc",
-        }
-    }
-
-    /// The Controls a page of the game being played edits: an upright
-    /// WonderSwan game's are filed apart, its buttons turned with it.
-    fn game_system_key(&self, platform: Platform) -> &'static str {
-        let upright = platform == Platform::Ws && self.game.as_ref().is_some_and(GameSession::upright);
-        if upright { controls::WS_UPRIGHT_SYSTEM } else { self.pad_system_key(platform) }
-    }
-
-    /// The PC Engine's Controls with the 6-button pad are filed apart, its
-    /// III to VI on Y, X, L1 and R1.
-    fn pad_system_key(&self, platform: Platform) -> &'static str {
-        if platform == Platform::Pce && self.settings.pce_six_buttons { controls::PCE6_SYSTEM }
-        else { Self::system_key(platform) }
-    }
-
-    /// The game being played, as its Controls are filed: its portable name
-    /// (`library::game_key`) since 2.5, its library URI before.
-    fn game_key(&self) -> Option<String> {
-        self.game.as_ref().and(self.requested_uri.as_deref()).map(crate::library::game_key)
+        controls::Moment::default()
     }
 
 
 
-    /// Give the game being played its ports' Controls when they changed.
-    pub(super) fn apply_layouts(&mut self, turbo: bool) {
-        let Some(game) = self.game.as_ref() else { return };
-        let wanted = (self.controls_rev, turbo);
-        if game.has_layouts() && self.layouts_for == Some(wanted) { return; }
-        let system = self.game_system_key(self.current_cart_platform());
-        let key = self.game_key();
-        // A game's Controls filed by its URI in 2.4 move to its name.
-        if let (Some(key), Some(uri)) = (key.as_deref(), self.requested_uri.clone()) {
-            if self.controls.carry_game(&uri, key) { self.persist_controls(); }
-        }
-        let default_xy = if turbo { XyRole::TurboAB } else { XyRole::BA };
-        let layouts = [0, 1].map(|port| self.controls.resolve(system, key.as_deref(), port, default_xy));
-        if let Some(game) = self.game.as_mut() { game.set_layouts(layouts); }
-        self.layouts_for = Some(wanted);
-    }
 
-    fn slot_bit(&mut self, mask: u16, pressed: bool) {
-        if pressed {
-            self.buttons |= mask;
-            self.unseen_presses |= mask;
-            self.held_releases &= !mask;
-        } else if self.unseen_presses & mask != 0 {
-            self.held_releases |= mask;
-        } else {
-            self.buttons &= !mask;
-        }
-    }
 
-    /// Changed hotkeys, in a game: true when the key was a hotkey's (or the
-    /// Hotkey Button), so it doesn't reach the game.
-    pub(super) fn custom_hotkey(&mut self, code: i32, pressed: bool) -> bool {
-        let button = self.controls.hotkeys.hotkey_button();
-        if !pressed {
-            if let Some(action) = self.hk_releases.remove(&code) {
-                self.run_hotkey(action, false);
-                return true;
-            }
-            if button != 0 && code == button {
-                self.hk_mod_down = false;
-                if button == 109 {
-                    // A SELECT that made no hotkey is the game's: a tap.
-                    if !self.hk_chorded && !self.hk_forwarded {
-                        self.buttons |= ButtonMask::SELECT;
-                        self.select_tap_frames = SELECT_TAP_FRAMES;
-                    } else {
-                        self.buttons &= !ButtonMask::SELECT;
-                    }
-                }
-                return true;
-            }
-            if code == 109 { self.slot_bit(ButtonMask::SELECT, false); return true; }
-            return matches!(code, 104..=107);
-        }
-        if !matches!(self.overlay, ShelfOverlay::None) { return false; }
-        if button != 0 && code == button {
-            self.hk_mod_down = true;
-            self.hk_chorded = false;
-            self.hk_forwarded = false;
-            return true;
-        }
-        // Another Hotkey Button: SELECT is only the game's button.
-        if code == 109 { self.slot_bit(ButtonMask::SELECT, true); return true; }
-        let boktai = self.game.as_ref().is_some_and(GameSession::dial);
-        let action = self.controls.hotkeys.action_for(self.hk_mod_down, code, boktai)
-            // A+B+START+SELECT is the Game Boy soft reset: leave it to the game.
-            .filter(|a| !(*a == Action::SaveEject && self.buttons & (ButtonMask::A | ButtonMask::B) != 0));
-        if let Some(action) = action {
-            if self.hk_mod_down {
-                self.hk_chorded = true;
-                if button == 109 { self.buttons &= !ButtonMask::SELECT; }
-            }
-            self.hk_releases.insert(code, action);
-            self.run_hotkey(action, true);
-            return true;
-        }
-        if self.hk_mod_down && button == 109 && !self.hk_chorded && !self.hk_forwarded {
-            // SELECT + a button that is no hotkey: both reach the game.
-            self.hk_forwarded = true;
-            self.buttons |= ButtonMask::SELECT;
-        }
-        // L2, R2, L3 and R3 are slot.'s keys, never a game's.
-        matches!(code, 104..=107)
-    }
 
-    fn run_hotkey(&mut self, action: Action, pressed: bool) {
-        let linked = self.game.as_ref().is_some_and(GameSession::linked);
-        match action {
-            // A Link's frames belong to both players: no time travel.
-            Action::FastForward => if !linked { self.fast_forward_key(pressed) },
-            Action::Rewind => if !linked { self.rewind_key(pressed) },
-            _ if !pressed => {}
-            Action::GameMenu => self.slot_button_tap(),
-            Action::Screen => self.open_screen_shortcut(),
-            Action::SaveEject => {
-                self.mode_last_tap = None;
-                self.mode_down_at = None;
-                crate::game::log_launch_timing("Exit requested by the Save and Eject hotkey");
-                self.handle(Input::Exit);
-            }
-            Action::Multiplayer => self.open_multiplayer_shortcut(),
-            Action::SaveState => self.shortcut(103),
-            Action::LoadState => self.shortcut(102),
-            Action::ShaderPrev => self.shortcut(97),
-            Action::ShaderNext => self.shortcut(96),
-            Action::Color => self.shortcut(100),
-            Action::PalettePrev => self.shortcut(104),
-            Action::PaletteNext => self.shortcut(105),
-            Action::Bigger => self.shortcut(19),
-            Action::Smaller => self.shortcut(20),
-            Action::RunAheadDown => self.shortcut(21),
-            Action::RunAheadUp => self.shortcut(22),
-            Action::Screenshot => self.screenshot_requested = true,
-            Action::SunDown | Action::SunUp => {
-                if !linked && self.game.as_ref().is_some_and(GameSession::solar) {
-                    self.nudge_sun(action == Action::SunUp);
-                } else if !linked && self.game.as_ref().is_some_and(GameSession::motion) {
-                    self.nudge_motion(action == Action::SunUp);
-                }
-            }
-        }
-    }
+
+
+
+
 
     /// Whether the handheld has L3 and R3: Android says so (but the KONKR's
     /// Xbox-like pad claims them without sticks), or slot. saw one pressed.
@@ -299,9 +143,6 @@ impl Engine {
     /// A key from one of Android's input devices.
     pub(super) fn pad_key(&mut self, device: i32, code: i32, pressed: bool, stick: bool) {
         let held = if stick { code | STICK_KEY } else { code };
-        if !self.game.as_ref().is_some_and(GameSession::port2_is_remote) {
-            self.port2_remote_noticed = false;
-        }
         if !pressed {
             if matches!(self.controls_listen, Some(Listen::Hotkey { .. })) && !stick {
                 let fp = self.device_fp(device);
@@ -309,10 +150,8 @@ impl Engine {
                     self.hk_listen_mod = false;
                 }
             }
-            match self.pad_held.release(device, held) {
-                Some(Sink::Slot(slot)) => self.handle(Input::Key(slot, false)),
-                Some(Sink::Port2(slot)) => self.release_port2(slot),
-                Some(Sink::Nowhere) | None => {}
+            if let Some(Sink::Slot(slot)) = self.pad_held.release(device, held) {
+                self.handle(Input::Key(slot, false));
             }
             return;
         }
@@ -358,19 +197,7 @@ impl Engine {
         let slot = controls::menu_action(slot, !moment.playing && self.controls.menu_swap_ab);
         let sink = controls::sink(port, slot, moment);
         self.pad_held.press(device, held, sink);
-        match sink {
-            Sink::Slot(slot) => self.handle(Input::Key(slot, true)),
-            Sink::Port2(slot) => self.press_port2(slot),
-            Sink::Nowhere => {
-                if port == Some(1) && self.controls_moment().playing
-                    && self.game.as_ref().is_some_and(GameSession::port2_is_remote)
-                    && !self.port2_remote_noticed
-                {
-                    self.port2_remote_noticed = true;
-                    set_message("Controller 2 is off during Multiplayer.".into());
-                }
-            }
-        }
+        if let Sink::Slot(slot) = sink { self.handle(Input::Key(slot, true)); }
     }
 
     /// The button pressed while a Map or Detect waited for one.
@@ -439,18 +266,7 @@ impl Engine {
         }
     }
 
-    fn press_port2(&mut self, slot: i32) {
-        let mask = controls_mask(slot);
-        self.buttons2 |= mask;
-        self.unseen2 |= mask;
-        self.held_releases2 &= !mask;
-    }
 
-    fn release_port2(&mut self, slot: i32) {
-        let mask = controls_mask(slot);
-        if self.unseen2 & mask != 0 { self.held_releases2 |= mask; }
-        else { self.buttons2 &= !mask; }
-    }
 
 
     /// Android's controller list changed: a controller came or went.
@@ -460,29 +276,12 @@ impl Engine {
         let mut remembered = false;
         for device in &devices { remembered |= self.controls.remember(device); }
         if remembered { self.persist_controls(); }
-        let moment = self.controls_moment();
         self.pad_devices = devices;
         self.refresh_sticks();
         for device in gone {
             for sink in self.pad_held.drop_device(device.id) {
-                match sink {
-                    Sink::Slot(slot) => self.handle(Input::Key(slot, false)),
-                    Sink::Port2(slot) => self.release_port2(slot),
-                    Sink::Nowhere => {}
-                }
+                if let Sink::Slot(slot) = sink { self.handle(Input::Key(slot, false)); }
             }
-            if self.pad_connected(&device.fp) { continue; }
-            let Some(port) = self.controls.port_of(&device.fp) else { continue };
-            if !moment.playing || (port == 1 && !moment.second_player) { continue; }
-            // Pause, as the slot. button does: nobody plays on without a controller.
-            self.buttons = 0;
-            self.buttons2 = 0;
-            self.game_accum = 0.0;
-            AUDIO.lock().unwrap_or_else(|e| e.into_inner()).clear();
-            self.reset_time_controls();
-            RUMBLE_STRENGTH.store(0, Ordering::Release);
-            self.overlay = ShelfOverlay::GameMenu { row: 0 };
-            set_message(format!("Controller {} disconnected.", port + 1));
         }
     }
 
@@ -680,35 +479,6 @@ impl Engine {
                 };
                 Some(("HOTKEYS".to_owned(), lines, row, hints))
             }
-            ShelfOverlay::Cheats { row } => {
-                use super::cheats_ui::{short_name, CheatRow};
-                let rows = self.cheat_rows();
-                let source = self.cheat_sources.get(self.cheat_source);
-                let lines: Vec<ControlsLine> = rows.iter().map(|item| match *item {
-                    CheatRow::Cheat(index) => {
-                        let name = source.and_then(|s| s.cheats.get(index))
-                            .map_or_else(String::new, |c| short_name(&c.desc));
-                        let on = self.cheat_is_on(index);
-                        dim(line(&name, if on { "ON" } else { "OFF" }.into(), false), on)
-                    }
-                    CheatRow::Empty => dim(line("No cheats for this game", String::new(), false), false),
-                }).collect();
-                let any_on = self.game.as_ref().is_some_and(|game| !game.cheats().is_empty());
-                let mut hints = match rows.get(row) {
-                    Some(CheatRow::Cheat(_)) => vec![("A", "On / Off")],
-                    _ => Vec::new(),
-                };
-                if self.cheat_sources.len() > 1 { hints.push(("L1 R1", "File")); }
-                if any_on { hints.push(("Y", "All Off")); }
-                hints.push(("B", "Back"));
-                // The file shown, in the title: "CHEATS · GAME GENIE".
-                let heading = match source {
-                    Some(source) if self.cheat_sources.len() > 1 =>
-                        format!("CHEATS  ·  {}", source.label.to_uppercase()),
-                    _ => "CHEATS".to_owned(),
-                };
-                Some((heading, lines, row, hints))
-            }
             _ => None,
         }
     }
@@ -808,7 +578,6 @@ impl Engine {
             ShelfOverlay::ControlsSettings { row } => Some((18, row, rows.max(1))),
             ShelfOverlay::Hotkeys { row } if rows > 0 => Some((24, row, rows)),
             ShelfOverlay::ControlsPort { port, row } if rows > 0 => Some((19 + port as u8, row, rows)),
-            ShelfOverlay::Cheats { row } if rows > 0 => Some((26, row, rows)),
             _ => None,
         }
     }
@@ -916,8 +685,6 @@ impl Engine {
     }
 }
 
-/// A slot. button's bit in a joypad mask (the same buttons as Port 1).
-fn controls_mask(slot: i32) -> u16 { super::controls(slot) }
 
 /// Whether the handheld has a touchscreen (Android's input devices, read
 /// at start; true until known, so the option never hides by mistake).
