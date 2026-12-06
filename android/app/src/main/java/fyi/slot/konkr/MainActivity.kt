@@ -2827,7 +2827,15 @@ class MainActivity : Activity() {
                     }
                     sent.await(10L, TimeUnit.SECONDS)
                     val why = problem
-                    if (why == null) nativeGameError(rawUri, "quiet:Played in another emulator")
+                    if (why == null) {
+                        nativeGameError(rawUri, "quiet:Played in another emulator")
+                        // The Guide page up on a dual-screen handheld: the
+                        // game's guide opens on the second screen beside it.
+                        if (SecondScreen.guideWanted(this@MainActivity) && SecondScreen.available(this@MainActivity) &&
+                            !RetroArchLaunch.drawsBothScreens(this@MainActivity, platform!!)) {
+                            runOnUiThread { GuideActivity.open(this@MainActivity, SecondScreenArt.gameName(rawUri)) }
+                        }
+                    }
                     else nativeGameError(rawUri, "say:$why")
                     return@execute
                 }

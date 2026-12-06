@@ -93,7 +93,7 @@ internal object SecondScreenArt {
         java.security.MessageDigest.getInstance("SHA-256")
             .digest("$platform/${game.lowercase(Locale.ROOT)}".toByteArray())
             .take(12).joinToString("") { "%02x".format(it) }
-    private fun picture(context: Context, kind: Kind, platform: String, game: String) =
+    private fun pictureFile(context: Context, kind: Kind, platform: String, game: String) =
         File(dir(context), "${kind.name.lowercase(Locale.ROOT)}-${key(platform, game)}.png")
     private fun infoFile(context: Context, platform: String, game: String) =
         File(dir(context), "info-${key(platform, game)}.json")
@@ -104,7 +104,7 @@ internal object SecondScreenArt {
     /** A page's picture, from the cache or fetched (network: off the UI thread). */
     fun picture(context: Context, kind: Kind, platform: String, uri: String): File? {
         val game = gameName(uri)
-        val file = picture(context, kind, platform, game)
+        val file = pictureFile(context, kind, platform, game)
         if (file.isFile && file.length() > 0) return file
         if (freshMiss(file)) return null
         screenScraper(context, platform, uri)
@@ -154,7 +154,7 @@ internal object SecondScreenArt {
                     write(info, jeu.toString().toByteArray())
                     val medias = jeu.optJSONArray("medias") ?: JSONArray()
                     for (kind in Kind.values()) {
-                        val target = picture(context, kind, platform, game)
+                        val target = pictureFile(context, kind, platform, game)
                         if (target.isFile) continue
                         val media = pickMedia(medias, kind) ?: continue
                         get(media, MAX_IMAGE)?.let { write(target, it) }
