@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 /// GBA Video (upstream's GBAV).
 pub const SHELF_KEYS: [&str; slot_store::Platform::ALL.len() + 3] = [
     "GBA", "GB", "GBC", "NES", "SNES", "MD", "SMS", "GG", "NGP", "WS", "LYNX", "POKEMINI", "PICO8",
-    "NEOGEO", "PCE", "NDS", "N3DS", "PSX", "N64",
+    "NEOGEO", "PCE", "NDS", "N3DS", "PSX", "N64", "PSP",
     "Recents", "Favorites", "GBAV",
 ];
 
@@ -163,9 +163,10 @@ mod tests {
         assert_eq!(for_shelf(&root, 16), None, "Nintendo 3DS");
         assert_eq!(for_shelf(&root, 17), None, "PlayStation");
         assert_eq!(for_shelf(&root, 18), None, "Nintendo 64");
-        assert_eq!(for_shelf(&root, 19), None, "Recents");
-        assert_eq!(for_shelf(&root, 20).as_deref(), Some("Favorites.png"));
-        assert_eq!(for_shelf(&root, 21), None);
+        assert_eq!(for_shelf(&root, 19), None, "PSP");
+        assert_eq!(for_shelf(&root, 20), None, "Recents");
+        assert_eq!(for_shelf(&root, 21).as_deref(), Some("Favorites.png"));
+        assert_eq!(for_shelf(&root, 22), None);
         assert_eq!(list(&root), vec!["user.png".to_string()]);
         assert_eq!(shelf_target(1).as_deref(), Some("GB.png"));
         assert_eq!(shelf_target(3).as_deref(), Some("NES.png"));
@@ -181,8 +182,9 @@ mod tests {
         assert_eq!(shelf_target(16).as_deref(), Some("N3DS.png"));
         assert_eq!(shelf_target(17).as_deref(), Some("PSX.png"));
         assert_eq!(shelf_target(18).as_deref(), Some("N64.png"));
-        assert_eq!(shelf_target(19).as_deref(), Some("Recents.png"));
-        assert_eq!(shelf_target(20).as_deref(), Some("Favorites.png"));
+        assert_eq!(shelf_target(19).as_deref(), Some("PSP.png"));
+        assert_eq!(shelf_target(20).as_deref(), Some("Recents.png"));
+        assert_eq!(shelf_target(21).as_deref(), Some("Favorites.png"));
         std::fs::remove_dir_all(root).unwrap();
     }
 }

@@ -67,7 +67,7 @@ internal object HomeCartLabels {
      *  System's western, Japanese and card moulds are selected separately. */
     private val NEW_LABEL_PLATFORMS = setOf(
         Systems.SMS, Systems.GG, Systems.NGP, Systems.WS, Systems.LYNX, Systems.POKEMINI,
-        Systems.PCE, Systems.NEOGEO, Systems.NDS, Systems.N3DS, Systems.PSX, Systems.N64)
+        Systems.PCE, Systems.NEOGEO, Systems.NDS, Systems.N3DS, Systems.PSX, Systems.N64, Systems.PSP)
 
     /** The home systems whose real labels slot. fetches. */
     internal val LABEL_PLATFORMS = setOf(Systems.NES, Systems.SNES, Systems.MD) + NEW_LABEL_PLATFORMS
@@ -201,6 +201,7 @@ internal object HomeCartLabels {
             // D-Slot: the disc systems' cases and the N64's cartridge.
             Systems.PSX -> "psx"
             Systems.N64 -> "n64"
+            Systems.PSP -> "psp"
             else -> ""
         }
     }
@@ -287,6 +288,8 @@ internal object HomeCartLabels {
             "md_sk" -> best("support-texture")
             // A case shows the game's cover under its clear front (D-Slot).
             in COVER_SHELLS -> best("box-2D")
+            // A UMD's own label, else its cover.
+            "psp" -> best("support-texture") ?: best("box-2D")
             else -> best("support-texture") ?: best("support-2D")?.takeIf { shell in WINDOWS }
         }
     }

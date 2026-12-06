@@ -32,15 +32,16 @@ internal object Systems {
     /** D-Slot's later systems, played in RetroArch or a standalone app too. */
     const val PSX = "PSX"
     const val N64 = "N64"
+    const val PSP = "PSP"
     /** Systems slot. never plays itself: no ROM of theirs is read whole
      *  (their games run to gigabytes) or copied ahead. */
-    val EXTERNAL_ONLY: Set<String> = setOf(NDS, N3DS, PSX, N64)
+    val EXTERNAL_ONLY: Set<String> = setOf(NDS, N3DS, PSX, N64, PSP)
     /** Systems whose games draw on both screens of a dual-screen handheld. */
     val DUAL_SCREEN: Set<String> = setOf(NDS, N3DS)
     /** Disc systems (D-Slot): their extensions (.iso, .chd, .cue...) are
      *  shared, so the folder a game is in says which system it is (psx,
      *  ES-DE's name, and the others of the row), never its contents. */
-    val FOLDER_SYSTEMS: Set<String> = setOf(PSX)
+    val FOLDER_SYSTEMS: Set<String> = setOf(PSX, PSP)
 
     /** A Neo Geo game is a whole .zip set (FinalBurn Neo reads it by its
      *  name): "zip" is its cartridge extension, the scan's rom_ext. */
@@ -110,6 +111,8 @@ internal object Systems {
         SystemRow(PSX, listOf("cue", "chd", "pbp", "m3u", "iso"), listOf("psx", "ps1", "playstation"), listOf("ps", "psx", "playstation"), 12, 57, listOf("swanstation", "pcsx_rearmed"), home = true),
         // D-Slot: Nintendo 64 cartridges (their extensions are their own).
         SystemRow(N64, listOf("z64", "n64", "v64"), listOf("n64"), listOf("n64", "nintendo-64"), 2, 14, listOf("mupen64plus_next_gles3", "parallel_n64"), home = true),
+        // D-Slot: PSP discs, from their folder (FOLDER_SYSTEMS).
+        SystemRow(PSP, listOf("iso", "cso", "chd", "pbp"), listOf("psp"), listOf("psp", "playstation-portable"), 41, 61, listOf("ppsspp", "ppsspp"), home = true),
     )
 
     /** Every shelf key, in the native side's order. */
@@ -240,6 +243,7 @@ internal object Systems {
         "pcsx_rearmed" to "PCSX-ReARMed",
         "mupen64plus_next_gles3" to "Mupen64Plus-Next",
         "parallel_n64" to "ParaLLEl N64",
+        "ppsspp" to "PPSSPP",
     )
 
     val CORE_FOLDERS: Set<String> = FOLDERS.values.toSet()

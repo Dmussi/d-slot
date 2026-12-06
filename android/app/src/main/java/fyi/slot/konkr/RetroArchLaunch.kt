@@ -49,6 +49,7 @@ internal object RetroArchLaunch {
         Systems.N3DS to "Nintendo 3DS",
         Systems.PSX to "PlayStation",
         Systems.N64 to "Nintendo 64",
+        Systems.PSP to "PSP",
     )
 
     /** Each system's emulator: slot.'s own cores, RetroArch, or a standalone app's id.
@@ -94,6 +95,7 @@ internal object RetroArchLaunch {
         Systems.PSX to listOf("swanstation" to "SwanStation", "pcsx_rearmed" to "PCSX ReARMed",
             "mednafen_psx_hw" to "Beetle PSX HW", "mednafen_psx" to "Beetle PSX"),
         Systems.N64 to listOf("mupen64plus_next_gles3" to "Mupen64Plus-Next", "parallel_n64" to "ParaLLEl N64"),
+        Systems.PSP to listOf("ppsspp" to "PPSSPP"),
     )
 
     /** RetroArch's cores for a system, (libretro name, shown name). */

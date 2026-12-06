@@ -60,6 +60,8 @@ class RetroArchLaunchTest {
         assertEquals("paulscode.android.mupen64plusae.SplashActivity",
             Standalones.activityFor(Standalones.byId("m64plusfz")!!, "org.mupen64plusae.v3.fzurita.pro"))
         assertEquals(listOf("m64plusfz", "mupen64plusae"), Standalones.forPlatform(Systems.N64).map { it.id })
+        assertEquals("org.ppsspp.ppsspp.PpssppActivity",
+            Standalones.activityFor(Standalones.byId("ppsspp")!!, "org.ppsspp.ppssppgold"))
     }
 
     @Test fun retroArchCoresAreChosenByName() {

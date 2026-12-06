@@ -29,6 +29,7 @@ pub enum HomeSystem {
     N3ds,
     Psx,
     N64,
+    Psp,
 }
 
 #[derive(Copy, Clone, PartialEq, Eq, Hash, Debug)]
@@ -74,6 +75,7 @@ pub enum HomeMould {
     N3ds,
     Psx,
     N64,
+    Psp,
 }
 
 /// A mould's art and where things sit on it, in its logical pixels.
@@ -152,7 +154,7 @@ macro_rules! art {
 }
 
 // Printed by nes-megadrive/export_app.py.
-static ARTS: [MouldArt; 30] = [
+static ARTS: [MouldArt; 31] = [
     art!("nes", 352, (126, 0, 145, 239),
         [(40.6, 234.6, 101.0, 46.5), (170.4, 234.6, 101.0, 46.5)],
         (166.3, 103.6, 121.6, 39.5), [126, 126, 128], None),
@@ -298,14 +300,23 @@ static ARTS: [MouldArt; 30] = [
         (100.0, 99.0, 112.0, 31.0), [64, 64, 70], None),
     // Drawn by tools/disc-mould (D-Slot): the Nintendo 64's cartridge, its
     // label in a deep well; the sockets name Mupen64Plus-Next and ParaLLEl N64.
+    // label in a deep well; the sockets name Mupen64Plus-Next and ParaLLEl Psp.
     art!("n64", 236, (40, 16, 232, 132),
         [(40.0, 146.0, 104.0, 52.0), (168.0, 146.0, 104.0, 52.0)],
         (100.0, 85.0, 112.0, 31.0), [128, 128, 132], None),
+    // Drawn by tools/disc-mould (D-Slot): the UMD, its label on the broad
+    // top and the disc behind a round window; one socket, PPSSPP.
+    art!("psp", 300, (46, 20, 220, 104),
+        [(40.0, 186.0, 104.0, 52.0), (168.0, 186.0, 104.0, 52.0)],
+        (100.0, 108.0, 112.0, 31.0), [58, 58, 64],
+        None,
+        None,
+        None, true),
 ];
 
 
 impl HomeMould {
-    pub const ALL: [HomeMould; 30] = [
+    pub const ALL: [HomeMould; 31] = [
         HomeMould::Nes,
         HomeMould::Famicom,
         HomeMould::FamicomNamco,
@@ -336,6 +347,7 @@ impl HomeMould {
         HomeMould::N3ds,
         HomeMould::Psx,
         HomeMould::N64,
+        HomeMould::Psp,
     ];
 
     pub fn index(self) -> usize {
@@ -378,6 +390,7 @@ impl HomeMould {
             HomeMould::N3ds => HomeSystem::N3ds,
             HomeMould::Psx => HomeSystem::Psx,
             HomeMould::N64 => HomeSystem::N64,
+            HomeMould::Psp => HomeSystem::Psp,
         }
     }
 
@@ -387,7 +400,7 @@ impl HomeMould {
             | HomeSystem::MasterSystem | HomeSystem::GameGear
             | HomeSystem::NeoGeoPocket | HomeSystem::WonderSwan
             | HomeSystem::Lynx | HomeSystem::PokemonMini | HomeSystem::Pico8
-            | HomeSystem::NeoGeo | HomeSystem::Pce | HomeSystem::Nds | HomeSystem::N3ds | HomeSystem::Psx | HomeSystem::N64)
+            | HomeSystem::NeoGeo | HomeSystem::Pce | HomeSystem::Nds | HomeSystem::N3ds | HomeSystem::Psx | HomeSystem::N64 | HomeSystem::Psp)
     }
 
     /// The shell a system's carts get when nothing picks another.
@@ -409,6 +422,7 @@ impl HomeMould {
             HomeSystem::N3ds => HomeMould::N3ds,
             HomeSystem::Psx => HomeMould::Psx,
             HomeSystem::N64 => HomeMould::N64,
+            HomeSystem::Psp => HomeMould::Psp,
         }
     }
 
@@ -445,6 +459,7 @@ impl HomeMould {
             HomeMould::N3ds => "n3ds",
             HomeMould::Psx => "psx",
             HomeMould::N64 => "n64",
+            HomeMould::Psp => "psp",
         }
     }
 

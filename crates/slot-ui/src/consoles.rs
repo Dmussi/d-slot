@@ -28,6 +28,7 @@ pub fn console_png(platform: Platform) -> Option<&'static [u8]> {
         // D-Slot's later systems: no picture of theirs in assets/consoles.
         Platform::Psx => return None,
         Platform::N64 => return None,
+        Platform::Psp => return None,
     })
 }
 
@@ -54,6 +55,7 @@ pub fn console_ink_png(platform: Platform) -> Option<&'static [u8]> {
         Platform::N3ds => include_bytes!("../../../assets/consoles/N3DS_ink.png"),
         Platform::Psx => return None,
         Platform::N64 => return None,
+        Platform::Psp => return None,
     })
 }
 

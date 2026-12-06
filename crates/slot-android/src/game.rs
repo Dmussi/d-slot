@@ -1115,7 +1115,7 @@ impl GameSession {
                 core.set_option("pokemini_rumble_lv", "10");
             }
             // Dmussi fork: RetroArch's DS and 3DS cores, never in slot.
-            Core::MelonDs | Core::Desmume | Core::Citra | Core::Swanstation | Core::PcsxRearmed | Core::Mupen64PlusNext | Core::ParallelN64 => {}
+            Core::MelonDs | Core::Desmume | Core::Citra | Core::Swanstation | Core::PcsxRearmed | Core::Mupen64PlusNext | Core::ParallelN64 | Core::Ppsspp => {}
         }
         // The 3.0 systems' own options from Settings > Systems (sprite
         // limit, language, palettes, the Pokemon mini's LCD).

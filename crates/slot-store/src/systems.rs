@@ -32,7 +32,7 @@ pub struct System {
     pub handheld: bool,
 }
 
-pub const SYSTEMS: [System; 19] = [
+pub const SYSTEMS: [System; 20] = [
     System {
         platform: Platform::Gba, name: "Game Boy Advance", dir: "GBA",
         extensions: &["gba"], folders: &["gba"], romm: &["gba"],
@@ -186,6 +186,15 @@ pub const SYSTEMS: [System; 19] = [
         romm: &["n64", "nintendo-64"],
         retroachievements: 2, screenscraper: 14,
         cores: [Core::Mupen64PlusNext, Core::ParallelN64], picture: (320, 240), handheld: false,
+    },
+    // PSP (D-Slot): discs found by their folder (psp), played in RetroArch
+    // (PPSSPP, one socket) or PPSSPP.
+    System {
+        platform: Platform::Psp, name: "PSP", dir: "PSP",
+        extensions: &["iso", "cso", "chd", "pbp"], folders: &["psp"],
+        romm: &["psp", "playstation-portable"],
+        retroachievements: 41, screenscraper: 61,
+        cores: [Core::Ppsspp, Core::Ppsspp], picture: (480, 272), handheld: false,
     },
 ];
 

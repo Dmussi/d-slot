@@ -84,6 +84,8 @@ internal object Standalones {
             "paulscode.android.mupen64plusae.SplashActivity", Rom.DATA),
         Emulator("mupen64plusae", "Mupen64Plus AE", listOf("org.mupen64plusae.v3.alpha"), setOf(Systems.N64),
             "paulscode.android.mupen64plusae.SplashActivity", Rom.DATA),
+        Emulator("ppsspp", "PPSSPP", listOf("org.ppsspp.ppssppgold", "org.ppsspp.ppsspp"), setOf(Systems.PSP),
+            "org.ppsspp.ppsspp.PpssppActivity", Rom.DATA, category = Intent.CATEGORY_DEFAULT),
     )
 
     fun byId(id: String?): Emulator? = ALL.firstOrNull { it.id == id }
