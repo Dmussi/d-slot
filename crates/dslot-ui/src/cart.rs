@@ -216,6 +216,11 @@ pub fn shelf_grow(body: Body) -> f32 {
             | HomeMould::Pce)) => {
             (HomeMould::GameGear.size().1 as f32 / m.size().1 as f32).min(1.0)
         }
+        // The Nintendo 64's cartridge is wide and low: a quarter bigger on
+        // the shelf, where it looked small beside the others (D-Slot).
+        Body::Home(HomeMould::N64) => 1.25,
+        // The Switch's tall game card stands as tall as an NES cart.
+        Body::Home(HomeMould::Switch) => HomeMould::Nes.size().1 as f32 / HomeMould::Switch.size().1 as f32,
         // The upright PICO-8 cart stands as tall as an NES cart.
         Body::Home(HomeMould::Pico8) => HomeMould::Nes.size().1 as f32 / HomeMould::Pico8.size().1 as f32,
         _ => seat_grow(body),

@@ -841,7 +841,11 @@ impl Engine {
                 (false, false) => [1.0, 1.0, 1.0, 0.065], (false, true) => [1.0, 1.0, 1.0, 0.15],
                 (true, false) => [1.0, 1.0, 1.0, 0.38], (true, true) => [1.0, 1.0, 1.0, 0.92],
             };
-            if light && chosen {
+            // Carousel: no panel behind a tile; the chosen system is the
+            // one in full, the others smaller and fainter.
+            let bare = self.settings.shelves_row;
+            if bare {
+            } else if light && chosen {
                 // On a light ground the chosen tile is outlined in the words'
                 // colour: white on white alone hardly shows.
                 let [r, g, b] = SHOWCASE_DARK_INK;
@@ -867,7 +871,8 @@ impl Engine {
                 let top_clear = y + 8.0 + 2.0 * PILL_R + 4.0;
                 let room_h = (y + h - 12.0) - top_clear;
                 let room_w = w - 2.0 * 14.0;
-                let scale = if chosen { 1.0 } else { 1.0 / 1.04 };
+                let scale = if chosen { 1.0 } else if bare { 0.84 } else { 1.0 / 1.04 };
+                let alpha = if bare && !chosen { alpha * 0.6 } else { alpha };
                 // In its own colours, whatever the theme.
                 out.push(Draw::Ink(None));
                 fit(face, x + w / 2.0, top_clear + room_h / 2.0 - lift, room_w * scale, room_h * scale, alpha, out);
