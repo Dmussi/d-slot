@@ -461,6 +461,34 @@ internal object RetroArchLaunch {
                 dialog.dismiss()
             })
         }
+        // Emulators not installed yet, when Get Apps can fetch them: the
+        // ones its lists name, or every one while no list has been loaded.
+        val kept = AppStore.kept(activity).map { it.id }.toSet()
+        fun get(name: String, packages: List<String>) {
+            if (kept.isNotEmpty() && packages.none { it in kept }) return
+            dialog.addRow("Get $name") {
+                replaced = true
+                dialog.dismiss()
+                AppStore.openFor(activity, name, packages, onClose)
+            }
+        }
+        val retroArch = chosenPackage(activity)
+        if (retroArch == null) get("RetroArch", PACKAGES)
+        for (emulator in Standalones.forPlatform(platform)) {
+            if (Standalones.installedPackage(activity, emulator) == null) get(emulator.name, emulator.packages)
+        }
+        // A core is RetroArch's own to fetch: its folder is closed to
+        // every other app, so the window can only take the player there.
+        if (retroArch != null && retroArchOptions(platform).isNotEmpty()) {
+            dialog.addButton("DOWNLOAD CORES IN RETROARCH") {
+                val open = activity.packageManager.getLaunchIntentForPackage(retroArch)
+                if (open != null) {
+                    DSlotToast.makeText(activity, "In RetroArch: Online Updater > Core Downloader " +
+                        "(or Load Core > Download a Core).", android.widget.Toast.LENGTH_LONG).show()
+                    runCatching { activity.startActivity(open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                }
+            }
+        }
         if (onScrape != null) {
             dialog.addButton("SCRAPE THIS GAME") {
                 replaced = true

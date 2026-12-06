@@ -95,6 +95,40 @@ internal object AppStore {
         listed = listed.map { if (it.url == url && it.id.isBlank()) it.copy(id = id) else it }
     }
 
+    /** The apps of the lists kept from last time: no network. */
+    fun kept(context: Context): List<StoreApp> = buildList {
+        for (url in sources(context)) {
+            val file = cache(context, url)
+            if (file.isFile) runCatching { addAll(AppSources.parse(file.readText())) }
+        }
+        runCatching { addAll(AppSources.parse(custom(context).toString())) }
+    }
+
+    /**
+     * Get Apps' page of the app whose package is one of `packages` (an
+     * emulator LAUNCH WITH offers), to install it from there. `back` runs
+     * when the page closes, or at once when no list has the app.
+     */
+    fun openFor(activity: Activity, name: String, packages: List<String>, back: () -> Unit) {
+        DSlotToast.makeText(activity, "Looking for $name…", Toast.LENGTH_SHORT).show()
+        worker.execute {
+            val apps = kept(activity).filter { it.id in packages }.ifEmpty {
+                runCatching { load(activity).first }.getOrDefault(emptyList()).filter { it.id in packages }
+            }
+            // The build the emulator's own list names first.
+            val app = packages.firstNotNullOfOrNull { id -> apps.firstOrNull { it.id == id } }
+            main.post {
+                if (activity.isFinishing || activity.isDestroyed) return@post
+                if (app != null) showApp(activity, app, back)
+                else {
+                    DSlotToast.makeText(activity, "$name isn't in your Get Apps lists. Add it in Apps > Get Apps.",
+                        Toast.LENGTH_LONG).show()
+                    back()
+                }
+            }
+        }
+    }
+
     /** Every source's apps, from the network, else the copy kept last time. */
     fun load(context: Context): Pair<List<StoreApp>, List<String>> {
         val apps = LinkedHashMap<String, StoreApp>()
