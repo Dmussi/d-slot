@@ -46,7 +46,7 @@
     <application
         android:allowBackup="false"
         android:networkSecurityConfig="@xml/ra_network_security_config"
-        android:label="slot."
+        android:label="D-Slot"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:theme="@style/Theme.SlotKonkr">
@@ -101,7 +101,7 @@
              activity, which keeps the screen timeout from ever ending. -->
         <receiver android:name=".SlotDeviceAdmin"
             android:exported="true"
-            android:label="slot."
+            android:label="D-Slot"
             android:description="@string/slot_device_admin_description"
             android:permission="android.permission.BIND_DEVICE_ADMIN">
             <meta-data android:name="android.app.device_admin"

@@ -10,7 +10,8 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "fyi.slot.konkr"
+        // D-Slot (Dmussi's slot. fork): its own app, beside the official slot.
+        applicationId = "com.dmussi.dslot"
         minSdk = 31
         targetSdk = 32
         // Dedicated KONKR ARM64 build; retain the stable package and signing
@@ -42,8 +43,7 @@ android {
     // installation, its preferences, ROM grants or native save folder.
     buildTypes {
         getByName("debug") {
-            applicationIdSuffix = ".diag"
-            versionNameSuffix = "-mac-lab"
+            // D-Slot ships its debug build: no lab suffix, its own app id.
             isDebuggable = true
         }
     }
