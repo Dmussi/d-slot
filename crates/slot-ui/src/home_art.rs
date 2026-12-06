@@ -276,12 +276,12 @@ static ARTS: [MouldArt; 28] = [
         Some(include_bytes!("../../../assets/home/pce_silhouette.png")),
         Some(include_bytes!("../../../assets/home/pce_opacity.png")), false,
         Some(include_bytes!("../../../assets/home/pce_lid.png"))),
-    // Drawn by tools/ds-mould/make.py (Dmussi fork): the DS card's two
+    // Rendered from the card models by tools/ds-mould (D-Slot): the DS card's two
     // sockets name RetroArch's melonDS and DeSmuME, the 3DS card's one Citra.
-    art!("nds", 294, (24, 18, 264, 192),
+    art!("nds", 294, (22, 23, 265, 251),
         [(40.0, 176.0, 104.0, 52.0), (168.0, 176.0, 104.0, 52.0)],
         (100.0, 100.0, 112.0, 31.0), [62, 62, 66], None),
-    art!("n3ds", 294, (24, 18, 264, 192),
+    art!("n3ds", 294, (29, 28, 244, 238),
         [(40.0, 176.0, 104.0, 52.0), (168.0, 176.0, 104.0, 52.0)],
         (100.0, 100.0, 112.0, 31.0), [226, 226, 228],
         None,

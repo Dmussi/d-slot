@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""slot.'s Nintendo DS and 3DS game card moulds (Dmussi fork), drawn from
-code like the PICO-8 cart (tools/pico8-mould/make.py): the neutral front
-shell the game's colour is blended onto, the back shell, the board with and
-without its battery, and the chip. Their proportions follow the real cards
-(35 x 33 mm); the 3DS card keeps its side tab. No maker's marks.
+"""D-Slot's Nintendo DS and 3DS game card moulds: the neutral front shell
+the game's colour is blended onto, the back shell, the board with and
+without its battery, and the chip. The fronts come from the two card models
+in tools/ds-mould/models, rendered by render_models.py into
+tools/ds-mould/renders (outline, relief and label well), stretched to the
+real cards' 35 x 33 mm. No maker's marks.
 
     python3 tools/ds-mould/make.py
 
-writes assets/home/nds_* and assets/home/n3ds_*. The geometry is the
-moulds' rows in crates/slot-ui/src/home_art.rs; change both together.
+writes assets/home/nds_* and assets/home/n3ds_*, and prints each card's
+label well for its row in crates/slot-ui/src/home_art.rs.
 """
 import random
 from pathlib import Path
@@ -17,39 +18,33 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "assets" / "home"
+RENDERS = Path(__file__).resolve().parent / "renders"
 FONT = ROOT / "crates" / "slot-ui" / "assets" / "label.ttf"
 
 W, H = 312, 294          # logical size (HOME_CART_W x 33/35)
 K = 3                    # FRONT_K and BOARD_K
-R = 12                   # corner radius
-CUT = 18                 # the top-right corner's chamfer
-NOTCH = (22, 40, 7)      # the left edge's notch: top, bottom, depth
-TAB = (18, 46, 9)        # the 3DS card's side tab: top, bottom, width
-LABEL = (24, 18, 264, 192)          # the label well
-WINDOW = (16, 10, 280, 208)         # the recess around it
 FOOTPRINTS = [(40.0, 176.0, 104.0, 52.0), (168.0, 176.0, 104.0, 52.0)]
 TITLE = (100.0, 100.0, 112.0, 31.0)
 NEUTRAL = 128
 NAME = "nds"
-TABBED = False
+
+
+def render(kind, k):
+    """A model render (renders/<name>_<kind>.png) at scale k."""
+    im = Image.open(RENDERS / f"{NAME}_{kind}.png").convert("RGBA")
+    return im.resize((W * k, H * k), Image.LANCZOS)
 
 
 def outline(k):
-    """The card's silhouette at scale k, antialiased."""
-    big = 4
-    s = k * big
-    m = Image.new("L", (W * s, H * s), 0)
-    d = ImageDraw.Draw(m)
-    right = W - (TAB[2] if TABBED else 0)
-    r, cut = R * s, CUT * s
-    d.rounded_rectangle([0, 0, right * s - 1, H * s - 1], radius=r, fill=255)
-    d.polygon([(right * s - cut, 0), (right * s, 0), (right * s, cut)], fill=0)
-    top, bottom, depth = NOTCH
-    d.rectangle([0, top * s, depth * s, bottom * s], fill=0)
-    if TABBED:
-        t0, t1, tw = TAB
-        d.rounded_rectangle([(right - 4) * s, t0 * s, W * s - 1, t1 * s], radius=3 * s, fill=255)
-    return m.resize((W * k, H * k), Image.LANCZOS)
+    """The card's silhouette at scale k, antialiased: the model's own."""
+    return render("shade", k).getchannel("A")
+
+
+def label_well(k):
+    """The label well's mask at scale k, and its box in logical pixels."""
+    m = render("label", k).getchannel("A").point(lambda v: 255 if v > 127 else 0)
+    l, t, r, b = render("label", 1).getchannel("A").point(lambda v: 255 if v > 127 else 0).getbbox()
+    return m, (l, t, r - l, b - t)
 
 
 def grain(size, amount, seed):
@@ -63,30 +58,21 @@ def neutral():
     k = K
     w, h = W * k, H * k
     mask = outline(k)
-    body = Image.new("L", (w, h))
-    bd = ImageDraw.Draw(body)
-    for y in range(h):
-        t = y / h
-        bd.line([(0, y), (w, y)], fill=int(NEUTRAL + 12 - 22 * t))
+    lum = render("shade", k).convert("L")
+    # The relief around the shell's middle grey, a little stronger than
+    # rendered so it reads at shelf size.
+    hist = lum.histogram(mask)
+    total, acc, mid = sum(hist), 0, 128
+    for v, n in enumerate(hist):
+        acc += n
+        if acc >= total / 2:
+            mid = v
+            break
+    body = lum.point(lambda v: max(0, min(255, round(NEUTRAL + (v - mid) * 3.0))))
     body = ImageChops.add(body, grain((w, h), 4, 11), 1.0, -128)
-    d = ImageDraw.Draw(body)
-    edge = ImageChops.subtract(mask, mask.filter(ImageFilter.MinFilter(2 * k + 1)))
-    lit = Image.linear_gradient("L").rotate(180).resize((w, h))
-    body.paste(170, (0, 0), ImageChops.multiply(edge, lit))
-    body.paste(80, (0, 0), ImageChops.multiply(edge, lit.rotate(180)))
-    # The recessed label well.
-    x, y, ww, wh = WINDOW
-    d.rounded_rectangle([x * k, y * k, (x + ww) * k, (y + wh) * k], radius=6 * k, fill=96)
-    d.rounded_rectangle([x * k, y * k, (x + ww) * k, (y + wh) * k], radius=6 * k,
-                        outline=70, width=2 * k)
-    d.line([((x + 6) * k, (y + wh) * k), ((x + ww - 6) * k, (y + wh) * k)], fill=150, width=k)
-    lx, ly, lw, lh = LABEL
-    d.rectangle([lx * k, ly * k, (lx + lw) * k - 1, (ly + lh) * k - 1], fill=NEUTRAL)
-    # The grip: fine ridges across the bottom.
-    for i in range(9):
-        yy = (234 + i * 6) * k
-        d.line([(36 * k, yy), ((W - 50) * k, yy)], fill=96, width=2 * k)
-        d.line([(36 * k, yy + 2 * k), ((W - 50) * k, yy + 2 * k)], fill=150, width=k)
+    well, (lx, ly, lw, lh) = label_well(k)
+    print(f"{NAME}: label well ({lx}, {ly}, {lw}, {lh})")
+    body.paste(NEUTRAL, (0, 0), well)
     rgba = Image.merge("RGBA", [body, body, body, mask])
     rgba.save(OUT / f"{NAME}_neutral.png", optimize=True)
 
@@ -151,20 +137,31 @@ def board(battery):
     img.save(OUT / name, optimize=True)
 
 
+def trace(mask):
+    """An outline path for a mask whose rows are each one run: down the left
+    edge, then back up the right."""
+    w, h = mask.size
+    px = mask.load()
+    left, right = [], []
+    for y in range(0, h, 2):
+        xs = [x for x in range(w) if px[x, y] > 127]
+        if xs:
+            left.append((xs[0], y))
+            right.append((xs[-1] + 1, y))
+    pts = left + right[::-1]
+    return "M" + " L".join(f"{x} {y}" for x, y in pts) + " Z"
+
+
 def shell_svg():
-    """The back shell: plastic, a floor inset 10, the wall's shade and two posts."""
-    def path(inset):
-        i = inset
-        r, cut = max(R - i / 2, 4), CUT - i / 2
-        x1 = (W - (TAB[2] if TABBED else 0)) - i
-        return (f"M{i + r} {i} L{x1 - cut} {i} L{x1} {i + cut} L{x1} {H - i - r} "
-                f"Q{x1} {H - i} {x1 - r} {H - i} L{i + r} {H - i} Q{i} {H - i} {i} {H - i - r} "
-                f"L{i} {i + r} Q{i} {i} {i + r} {i} Z")
+    """The back shell: plastic in the model's outline, a floor inset 8, the
+    wall's shade and two posts."""
+    m = outline(1).point(lambda v: 255 if v > 127 else 0)
+    floor = m.filter(ImageFilter.MinFilter(17))
     svg = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}">
   <defs><linearGradient id="wallShade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity=".6"/><stop offset=".06" stop-color="#000" stop-opacity="0"/></linearGradient></defs>
-  <path d="{path(0)}" fill="#ff00ff"/>
-  <path d="{path(8)}" fill="#800080"/>
-  <path d="{path(8)}" fill="url(#wallShade)"/>
+  <path d="{trace(m)}" fill="#ff00ff"/>
+  <path d="{trace(floor)}" fill="#800080"/>
+  <path d="{trace(floor)}" fill="url(#wallShade)"/>
   <circle cx="34" cy="52" r="8" fill="#ff00ff" stroke="#400040" stroke-width="1.24"/>
   <circle cx="34" cy="52" r="3" fill="#400040"/>
   <circle cx="{W - 42}" cy="52" r="8" fill="#ff00ff" stroke="#400040" stroke-width="1.24"/>
@@ -178,9 +175,9 @@ def chip_svg():
     (OUT / f"{NAME}_chip.svg").write_text((OUT / "md_chip.svg").read_text())
 
 
-def make(name, tabbed):
-    global NAME, TABBED
-    NAME, TABBED = name, tabbed
+def make(name):
+    global NAME
+    NAME = name
     neutral()
     board(False)
     board(True)
@@ -189,6 +186,6 @@ def make(name, tabbed):
 
 
 if __name__ == "__main__":
-    make("nds", False)
-    make("n3ds", True)
+    make("nds")
+    make("n3ds")
     print("wrote", ", ".join(sorted(p.name for p in OUT.glob("n*ds_*"))))
