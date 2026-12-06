@@ -96,4 +96,20 @@ class AppSourcesTest {
         assertNull(AppSources.listUrl("http://example.com/apps.json"))
         assertNull(AppSources.listUrl("not a url"))
     }
+
+    @Test fun retroArchNightlyIsBuiltInAndPicksTheNewestDatedBuild() {
+        val app = AppSources.parse(AppSources.BUILT_IN).single()
+        assertEquals("com.retroarch.aarch64", app.id)
+        val page = """
+            <a href="https://buildbot.libretro.com/nightly/android/RetroArch_aarch64.apk">RetroArch_aarch64.apk</a>
+            <a href="https://buildbot.libretro.com/nightly/android/2026-12-06-RetroArch_aarch64.apk">a</a>
+            <a href="https://buildbot.libretro.com/nightly/android/2026-11-23-RetroArch_aarch64.apk">b</a>
+            <a href="https://buildbot.libretro.com/nightly/android/2026-12-06-RetroArch_ra32.apk">c</a>
+        """.trimIndent()
+        val links = AppSources.links(page, app.url, false, false).map { it.first }
+            .filter { Regex(app.linkFilter).containsMatchIn(it) }
+        val apk = AppSources.order(links, app.lastSegment, app.reverseSort, app.skipSort).last()
+        assertEquals("https://buildbot.libretro.com/nightly/android/2026-12-06-RetroArch_aarch64.apk", apk)
+        assertEquals("2026-12-06", AppSources.version(app, apk))
+    }
 }

@@ -53,6 +53,11 @@ internal object Standalones {
         Emulator("melonds", "melonDS", listOf("me.magnum.melonds"), setOf(Systems.NDS),
             "me.magnum.melonds.ui.emulator.EmulatorActivity", Rom.URI_EXTRA, "uri",
             action = "me.magnum.melonds.LAUNCH_ROM", dualScreen = true),
+        // The nightly is its own app: its launch action follows its id,
+        // as MelonDualDS's does.
+        Emulator("melondsnightly", "melonDS Nightly", listOf("me.magnum.melonds.nightly"), setOf(Systems.NDS),
+            "me.magnum.melonds.ui.emulator.EmulatorActivity", Rom.URI_EXTRA, "uri",
+            action = "me.magnum.melonds.nightly.LAUNCH_ROM", dualScreen = true),
         Emulator("melondualds", "MelonDualDS", listOf("me.magnum.melondualds"), setOf(Systems.NDS),
             "me.magnum.melonds.ui.emulator.EmulatorActivity", Rom.URI_EXTRA, "uri",
             action = "me.magnum.melondualds.LAUNCH_ROM", dualScreen = true),

@@ -69,7 +69,9 @@ internal object AppStore {
 
     /** What an app goes by here: its package, or its address until an
      *  app added by address has shown which package it is. */
-    private fun key(app: StoreApp): String = app.id.ifBlank { app.url }
+    /** Two entries may be one app from two places (RetroArch's release
+     *  and its nightly): each keeps its own newest release. */
+    private fun key(app: StoreApp): String = app.id + "|" + app.url
 
     // ---- My apps: added by their address -------------------------------
 
@@ -143,6 +145,7 @@ internal object AppStore {
         }
         runCatching { AppSources.parse(custom(context).toString()) }.getOrDefault(emptyList())
             .forEach { apps.putIfAbsent(it.id.ifBlank { it.url }, it) }
+        AppSources.parse(AppSources.BUILT_IN).forEach { apps.putIfAbsent("built-in:" + it.url, it) }
         return apps.values.sortedBy { it.name.lowercase(Locale.ROOT) } to failed
     }
 
@@ -210,6 +213,11 @@ internal object AppStore {
                     "https://$host/${parts[0]}/${parts[1]}/releases")
             }
             host == "f-droid.org" || host == "apt.izzysoft.de" -> fdroid(app, host)
+            // RetroArch's nightly: its dated file, else the one that is
+            // always the newest (the page's list may not be readable).
+            app.url == AppSources.NIGHTLY_PAGE -> runCatching { html(app) }.getOrElse {
+                StoreRelease("nightly", AppSources.NIGHTLY_APK, app.url)
+            }
             else -> html(app)
         }
     }

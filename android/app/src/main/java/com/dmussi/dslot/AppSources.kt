@@ -53,6 +53,30 @@ internal object AppSources {
         return fixed.takeIf { Regex("""^https://[\w.-]+\.[a-z]{2,}(/\S*)?$""", RegexOption.IGNORE_CASE).matches(it) }
     }
 
+    /**
+     * Apps Get Apps always offers, whatever lists are followed. RetroArch's
+     * nightly build: the Android releases up to 1.22.2 are made without the
+     * command interface the in-game Controls tab talks to, and the nightly
+     * has it. Its dated files give the version; the newest sorts last.
+     */
+    const val NIGHTLY_PAGE = "https://buildbot.libretro.com/nightly/android/"
+    const val NIGHTLY_APK = NIGHTLY_PAGE + "RetroArch_aarch64.apk"
+    val BUILT_IN: String = JSONArray().put(JSONObject()
+        .put("id", "com.retroarch.aarch64")
+        .put("url", NIGHTLY_PAGE)
+        .put("author", "buildbot.libretro.com")
+        .put("name", "RetroArch Nightly (AArch64)")
+        .put("overrideSource", "HTML")
+        .put("categories", JSONArray().put("Emulator"))
+        .put("additionalSettings", JSONObject()
+            .put("about", "RetroArch's daily build. It has the Network Commands the in-game " +
+                "Controls tab needs, which the 1.22.2 release leaves out. Installs over a RetroArch " +
+                "from retroarch.com and keeps its settings")
+            .put("customLinkFilterRegex", """/\d{4}-\d{2}-\d{2}-RetroArch_aarch64\.apk$""")
+            .put("versionExtractionRegEx", """(\d{4}-\d{2}-\d{2})-RetroArch""")
+            .put("matchGroupToUse", "$1")
+            .put("sortByLastLinkSegment", true).toString())).toString()
+
     /** The category of the apps the player added by their address. */
     const val MY_APPS = "My apps"
 
