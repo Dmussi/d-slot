@@ -42,6 +42,7 @@ class SlotUpdatePolicyTest {
     }
 
     @Test fun dSlotUpdatesOnlyFromItsOwnReleases() {
+        assertTrue(SlotUpdatePolicy.releasePage("https://github.com/Dmussi/d-slot/releases/tag/v3.2.2-dslot.40"))
         assertTrue(SlotUpdatePolicy.releasePage("https://github.com/Dmussi/slot-for-android/releases/tag/v3.2.2-dslot.40"))
         assertFalse(SlotUpdatePolicy.releasePage("https://github.com/Baggio94/slot-for-android/releases/tag/v1.3.6"))
         assertFalse(SlotUpdatePolicy.releasePage("https://github.com/Dmussi/slot-for-androidx/releases/tag/v1.3.6"))

@@ -55,7 +55,7 @@ internal object SlotUpdatePolicy {
      * tags from konkr-vX.Y.Z to vX.Y.Z and its APKs from slot-for-konkr-* to
      * slot-for-android-*. Both names are accepted so no install is stranded.
      */
-    private val REPOS = listOf("slot-for-android")
+    private val REPOS = listOf("d-slot", "slot-for-android")
     /** D-Slot updates from its own repository's releases, never slot.'s. */
     private const val OWNER = "Dmussi"
     private val TAG = Regex("""^(?:konkr-)?v(\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?)$""")

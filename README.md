@@ -1,3 +1,49 @@
+<p align="center"><img src="assets/branding/d-slot-icon-art.png" alt="D-Slot" width="220"></p>
+
+# D-Slot
+
+**A cartridge-shelf game launcher for Android handhelds, built on [slot. for Android](https://github.com/Baggio94/slot-for-android).**
+
+Your games are cartridges on a shelf, with their real labels, as in slot. D-Slot keeps that heart and turns it into a full frontend: every system plays in **your own emulators**, dual-screen handhelds get a second screen full of art, info and guides, and your library comes from your folders, RomM, ScreenScraper and ES-DE.
+
+**[Download the latest D-Slot](https://github.com/Dmussi/d-slot/releases/latest)** — it installs beside the official slot., and updates itself from this page's releases.
+
+## What D-Slot adds
+
+- **Your emulators, per system.** *Library › Emulators* sends each system to RetroArch (with your own `retroarch.cfg`, shaders, overlays, hotkeys and synced saves) or a standalone app: melonDS, MelonDualDS, DraStic, Pizza Boy, Azahar, Borked3DS, Citra MMJ. D-Slot carries no cores of its own, like ES-DE.
+- **Nintendo DS and 3DS shelves**, with their own game cards, slots and wallpapers.
+- **The second screen** (AYN Thor, Retroid Pocket Dual, any Android with a second display): swipe between the selected game's label, box art, screenshot, title screen, logo and game info, and a **Guide** page that keeps a GameFAQs or Neoseeker walkthrough beside the game while you play, offline too.
+- **ScreenScraper sign-in** with your own account, for labels, art and info.
+- **ES-DE media.** Point it at your ES-DE folder and its scraped labels (`physicalmedia`), covers, screenshots, marquees and `gamelist.xml` info are used first.
+- **Consoles on the shelves page**: each system's console or controller picture.
+- **Over-the-air updates** from this repository's releases.
+
+Everything else is slot.'s: the cartridge shelf and its animations, Cart Studio, themes and wallpapers, RomM, RetroAchievements, the slot. folder and Syncthing-friendly saves.
+
+## Setting up
+
+1. Install the APK from [Releases](https://github.com/Dmussi/d-slot/releases/latest).
+2. Choose your ROM folder (on internal storage or an SD card, so emulators can open the games).
+3. *Library › Saves & States*: point them at your synced RetroArch folders if you use Syncthing.
+4. *Library › Emulators*: pick each system's emulator, sign in to ScreenScraper, and choose your ES-DE folder if you have one.
+
+## Building
+
+Every push to `retroarch-launch` builds a signed ARM64 APK and publishes it as a release (`.github/workflows/fork-apk.yml`). The workflow needs the `FORK_KEYSTORE_BASE64`, `FORK_KEYSTORE_PASSWORD` and `FORK_KEY_ALIAS` secrets for a stable signature, and optionally `SCREENSCRAPER_DEV_ID`, `SCREENSCRAPER_DEV_PASSWORD` and `SCREENSCRAPER_SOFTNAME`.
+
+## Credits
+
+- **[slot. for Android](https://github.com/Baggio94/slot-for-android)** by Baggio94, the port D-Slot is built on, and **[slot.](https://slot-cfw.fyi/)**, the original it ports. D-Slot is unofficial and not affiliated with either.
+- Console pictures on the shelves page: the **[Aura](https://github.com/Siddy212/aura-es-de)** ES-DE theme by Siddy212, artwork largely by fagnerpc (CC BY-NC-SA; see `assets/consoles/CREDITS.md`).
+- Emulator launch rules follow **[Argosy](https://github.com/rommapp/argosy-launcher)** and ES-DE.
+- Game art and info: ScreenScraper, libretro-thumbnails, and your own ES-DE scrape.
+
+D-Slot is free software under the GPL-3.0, like slot. for Android. Console names and logos belong to their makers.
+
+---
+
+The original slot. for Android README follows, for everything D-Slot inherits.
+
 <p align="center"><img src=".github/resources/slot-for-android-hero.png" alt="slot. for Android on an Anbernic RG Rotate, a KONKR Pocket Advance, a Retroid Pocket Classic and a KONKR Pocket Block" width="100%"></p>
 
 # slot. for Android
