@@ -351,13 +351,18 @@ internal object RommExternalSaves {
         }
         for (child in top) add("", rootId, child)
         val folders = top.filter { it.dir }
-        val ordered = folders.sortedBy { folder ->
-            game.preferredFolders.indexOfFirst { it.equals(folder.name, ignoreCase = true) }
-                .let { if (it < 0) Int.MAX_VALUE else it }
-        }.take(MAX_SUBFOLDERS)
-        for (folder in ordered) {
+        fun preferred(folder: Child) = game.preferredFolders.any { it.equals(folder.name, ignoreCase = true) }
+        // The core's and the ROM's folders first; the other subfolders only
+        // when neither they nor the top hold the save (each listing costs).
+        for (folder in folders.filter(::preferred)) {
             val inside = try { children(context, game.tree, folder.id) } catch (_: Exception) { continue }
             for (child in inside) add(folder.name, folder.id, child)
+        }
+        if (entries.isEmpty()) {
+            for (folder in folders.filterNot(::preferred).take(MAX_SUBFOLDERS)) {
+                val inside = try { children(context, game.tree, folder.id) } catch (_: Exception) { continue }
+                for (child in inside) add(folder.name, folder.id, child)
+            }
         }
         val pick = ExternalSaveRules.pick(entries, game.stem, game.extensions, game.preferredFolders) ?: return null
         val (child, folderId) = where[pick.folder to pick.name] ?: return null
