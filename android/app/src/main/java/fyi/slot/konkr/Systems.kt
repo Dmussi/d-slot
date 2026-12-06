@@ -29,6 +29,9 @@ internal object Systems {
      *  played in a standalone emulator or RetroArch. */
     const val NDS = "NDS"
     const val N3DS = "N3DS"
+    /** Systems slot. never plays itself: no ROM of theirs is read whole
+     *  (their games run to gigabytes) or copied ahead. */
+    val EXTERNAL_ONLY: Set<String> = setOf(NDS, N3DS)
 
     /** A Neo Geo game is a whole .zip set (FinalBurn Neo reads it by its
      *  name): "zip" is its cartridge extension, the scan's rom_ext. */
@@ -91,6 +94,9 @@ internal object Systems {
         SystemRow(NEOGEO, listOf("zip", "neo"), listOf("neogeo"), listOf("neogeoaes", "neogeomvs", "neo-geo", "neogeo"), 27, 142, listOf("fbneo", "geolith"), home = true),
         // PC Engine, TurboGrafx-16 and SuperGrafx on one shelf; a .sgx always on Beetle PCE.
         SystemRow(PCE, listOf("pce", "sgx"), listOf("pcengine", "tg16", "supergrafx"), listOf("turbografx16--1", "pc-engine", "pcengine", "tg16", "supergrafx"), 8, 31, listOf("mednafen_pce_fast", "mednafen_pce"), home = true),
+        // Dmussi fork: the DS and 3DS, whose sockets name RetroArch's cores (slot. carries none).
+        SystemRow(NDS, listOf("nds"), listOf("nds"), listOf("nds", "nintendo-ds"), 18, 15, listOf("melonds", "desmume"), home = true),
+        SystemRow(N3DS, listOf("3ds", "cci", "cxi", "z3ds"), listOf("n3ds", "3ds"), listOf("3ds", "nintendo-3ds"), 62, 17, listOf("citra", "citra"), home = true),
     )
 
     /** Every shelf key, in the native side's order. */
@@ -163,6 +169,10 @@ internal object Systems {
         "geolith" to "Geolith",
         "mednafen_pce_fast" to "Beetle PCE Fast",
         "mednafen_pce" to "Beetle PCE",
+        // Dmussi fork: RetroArch's DS and 3DS cores.
+        "melonds" to "melonDS",
+        "desmume" to "DeSmuME",
+        "citra" to "Citra",
     )
 
     val CORE_FOLDERS: Set<String> = FOLDERS.values.toSet()

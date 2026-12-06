@@ -115,7 +115,7 @@ fn every_system_has_a_complete_row() {
         // PICO-8 has no RetroAchievements set (0).
         assert!((system.retroachievements > 0 || p == Platform::Pico8) && system.screenscraper > 0, "{p:?}");
         // The WonderSwan's board has one core: Beetle Cygne in both sockets.
-        assert!(system.cores[0] != system.cores[1] || matches!(p, Platform::Ws | Platform::Pokemini), "{p:?}: two sockets, one core");
+        assert!(system.cores[0] != system.cores[1] || matches!(p, Platform::Ws | Platform::Pokemini | Platform::N3ds), "{p:?}: two sockets, one core");
         for core in system.cores {
             assert!(core.runs(p), "{p:?} {core:?}");
             assert_eq!(Core::parse(core.as_str()), Some(core));
@@ -123,7 +123,8 @@ fn every_system_has_a_complete_row() {
         assert!(system.picture.0 > 0 && system.picture.1 > 0, "{p:?}");
         // The names its controls, wallpaper and Cart Studio are filed under.
         let key = system.dir.to_ascii_lowercase();
-        assert!(crate::controls::SYSTEMS.contains(&key.as_str()), "{p:?}: controls");
+        // Dmussi fork: the DS and 3DS play elsewhere, with their own controls.
+        assert!(p.external_only() || crate::controls::SYSTEMS.contains(&key.as_str()), "{p:?}: controls");
         assert!(slot_ui::mosaic::MOSAIC_KEYS.contains(&system.dir), "{p:?}: shelf wallpaper");
     }
 }

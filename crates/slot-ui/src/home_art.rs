@@ -25,6 +25,8 @@ pub enum HomeSystem {
     Pico8,
     NeoGeo,
     Pce,
+    Nds,
+    N3ds,
 }
 
 #[derive(Copy, Clone, PartialEq, Eq, Hash, Debug)]
@@ -65,6 +67,9 @@ pub enum HomeMould {
     NeoGeo,
     /// The HuCard: its front lifts off the board but for the contacts.
     Pce,
+    /// The Nintendo DS and 3DS game cards (Dmussi fork, tools/ds-mould).
+    Nds,
+    N3ds,
 }
 
 /// A mould's art and where things sit on it, in its logical pixels.
@@ -143,7 +148,7 @@ macro_rules! art {
 }
 
 // Printed by nes-megadrive/export_app.py.
-static ARTS: [MouldArt; 26] = [
+static ARTS: [MouldArt; 28] = [
     art!("nes", 352, (126, 0, 145, 239),
         [(40.6, 234.6, 101.0, 46.5), (170.4, 234.6, 101.0, 46.5)],
         (166.3, 103.6, 121.6, 39.5), [126, 126, 128], None),
@@ -271,11 +276,22 @@ static ARTS: [MouldArt; 26] = [
         Some(include_bytes!("../../../assets/home/pce_silhouette.png")),
         Some(include_bytes!("../../../assets/home/pce_opacity.png")), false,
         Some(include_bytes!("../../../assets/home/pce_lid.png"))),
+    // Drawn by tools/ds-mould/make.py (Dmussi fork): the DS card's two
+    // sockets name RetroArch's melonDS and DeSmuME, the 3DS card's one Citra.
+    art!("nds", 294, (24, 18, 264, 192),
+        [(40.0, 176.0, 104.0, 52.0), (168.0, 176.0, 104.0, 52.0)],
+        (100.0, 100.0, 112.0, 31.0), [62, 62, 66], None),
+    art!("n3ds", 294, (24, 18, 264, 192),
+        [(40.0, 176.0, 104.0, 52.0), (168.0, 176.0, 104.0, 52.0)],
+        (100.0, 100.0, 112.0, 31.0), [226, 226, 228],
+        None,
+        None,
+        None, true),
 ];
 
 
 impl HomeMould {
-    pub const ALL: [HomeMould; 26] = [
+    pub const ALL: [HomeMould; 28] = [
         HomeMould::Nes,
         HomeMould::Famicom,
         HomeMould::FamicomNamco,
@@ -302,6 +318,8 @@ impl HomeMould {
         HomeMould::Pico8,
         HomeMould::NeoGeo,
         HomeMould::Pce,
+        HomeMould::Nds,
+        HomeMould::N3ds,
     ];
 
     pub fn index(self) -> usize {
@@ -340,6 +358,8 @@ impl HomeMould {
             HomeMould::Pico8 => HomeSystem::Pico8,
             HomeMould::NeoGeo => HomeSystem::NeoGeo,
             HomeMould::Pce => HomeSystem::Pce,
+            HomeMould::Nds => HomeSystem::Nds,
+            HomeMould::N3ds => HomeSystem::N3ds,
         }
     }
 
@@ -349,7 +369,7 @@ impl HomeMould {
             | HomeSystem::MasterSystem | HomeSystem::GameGear
             | HomeSystem::NeoGeoPocket | HomeSystem::WonderSwan
             | HomeSystem::Lynx | HomeSystem::PokemonMini | HomeSystem::Pico8
-            | HomeSystem::NeoGeo | HomeSystem::Pce)
+            | HomeSystem::NeoGeo | HomeSystem::Pce | HomeSystem::Nds | HomeSystem::N3ds)
     }
 
     /// The shell a system's carts get when nothing picks another.
@@ -367,6 +387,8 @@ impl HomeMould {
             HomeSystem::Pico8 => HomeMould::Pico8,
             HomeSystem::NeoGeo => HomeMould::NeoGeo,
             HomeSystem::Pce => HomeMould::Pce,
+            HomeSystem::Nds => HomeMould::Nds,
+            HomeSystem::N3ds => HomeMould::N3ds,
         }
     }
 
@@ -399,6 +421,8 @@ impl HomeMould {
             HomeMould::Pico8 => "pico8",
             HomeMould::NeoGeo => "neogeo",
             HomeMould::Pce => "pce",
+            HomeMould::Nds => "nds",
+            HomeMould::N3ds => "n3ds",
         }
     }
 

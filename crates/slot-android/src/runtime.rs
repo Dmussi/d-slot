@@ -6928,6 +6928,8 @@ impl Engine {
         // is that whole screen too (issue #140, 2026-11-29).
         let fits=!video_mode::sizes_offered(platform,panel);
         match (platform,bezel) {
+            // Dmussi fork: played in another app, nothing of slot.'s to set.
+            (Platform::Nds|Platform::N3ds,..)=>&[],
             (Platform::Snes|Platform::Md|Platform::Ws|Platform::Lynx,false) if fits=>&[124],
             (Platform::Snes|Platform::Md|Platform::Ws|Platform::Lynx,true) if fits=>&[124,90],
             // The Pokemon mini has no Shader: its LCD Filter is the core's
@@ -6977,6 +6979,8 @@ impl Engine {
         let bezel=video_mode::bezel_offered(platform,panel);
         let fits=!video_mode::sizes_offered(platform,panel);
         match (platform,bezel) {
+            // Dmussi fork: played in another app, nothing of slot.'s to set.
+            (Platform::Nds|Platform::N3ds,..)=>&[],
             (Platform::Snes,false) if fits=>&[48],
             (Platform::Md,false) if fits=>&[49],
             (Platform::Snes,true) if fits=>&[48,45],
@@ -7251,6 +7255,8 @@ impl Engine {
         let fits=!video_mode::sizes_offered(platform,panel);
         let bezel=video_mode::bezel_offered(platform,panel);
         match (platform,fits,bezel) {
+            // Dmussi fork: played in another app, nothing of slot.'s to set.
+            (Platform::Nds|Platform::N3ds,..)=>&[],
             (Platform::Gba,true,_)=>&[118,34,29],
             (Platform::Gba,false,false)=>&[118,120,34,29],
             (Platform::Gba,false,true)=>&[118,120,34,29,90],
@@ -7298,6 +7304,8 @@ impl Engine {
         let fits=!video_mode::sizes_offered(platform,panel);
         let bezel=video_mode::bezel_offered(platform,panel);
         match (platform,fits,bezel) {
+            // Dmussi fork: played in another app, nothing of slot.'s to set.
+            (Platform::Nds|Platform::N3ds,..)=>&[],
             (Platform::Gba,true,_)=>&[29,0,22],
             (Platform::Gba,false,false)=>&[29,SCREEN_SIZE_KEY,0,22],
             (Platform::Gba,false,true)=>&[29,SCREEN_SIZE_KEY,0,22,25],
@@ -11148,6 +11156,8 @@ impl Engine {
         let candidate = if warming {
             self.shelves[self.active].carts
                 .get(self.shelves[self.active].index)
+                // A DS or 3DS game is played elsewhere: never copied ahead.
+                .filter(|cart| !cart.platform.external_only())
                 .map(|cart|cart.rom.to_string_lossy().into_owned())
                 // only ROM files are copied ahead (Splore is none)
                 .filter(|uri|uri.starts_with("content://"))
@@ -12337,7 +12347,8 @@ mod settings_value_tests {
     fn each_system_page_is_titled_with_its_own_name() {
         // Reported on 2.0.0: NES showed "Screen Size", SNES "NES" and Mega
         // Drive "Super Nintendo".
-        for platform in Platform::ALL {
+        // Dmussi fork: the DS and 3DS play elsewhere and have no page.
+        for platform in Platform::ALL.into_iter().filter(|p| !p.external_only()) {
             assert_eq!(MENU_TEXT[Engine::screen_title(platform)], platform.name(),
                 "Settings > Systems > {platform:?} heading");
         }
@@ -12379,8 +12390,9 @@ mod settings_value_tests {
         assert_eq!(PANELS, crate::systems_table_tests::SCREENS.map(|(_, panel)| panel));
         let mut order = SYSTEM_ORDER.to_vec();
         order.sort_by_key(|p| *p as usize);
-        assert_eq!(order, Platform::ALL, "Settings > Systems lists every system once");
-        for platform in Platform::ALL {
+        let own: Vec<Platform> = Platform::ALL.into_iter().filter(|p| !p.external_only()).collect();
+        assert_eq!(order, own, "Settings > Systems lists every system slot. plays once");
+        for platform in own {
             for panel in PANELS {
                 // The Pokemon mini's rows may all be its own options.
                 assert!(!Engine::system_keys_on(platform, panel).is_empty()

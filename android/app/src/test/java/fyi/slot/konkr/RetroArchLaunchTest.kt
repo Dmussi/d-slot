@@ -38,6 +38,8 @@ class RetroArchLaunchTest {
         assertEquals(Systems.GBA, RetroArchLaunch.platformForExt("GBA"))
         assertEquals(Systems.PICO8, RetroArchLaunch.platformForExt("p8"))
         assertNull(RetroArchLaunch.platformForExt("iso"))
+        assertEquals(Systems.NDS, RetroArchLaunch.platformForExt("nds"))
+        assertEquals(Systems.N3DS, RetroArchLaunch.platformForExt("3ds"))
     }
 
     @Test fun standalonesKnowTheirSystemsAndActivities() {
