@@ -339,6 +339,12 @@ internal class SlotModalDialog(
         return row
     }
 
+    /** Takes away a row addRow added (Search's results as the text changes). */
+    fun removeRow(row: TextView) {
+        body.removeView(row)
+        buttons.remove(row)
+    }
+
     /**
      * A row with a value Left / Right (or A) step through, as slot.'s own
      * settings: "REGION   < USA >". [onChange] hears the new index.

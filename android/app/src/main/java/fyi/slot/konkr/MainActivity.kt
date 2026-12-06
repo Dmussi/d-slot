@@ -85,6 +85,8 @@ class MainActivity : Activity() {
         private const val EXTERNAL_INSERT_MS = 780L
         /** LAUNCH WITH over the shelf (runtime.rs LAUNCH_WITH_ACTION). */
         private const val LAUNCH_WITH_ACTION = 100
+        /** The menu's Search (runtime.rs SEARCH_ACTION). */
+        private const val SEARCH_ACTION = 120
         // Same bits as slot_retro::sensors.
         private const val SENSOR_ACCELEROMETER = 1
         private const val SENSOR_GYROSCOPE = 2
@@ -169,6 +171,11 @@ class MainActivity : Activity() {
     external fun nativeShelfIndicatorFlags(): Int
     /** The shelf's selected cart for a second display (Dmussi fork). */
     external fun nativeSelectedCart(): String?
+    /** Every game of the library for Search, "rack\tsystem\ttitle\turi" a
+     *  line, as slot-android listed it when Search opened. */
+    external fun nativeSearchIndex(): String?
+    /** Moves the shelf to this game (Search): queued for the renderer. */
+    external fun nativeSelectCart(uri: String)
     private val secondScreen by lazy { SecondScreen(this) { nativeSelectedCart() } }
     private var esdeLabelsChecked = false
     external fun nativeSetShelfStatus(code: Int)
@@ -1354,6 +1361,7 @@ class MainActivity : Activity() {
                 16 -> requestLinkWifi()
                 17 -> toggleShareGbaSaves()
                 LAUNCH_WITH_ACTION -> openLaunchWith()
+                SEARCH_ACTION -> openSearch()
                 90 -> try {
                     RetroArchLaunch.openWindow(this@MainActivity) { nativeExternalReturn() }
                 } catch (error: Exception) {
@@ -1522,6 +1530,21 @@ class MainActivity : Activity() {
     /** The cart's launch request, taken on the main thread: at the 100 ms
      *  pulse, and at once when the GL thread sees one waiting after its
      *  frame (3.2 perf, launchSoon). Saves to copy go first, as before. */
+    /**
+     * Search (the menu's first row, UI action 120): the library by title.
+     * The window sends ExternalReturn when it closes; a game chosen moves
+     * the shelf to it first (both queued for the renderer).
+     */
+    private fun openSearch() {
+        try {
+            LibrarySearchDialog.open(this, { nativeSearchIndex() },
+                { entry -> nativeSelectCart(entry.uri) }, { nativeExternalReturn() })
+        } catch (error: Exception) {
+            nativeExternalReturn()
+            SlotLog.e(TAG, "Cannot open Search", error)
+        }
+    }
+
     /**
      * LAUNCH WITH (START on the shelf, UI action 100): the selected cart's
      * own emulator. Its portable key is read off the UI thread; the window

@@ -593,6 +593,28 @@ pub extern "system" fn Java_fyi_slot_konkr_MainActivity_nativeSelectedCart(
         .map_or(std::ptr::null_mut(),|value|value.into_raw())
 }
 
+/// Search's list of the library (SEARCH_INDEX), or null before Search
+/// first opened. Read off the UI thread.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_fyi_slot_konkr_MainActivity_nativeSearchIndex(
+    env: JNIEnv<'_>, _this: JObject<'_>,
+) -> jstring {
+    SEARCH_INDEX.lock().unwrap_or_else(|e|e.into_inner())
+        .clone()
+        .and_then(|text|env.new_string(text).ok())
+        .map_or(std::ptr::null_mut(),|value|value.into_raw())
+}
+
+/// Search chose a game: queued for the renderer, which moves the shelf.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_fyi_slot_konkr_MainActivity_nativeSelectCart(
+    mut env: JNIEnv<'_>, _this: JObject<'_>, uri: JString<'_>,
+) {
+    if let Ok(uri) = env.get_string(&uri) {
+        push(Input::SelectCart { uri: uri.to_string_lossy().into_owned() });
+    }
+}
+
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_fyi_slot_konkr_MainActivity_nativeCarouselQuiet(
     _env: *mut c_void, _activity: *mut c_void,

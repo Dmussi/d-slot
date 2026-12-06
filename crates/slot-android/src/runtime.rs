@@ -113,6 +113,8 @@ enum Input {
     Suspend,
     ReloadVisuals,
     ReloadCartLabel { uri: String },
+    /// Search chose a game (Dmussi fork): the shelf moves to it.
+    SelectCart { uri: String },
     /// Cart Studio's pictures for a cart: the real label and the logo.
     StudioArt { uri: String, real: Option<Vec<u8>>, logo: Option<Vec<u8>>, kind: i32, name: String },
     // Android announces network return; only wake the HTTP retry timer.
@@ -380,6 +382,9 @@ static WARM_ROM_URI: Mutex<Option<String>> = Mutex::new(None);
 // The shelf's selected cart for a second display (Dmussi fork): platform
 // name, title and ROM URI, tab-separated; None in a game or a menu.
 pub(super) static SELECTED_CART: Mutex<Option<String>> = Mutex::new(None);
+// Search's list of the library (D-Slot), made when Search opens: one game
+// a line, "rack\tsystem\ttitle\turi", every system's shelf, each ROM once.
+pub(super) static SEARCH_INDEX: Mutex<Option<String>> = Mutex::new(None);
 // Read-only GL-owned library swap gate for Kotlin's background scanner.
 static LIBRARY_UPDATE_SAFE: AtomicBool = AtomicBool::new(false);
 // A12 diagnostic A/B. Default keeps A11 recovery; flag file selects legacy.
@@ -657,7 +662,7 @@ enum ShelfOverlay {
     Romm,
 }
 
-const MENU_TEXT: [&str; 192] = [
+const MENU_TEXT: [&str; 193] = [
     "MENU",                             // 0
     "Library",                          // 1
     "Cart Studio",                      // 2
@@ -855,7 +860,20 @@ const MENU_TEXT: [&str; 192] = [
     "Emulators",                          // 189, Library: built-in cores or RetroArch
     "Get Apps",                           // 190, Library: install and update apps (Obtainium lists)
     "Artwork",                            // 191, Settings: ES-DE media, ScreenScraper, second screen
+    "Search",                             // 192, the main menu's first row (D-Slot)
 ];
+
+/// The main menu, top to bottom: Search (D-Slot), Library, Cart Studio,
+/// RetroAchievements, Apps, Settings, About. Seven rows: the page scrolls.
+const MAIN_MENU_ROWS: [usize; 7] = [SEARCH_ROW, 1, 2, 3, 48, 25, 31];
+/// Search: a window over the menu (MainActivity's UI action 120) that
+/// finds a game by its title and moves the shelf to it.
+const SEARCH_ROW: usize = 192;
+const SEARCH_ACTION: i32 = 120;
+/// A main menu row's place, by its label.
+fn main_menu_row(label: usize) -> usize {
+    MAIN_MENU_ROWS.iter().position(|&r| r == label).unwrap_or(0)
+}
 
 /// Settings > Systems, top to bottom.
 const SYSTEM_ORDER: [Platform; 15] = [
@@ -4628,6 +4646,7 @@ impl Engine {
             }
             Input::StudioArt { uri, real, logo, kind, name } => self.studio_art(uri, real, logo, kind, name),
             Input::ReloadCartLabel { uri } => if !self.relabel.contains(&uri) { self.relabel.push_back(uri) },
+            Input::SelectCart { uri } => { self.select_cart_by_uri(&uri); }
             Input::RommCatalog(entries) => self.romm_catalog(entries),
             Input::RommStatus(kind, text) => self.romm_status(kind, text),
             Input::RommLabel(id) => self.romm_label(id),
@@ -5522,16 +5541,27 @@ impl Engine {
                             ShelfOverlay::Shelves { .. } => self.shelves_key(code),
                             ShelfOverlay::Menu { row } => match code {
                                 19 | 20 | 102 | 103 => {
-                                    self.overlay = ShelfOverlay::Menu { row: move_menu_row(row, code, 6, self.menu_repeat_dispatch) };
+                                    self.overlay = ShelfOverlay::Menu {
+                                        row: move_menu_row(row, code, MAIN_MENU_ROWS.len(), self.menu_repeat_dispatch),
+                                    };
                                 }
                                 // Debounce taps while Apps, Studio or RA is opening.
                                 96 if !self.external_pending => {
-                                    self.overlay = match row {
-                                        0 => ShelfOverlay::Library { row: 0 },
+                                    self.overlay = match MAIN_MENU_ROWS.get(row).copied() {
+                                        // Search: the library listed for its window,
+                                        // the menu kept behind it.
+                                        Some(SEARCH_ROW) => {
+                                            self.publish_search_index();
+                                            UI_ACTION.lock().unwrap_or_else(|e| e.into_inner())
+                                                .push_back(SEARCH_ACTION);
+                                            self.external_pending = true;
+                                            ShelfOverlay::Menu { row }
+                                        },
+                                        Some(1) => ShelfOverlay::Library { row: 0 },
                                         // Cart Studio's library page.
-                                        1 => if self.open_cart_library() { ShelfOverlay::CartLibrary }
+                                        Some(2) => if self.open_cart_library() { ShelfOverlay::CartLibrary }
                                             else { ShelfOverlay::Menu { row } },
-                                        2 => {
+                                        Some(3) => {
                                             // Keep Menu rendered behind the RA dialog until
                                             // Android has actually shown it, just like Apps.
                                             // Closing the native overlay immediately flashes
@@ -5541,12 +5571,12 @@ impl Engine {
                                             self.external_pending = true;
                                             ShelfOverlay::Menu { row }
                                         },
-                                        3 => {
+                                        Some(48) => {
                                             UI_ACTION.lock().unwrap_or_else(|e| e.into_inner()).push_back(15);
                                             self.external_pending = true;
                                             ShelfOverlay::Menu { row }
                                         },
-                                        4 => ShelfOverlay::Settings { row: 0 },
+                                        Some(25) => ShelfOverlay::Settings { row: 0 },
                                         _ => {
                                             self.prepare_about();
                                             ShelfOverlay::About { row: 0 }
@@ -5587,7 +5617,7 @@ impl Engine {
                                     if action == 2 { self.overlay = ShelfOverlay::None; }
                                     else { self.external_pending = true; }
                                 },
-                                97 => self.overlay = ShelfOverlay::Menu { row: 0 },
+                                97 => self.overlay = ShelfOverlay::Menu { row: main_menu_row(1) },
                                 108 => self.overlay = ShelfOverlay::None,
                                 _ => {}
                             },
@@ -5645,7 +5675,7 @@ impl Engine {
                                     Some(146) => self.overlay = ShelfOverlay::RotateSettings { row: 0 },
                                     _ => return,
                                 },
-                                97 => self.overlay = ShelfOverlay::Menu { row: 4 },
+                                97 => self.overlay = ShelfOverlay::Menu { row: main_menu_row(25) },
                                 108 => self.overlay = ShelfOverlay::None,
                                 _ => {}
                             },
@@ -5769,7 +5799,7 @@ impl Engine {
                                 // X: slot.'s logs saved to a file (#107).
                                 99 => UI_ACTION.lock().unwrap_or_else(|e| e.into_inner())
                                     .push_back(EXPORT_LOGS_ACTION),
-                                97 => self.overlay = ShelfOverlay::Menu { row: 5 },
+                                97 => self.overlay = ShelfOverlay::Menu { row: main_menu_row(31) },
                                 108 => self.overlay = ShelfOverlay::None,
                                 _ => {}
                             },
@@ -8236,6 +8266,50 @@ impl Engine {
             self.active=self.next_shelf(0,1);
         }
     }
+    /// Search's list of the library for MainActivity (SEARCH_INDEX): every
+    /// system's shelf (not Recents or Favorites), each ROM once.
+    fn publish_search_index(&self) {
+        let clean = |text: &str| text.replace(['\t', '\n', '\r'], " ");
+        let mut seen = std::collections::HashSet::new();
+        let mut out = String::new();
+        for (rack, shelf) in self.shelves.iter().enumerate() {
+            if rack == RECENTS_RACK || rack == FAVORITES_RACK { continue; }
+            for cart in &shelf.carts {
+                if slot_ui::is_test_cart(cart) { continue; }
+                let uri = cart.rom.to_string_lossy();
+                if uri.is_empty() || !seen.insert(uri.to_string()) { continue; }
+                out.push_str(&format!("{rack}\t{}\t{}\t{}\n", clean(cart.platform.name()),
+                    clean(cart.navigation_title()), clean(&uri)));
+            }
+        }
+        *SEARCH_INDEX.lock().unwrap_or_else(|e| e.into_inner()) = Some(out);
+    }
+
+    /// Search chose a game: the shelf moves to its system's shelf and to it,
+    /// the menu closed. Not while a game is seated or played. False when
+    /// no shelf holds it (rescanned away since).
+    fn select_cart_by_uri(&mut self, uri: &str) -> bool {
+        if self.inserted || self.game.is_some() || self.pending_game.is_some() || self.awaiting_game {
+            return false;
+        }
+        let racks = (0..self.shelves.len()).filter(|&r| r != RECENTS_RACK && r != FAVORITES_RACK);
+        let found = racks.into_iter().find_map(|rack| self.shelves[rack].carts.iter()
+            .position(|cart| cart.rom.to_string_lossy() == uri).map(|index| (rack, index)));
+        let Some((rack, index)) = found else { return false };
+        if rack == VIDEO_RACK || rack == 0 { self.gba_video = rack == VIDEO_RACK; }
+        if rack != self.active {
+            self.shelves[self.active].release_hold();
+            self.active = rack;
+            self.platform_shown_at = Some(Instant::now());
+        }
+        self.shelves[rack].select(index);
+        self.progress = 0.0;
+        self.letter_shown_at = None;
+        self.last_cart_navigation = Instant::now();
+        self.overlay = ShelfOverlay::None;
+        true
+    }
+
     fn record_recent(&mut self) {
         let Some(root)=Self::recents_root() else { return };
         let Some(uri)=self.selected_rom_uri() else { return };
@@ -9773,7 +9847,7 @@ impl Engine {
         match self.overlay {
             ShelfOverlay::None | ShelfOverlay::Shelves { .. } => {}
             ShelfOverlay::Menu { row } => {
-                let items = [1, 2, 3, 48, 25, 31];
+                let items = MAIN_MENU_ROWS;
                 self.draw_original_style_menu(0, &items, row, out);
                 if self.update_status == 1 {
                     // A butter-yellow capsule at the right of About's row,
@@ -9785,14 +9859,17 @@ impl Engine {
                     let (tex, w, h) = self.update_badge;
                     let right = chevron - 12.0;
                     let scale = ((right - label_end) / w.max(1) as f32).min(1.0);
-                    if w > 0 && scale >= 0.6 {
+                    // About's row, wherever the scrolled page has it.
+                    let place = self.menu_row_place(main_menu_row(31), items.len());
+                    if let (true, Some((dy, shows))) = (w > 0 && scale >= 0.6, place) {
                         let (w, h) = (w as f32 * scale, h as f32 * scale);
-                        let centre = settings_row_top(6) + 5.5 * QUICK_PITCH;
+                        let top = self.menu_rows_top(items.len().min(self.visible_rows()));
+                        let centre = top + dy + 0.5 * QUICK_PITCH;
                         let ink = self.menu_ink();
                         if ink.is_some() { out.push(Draw::Ink(None)); }
                         out.push(Draw::Tex {
                             x: (right - w).round(), y: (centre - h / 2.0).round(), w, h, tex,
-                            alpha: self.menu_fade(0),
+                            alpha: self.menu_fade(0) * shows,
                         });
                         if ink.is_some() { out.push(Draw::Ink(ink)); }
                     }
@@ -10502,7 +10579,7 @@ impl Engine {
         // Update full-screen menus and spring-smooth the selection bar.
         // Keep animation entirely in rendering: never delay controller input.
         let (kind, selected, count) = match self.overlay {
-            ShelfOverlay::Menu { row } => (1u8, row, 6usize),
+            ShelfOverlay::Menu { row } => (1u8, row, MAIN_MENU_ROWS.len()),
             ShelfOverlay::Library { row } => (2u8, row, library_rows().len()),
             ShelfOverlay::SavesStates { row } => (33u8, row, saves_rows().len()),
             ShelfOverlay::GameMenu { row } => (3u8, row, self.game_menu_rows().len()),

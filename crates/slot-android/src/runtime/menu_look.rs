@@ -801,6 +801,28 @@ mod render {
             "{:?}", scene.get(1));
     }
 
+    /// Search (D-Slot): the menu's first row lists the library for its
+    /// window, and a game chosen there moves the shelf to it.
+    #[test]
+    fn search_lists_the_library_and_moves_the_shelf_to_a_game() {
+        let _surface = slot_gfx::TestEgl::new();
+        let mut engine = Engine::new(1, Some(&entries())).unwrap();
+        assert_eq!(MAIN_MENU_ROWS[0], SEARCH_ROW);
+        assert_eq!(MENU_TEXT[SEARCH_ROW], "Search");
+        assert_eq!(main_menu_row(31), MAIN_MENU_ROWS.len() - 1, "About stays last");
+        engine.publish_search_index();
+        let index = SEARCH_INDEX.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default();
+        let fusion = "content://roms/Metroid Fusion.gba";
+        assert!(index.lines().any(|line| line.ends_with(&format!("\t{fusion}"))
+            && line.split('\t').count() == 4), "{index}");
+        engine.overlay = ShelfOverlay::Menu { row: 0 };
+        assert!(engine.select_cart_by_uri(fusion));
+        assert_eq!(engine.overlay, ShelfOverlay::None);
+        let shelf = &engine.shelves[engine.active];
+        assert_eq!(shelf.carts[shelf.index].rom.to_string_lossy(), fusion);
+        assert!(!engine.select_cart_by_uri("content://roms/Missing.gba"));
+    }
+
     fn entries() -> Vec<RomEntry> {
         let json: Vec<String> = ["Pokemon Emerald", "Metroid Fusion"].iter().map(|n| format!(
             r#"{{"title":"{n}","platform":"GBA","uri":"content://roms/{n}.gba","code":"AXXE"}}"#)).collect();
