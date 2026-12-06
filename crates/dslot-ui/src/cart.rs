@@ -765,7 +765,10 @@ fn label_frame(m: HomeMould, x: f32, y: f32, w: f32, h: f32) -> f32 {
         // over everything outside the round window, and the disc's own
         // plain hub over the middle, as on a real one.
         HomeMould::Psp => {
-            const HUB: f32 = 0.5;
+            // A real UMD's hub is a little under half its printed disc
+            // across (190 of 400 in a photo of one); the shell's own is a
+            // touch bigger, so the label runs under its rim.
+            const HUB: f32 = 0.46;
             let d = (((2.0 * x - w) / w).powi(2) + ((2.0 * y - h) / h).powi(2)).sqrt();
             let r = w.min(h) / 2.0;
             ((d - 1.0) * r + 0.5).max((HUB - d) * r + 0.5).clamp(0.0, 1.0)
