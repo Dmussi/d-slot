@@ -67,7 +67,7 @@ internal object HomeCartLabels {
      *  System's western, Japanese and card moulds are selected separately. */
     private val NEW_LABEL_PLATFORMS = setOf(
         Systems.SMS, Systems.GG, Systems.NGP, Systems.WS, Systems.LYNX, Systems.POKEMINI,
-        Systems.PCE, Systems.NEOGEO)
+        Systems.PCE, Systems.NEOGEO, Systems.NDS, Systems.N3DS)
 
     /** The home systems whose real labels slot. fetches. */
     internal val LABEL_PLATFORMS = setOf(Systems.NES, Systems.SNES, Systems.MD) + NEW_LABEL_PLATFORMS
@@ -75,6 +75,16 @@ internal object HomeCartLabels {
     /** ScreenScraper's system ids. */
     internal fun systemId(platform: String): Int? =
         Systems.row(platform)?.takeIf { it.home }?.screenScraper
+
+    /** The player's own ScreenScraper login (Dmussi fork), read at each pass. */
+    @Volatile private var account: Pair<String, String>? = null
+
+    /** This build's developer identity, for ScreenScraperAccount's Test. */
+    internal fun developer(): Triple<String, String, String>? = credentials()
+
+    /** A DS or 3DS game is looked up by its name: its file is never read
+     *  whole for a checksum (3DS games run to gigabytes). */
+    internal const val BY_NAME = "name:"
 
     private fun credentials(): Triple<String, String, String>? {
         fun read(value: String) = try {
@@ -185,6 +195,9 @@ internal object HomeCartLabels {
             // HuCards and the Neo Geo's AES carts (Siham 2026-11-27).
             Systems.PCE -> "pce"
             Systems.NEOGEO -> "neogeo"
+            // Dmussi fork: the DS and 3DS game cards.
+            Systems.NDS -> "nds"
+            Systems.N3DS -> "n3ds"
             else -> ""
         }
     }
@@ -244,6 +257,9 @@ internal object HomeCartLabels {
         "sms_card" to floatArrayOf(18f / 312, 21f / 500, 279f / 312, 290f / 500),
         "lynx" to floatArrayOf(5f / 312, 69f / 326, 302f / 312, 211f / 326),
         "pokemini" to floatArrayOf(19f / 312, 107f / 300, 274f / 312, 149f / 300),
+        // Dmussi fork: the label well of tools/ds-mould's cards.
+        "nds" to floatArrayOf(24f / 312, 18f / 294, 264f / 312, 192f / 294),
+        "n3ds" to floatArrayOf(24f / 312, 18f / 294, 264f / 312, 192f / 294),
     )
 
     /** The label to fetch: the region's scan, else its front render when
@@ -441,8 +457,10 @@ internal object HomeCartLabels {
                        shouldContinue: () -> Boolean): Http {
         fun enc(value: String) = URLEncoder.encode(value, "UTF-8")
         val (id, password, soft) = creds
+        val checksum = if (crc.startsWith(BY_NAME)) "" else "&crc=$crc"
         val url = "$API?devid=${enc(id)}&devpassword=${enc(password)}&softname=${enc(soft)}" +
-            "&output=json&romtype=rom&systemeid=${systemId(rom.platform)}&crc=$crc" +
+            ScreenScraperAccount.query(account) +
+            "&output=json&romtype=rom&systemeid=${systemId(rom.platform)}$checksum" +
             "&romnom=${enc(rom.filename.ifBlank { rom.title })}" +
             (if (rom.size > 0) "&romtaille=${rom.size}" else "")
         return get(url, MAX_JSON, shouldContinue)
@@ -585,6 +603,7 @@ internal object HomeCartLabels {
             Log.w(TAG, "Own art set lookup failed for Cart Studio", error)
         }
         if (platform == Systems.NEOGEO) return null
+        account = ScreenScraperAccount.login(context)
         val creds = credentials() ?: return null
         if (android.os.SystemClock.elapsedRealtime() < closedUntil) return null
         val rom = Rom("", platform, name, name, -1, -1, "", "")
@@ -602,7 +621,13 @@ internal object HomeCartLabels {
                     return png
                 }
                 404 -> Thread.sleep(150L)
-                400, 401, 403, 423, 426 -> {
+                // 430: the player's daily quota is used up: wait hours.
+                430 -> {
+                    closedUntil = android.os.SystemClock.elapsedRealtime() + 6 * 3_600_000L
+                    Log.w(TAG, "ScreenScraper quota used up for today")
+                    return null
+                }
+                400, 401, 403, 423, 426, 429 -> {
                     closedUntil = android.os.SystemClock.elapsedRealtime() + 3_600_000L
                     Log.w(TAG, "ScreenScraper refused the request: HTTP ${reply.code}")
                     return null
@@ -631,6 +656,7 @@ internal object HomeCartLabels {
         // A Neo Geo game is a set of chips: the art set knows it by its name
         // (or its parent's, for a clone), never by a checksum.
         if (rom.platform == Systems.NEOGEO) neoGeoKey(context, rom) to null
+        else if (rom.platform in Systems.EXTERNAL_ONLY) BY_NAME + titleKey(rom.filename.ifBlank { rom.title }) to null
         else HomeFingerprintCache.get(context, rom.uri, rom.size, rom.modified) {
             RomReads.read(rom.uri) {
                 val stream = context.contentResolver.openInputStream(Uri.parse(rom.uri))
@@ -728,6 +754,7 @@ internal object HomeCartLabels {
     fun fill(context: Context, shouldContinue: () -> Boolean, onSaved: (String) -> Unit,
              ownOnly: Boolean = false): Boolean {
         loadShells(context)
+        account = ScreenScraperAccount.login(context)
         val creds = credentials()
         val now = android.os.SystemClock.elapsedRealtime()
         if ((!ownOnly && (creds == null || now < closedUntil)) || !shouldContinue()) return false
@@ -787,7 +814,14 @@ internal object HomeCartLabels {
                     when (answer.code) {
                         200 -> {}
                         404 -> { outcome = "NOT_FOUND"; continue }
-                        400, 401, 403, 423, 426 -> {
+                        // 430: the player's daily quota is used up: wait hours.
+                        430 -> {
+                            closedUntil = android.os.SystemClock.elapsedRealtime() + 6 * 3_600_000L
+                            Log.w(TAG, "ScreenScraper quota used up for today")
+                            outcome = "INTERRUPTED"
+                            break
+                        }
+                        400, 401, 403, 423, 426, 429 -> {
                             // Refused credentials or a closed API: stop for an hour.
                             closedUntil = android.os.SystemClock.elapsedRealtime() + 3_600_000L
                             Log.w(TAG, "ScreenScraper refused the request: HTTP ${answer.code}")

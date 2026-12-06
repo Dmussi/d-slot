@@ -248,6 +248,11 @@ internal object RetroArchLaunch {
                 setChoice(activity, platform, options[it].first)
             }
         }
+        // Labels: the player's own ScreenScraper account, over this window.
+        val account = ScreenScraperAccount.user(activity)
+        dialog.addButton(if (account.isBlank()) "SCREENSCRAPER: SIGN IN" else "SCREENSCRAPER: $account") {
+            ScreenScraperAccount.openWindow(activity) { }
+        }
         dialog.addButton("DONE") { dialog.dismiss() }
         dialog.show()
         dialog.focusFirst()
