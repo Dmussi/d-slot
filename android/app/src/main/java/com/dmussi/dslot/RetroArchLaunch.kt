@@ -167,6 +167,13 @@ internal object RetroArchLaunch {
             .firstOrNull { Standalones.installedPackage(context, it) != null }?.id ?: RETROARCH
     }
 
+    /** Whether the player chose this system's emulator (the setup wizard
+     *  shows that choice first, else its own suggestion). */
+    fun hasChoice(context: Context, platform: String): Boolean {
+        val stored = prefs(context).getString(choiceKey(platform), null)
+        return (stored != null && stored != LEGACY_BUILT_IN) || prefs(context).getBoolean(keyFor(platform), false)
+    }
+
     fun setChoice(context: Context, platform: String, id: String) {
         prefs(context).edit().putString(choiceKey(platform), id).remove(keyFor(platform)).apply()
     }

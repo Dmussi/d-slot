@@ -80,6 +80,7 @@ fn export(destination: &std::path::Path) -> Result<(), Box<dyn std::error::Error
         ("heading-sleep-when-closed.png", heading("SLEEP WHEN CLOSED")),
         ("heading-saves-already-in-this-folder.png", heading("SAVES ALREADY IN THIS FOLDER")),
         ("heading-states-already-in-this-folder.png", heading("STATES ALREADY IN THIS FOLDER")),
+        ("heading-setup.png", heading("SETUP")),
     ] {
         let expected_height = if filename.starts_with("heading-") { 40 } else { 24 };
         assert!(face.w > 20 && face.h == expected_height,

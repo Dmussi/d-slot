@@ -69,6 +69,10 @@ class MainActivity : Activity() {
         private const val LAUNCH_WITH_ACTION = 100
         /** The menu's Search (runtime.rs SEARCH_ACTION). */
         private const val SEARCH_ACTION = 120
+        /** Settings > Setup Wizard (runtime.rs SETUP_WIZARD_ACTION). */
+        private const val SETUP_WIZARD_ACTION = 140
+        /** The first run's setup waits for the shelf's first frames. */
+        private const val SETUP_WIZARD_DELAY_MS = 1200L
         private const val FOLDER_REQUEST = 4701
         private const val SAVE_REQUEST = 4703
         private const val STATE_REQUEST = 4704
@@ -594,6 +598,93 @@ class MainActivity : Activity() {
         }
     } catch (_: Exception) { null }
 
+    /** The Save Folder's path on its storage (the setup wizard shows it). */
+    internal fun saveFolderPath(): String? = try {
+        getSharedPreferences(PREFS, MODE_PRIVATE).getString(SAVE_ROOT, null)?.let {
+            android.provider.DocumentsContract.getTreeDocumentId(Uri.parse(it)).substringAfter(':', "")
+                .ifEmpty { "Storage root" }
+        }
+    } catch (_: Exception) { null }
+
+    /** The setup wizard (SetupWizard.kt): first run, and Settings > Setup Wizard. */
+    internal val setupWizard: SetupWizard by lazy { SetupWizard(this) }
+    /** The request code of a picker the setup wizard opened: its answer
+     *  goes back to the wizard, which keeps the shelf waiting (no
+     *  ExternalReturn or ExternalClose for it). */
+    private var wizardRequest = 0
+
+    /** Library > Choose ROM Folder's picker and result, for the wizard. */
+    internal fun wizardPickRomFolder(): Boolean {
+        wizardRequest = FOLDER_REQUEST
+        if (openRomFolderPicker(fromWizard = true)) return true
+        wizardRequest = 0
+        return false
+    }
+
+    /** Saves & States > Choose Save Folder's picker and result, for the wizard. */
+    internal fun wizardPickSaveFolder(): Boolean {
+        wizardRequest = SAVE_REQUEST
+        if (openSharedFolderPicker(SAVE_REQUEST, fromWizard = true)) return true
+        wizardRequest = 0
+        return false
+    }
+
+    /** A scan of the ROM folder is running or waits for the shelf. */
+    internal fun wizardScanRunning(): Boolean = scansRunning.get() > 0 || pendingLibraryIndex != null
+
+    /** The systems of the library the shelf last took (its cache), off the
+     *  UI thread; null without a ROM folder. Read on the scanner after any
+     *  cache write it has queued. */
+    internal fun wizardLibraryPlatforms(): List<String>? {
+        val saved = getSharedPreferences(PREFS, MODE_PRIVATE).getString(ROM_ROOT, null) ?: return null
+        val root = Uri.parse(saved)
+        val read = java.util.concurrent.Callable {
+            cachedLibraryGames(root)?.let { SetupWizardPlan.platformsOf(it) } ?: emptyList<String>()
+        }
+        return try {
+            scanner.submit(read).get(3, TimeUnit.SECONDS)
+        } catch (_: java.util.concurrent.TimeoutException) {
+            read.call()
+        }
+    }
+
+    /** The second screen again after Settings > Artwork (its on / off). */
+    internal fun restartSecondScreen() {
+        secondScreen.stop()
+        secondScreen.start()
+    }
+
+    /** Settings > Setup Wizard: from its row, the menu waiting behind it. */
+    private fun openSetupWizard() {
+        try {
+            setupWizard.open(resume = false) { nativeExternalReturn() }
+        } catch (error: Exception) {
+            nativeExternalReturn()
+            DSlotLog.e(TAG, "Cannot open the setup wizard", error)
+        }
+    }
+
+    /** The first run: the wizard over the shelf, which waits for it as for
+     *  a window opened from the menu. An install set up before the wizard
+     *  existed (a ROM folder chosen) never sees it. */
+    private fun startSetupWizardIfFirstRun() {
+        when (setupWizard.startDecision()) {
+            SetupWizardPlan.Start.MARK_DONE -> setupWizard.markDone()
+            SetupWizardPlan.Start.NONE -> {}
+            SetupWizardPlan.Start.SHOW -> uiHandler.postDelayed({
+                if (!isDestroyed && !isFinishing) {
+                    nativeExternalBegin()
+                    try {
+                        setupWizard.open(resume = true) { nativeExternalReturn() }
+                    } catch (error: Exception) {
+                        nativeExternalReturn()
+                        DSlotLog.e(TAG, "Cannot open the setup wizard", error)
+                    }
+                }
+            }, SETUP_WIZARD_DELAY_MS)
+        }
+    }
+
     /** Scenario D1: a slot folder from another handheld names its ROM
      *  folder; with none chosen here, the picker opens right on it
      *  (3.0.1-beta12). */
@@ -872,6 +963,7 @@ class MainActivity : Activity() {
                 }
                 LAUNCH_WITH_ACTION -> openLaunchWith()
                 SEARCH_ACTION -> openSearch()
+                SETUP_WIZARD_ACTION -> openSetupWizard()
                 90 -> try {
                     RetroArchLaunch.openWindow(this@MainActivity) { nativeExternalReturn() }
                 } catch (error: Exception) {
@@ -1188,6 +1280,7 @@ class MainActivity : Activity() {
             // The native first-run keycap appears on an empty shelf.
             nativeSetShelfStatus(shelfNone)
         }
+        startSetupWizardIfFirstRun()
     }
 
     /** The unmodified, original Slot v1.5.0 firmware bootlogo.bmp is a 24-bit BMP.
@@ -1958,12 +2051,13 @@ class MainActivity : Activity() {
         scanFolder(uri, refreshArtwork = true)
     }
 
-    private fun openSharedFolderPicker(requestCode: Int) {
+    /** `fromWizard`: the setup wizard's, which keeps the shelf waiting. */
+    private fun openSharedFolderPicker(requestCode: Int, fromWizard: Boolean = false): Boolean {
         check(requestCode == SAVE_REQUEST || requestCode == STATE_REQUEST)
         DSlotBuildBehavior.externalFolderRestrictionMessage(packageName)?.let { restriction ->
-            nativeExternalReturn()
+            if (!fromWizard) nativeExternalReturn()
             DSlotToast.makeText(this, restriction, Toast.LENGTH_LONG).show()
-            return
+            return false
         }
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or
@@ -1974,12 +2068,15 @@ class MainActivity : Activity() {
             @Suppress("DEPRECATION")
             startActivityForResult(intent, requestCode)
         } catch (error: ActivityNotFoundException) {
-            nativeExternalReturn()
+            if (!fromWizard) nativeExternalReturn()
             DSlotToast.makeText(this, "Couldn't open the folder picker.", Toast.LENGTH_LONG).show()
+            return false
         }
+        return true
     }
 
-    private fun openRomFolderPicker(initial: Uri? = null) {
+    /** `fromWizard`: the setup wizard's, which keeps the shelf waiting. */
+    private fun openRomFolderPicker(initial: Uri? = null, fromWizard: Boolean = false): Boolean {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
             // Writable since 2.3: RomM saves the games it downloads there.
             addFlags(
@@ -2002,10 +2099,14 @@ class MainActivity : Activity() {
             @Suppress("DEPRECATION")
             startActivityForResult(intent, FOLDER_REQUEST)
         } catch (error: ActivityNotFoundException) {
-            nativeExternalReturn()
-            nativeSetShelfStatus(shelfPickerError)
+            if (!fromWizard) {
+                nativeExternalReturn()
+                nativeSetShelfStatus(shelfPickerError)
+            }
             DSlotLog.w(TAG, "Android folder picker unavailable", error)
+            return false
         }
+        return true
     }
 
     private fun openVisualPicker(kind: Int) {
@@ -2306,6 +2407,13 @@ class MainActivity : Activity() {
     @Deprecated("Android 12 SAF activity result")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        // The setup wizard's picker: handled as Library's below, then the
+        // wizard's step again (it keeps the shelf waiting until it closes).
+        val forWizard = requestCode != 0 && requestCode == wizardRequest
+        if (forWizard) {
+            wizardRequest = 0
+            uiHandler.post { setupWizard.pickerReturned() }
+        }
         if (requestCode == EsdeMedia.REQUEST) {
             // ES-DE's folder, picked over Settings > Artwork (still open).
             EsdeMedia.picked(this, resultCode, data) { uri -> nativeReloadCartLabel(uri) }
@@ -2335,8 +2443,10 @@ class MainActivity : Activity() {
             // A ROM folder chosen: back to the shelf, to see it fill.
             // Cancelled, or any other picker: back to its menu row.
             val chosen = resultCode == RESULT_OK && data?.data != null
-            if (chosen && requestCode == FOLDER_REQUEST) nativeExternalClose()
-            else nativeExternalReturn()
+            if (!forWizard) {
+                if (chosen && requestCode == FOLDER_REQUEST) nativeExternalClose()
+                else nativeExternalReturn()
+            }
             wakeCarouselRender()
         }
         if (requestCode == STUDIO_PICTURE_REQUEST) {
