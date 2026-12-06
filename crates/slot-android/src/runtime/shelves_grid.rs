@@ -61,6 +61,10 @@ pub(super) struct GridState {
     counts: Vec<Option<(usize, Face)>>,
     labels: Vec<Face>,
     marks: Option<[Face; 2]>,
+    /// Each system's console (Dmussi fork, slot_ui::consoles), by rack:
+    /// a system's tile shows it in place of its carts.
+    /// White-lettered, then dark-lettered for light grounds.
+    consoles: Vec<Option<(Face, Face)>>,
     opened: Option<Instant>,
     closing: Option<(usize, Instant)>,
     /// The page's scroll when the choice last moved, and when: it glides
@@ -472,6 +476,12 @@ impl Engine {
                 (self.gpu.create_face(&clock),clock.w,clock.h),
                 (self.gpu.create_face(&star),star.w,star.h),
             ]);
+            self.shelves_grid.consoles = Platform::ALL.iter().map(|&p| {
+                let white = slot_ui::consoles::console_face(p, false)?;
+                let dark = slot_ui::consoles::console_face(p, true)?;
+                Some(((self.gpu.create_face(&white), white.w, white.h),
+                    (self.gpu.create_face(&dark), dark.w, dark.h)))
+            }).collect();
         }
         self.prepare_showcase();
     }
@@ -813,7 +823,25 @@ impl Engine {
             }
             // The carts, lightly fanned, inside their tile even lifted:
             // under the corner pills, over the name's pill, never touching.
-            let mut carts = if id == VIDEO_RACK || id < self.shelves.len() { self.showcase_carts(id) } else { Vec::new() };
+            // Dmussi fork: a system's tile shows its console (its name and
+            // year are part of the picture), not its carts.
+            let console = if special { None } else {
+                self.shelves_grid.consoles.get(id).copied().flatten()
+                    .map(|(white, dark)| if light { dark } else { white })
+            };
+            if let Some(face) = console {
+                let lift = if chosen { 5.0 } else { 0.0 };
+                let top_clear = y + 8.0 + 2.0 * PILL_R + 4.0;
+                let room_h = (y + h - 12.0) - top_clear;
+                let room_w = w - 2.0 * 14.0;
+                let scale = if chosen { 1.0 } else { 1.0 / 1.04 };
+                // In its own colours, whatever the theme.
+                out.push(Draw::Ink(None));
+                fit(face, x + w / 2.0, top_clear + room_h / 2.0 - lift, room_w * scale, room_h * scale, alpha, out);
+                out.push(Draw::Ink(ink));
+            }
+            let mut carts = if console.is_some() { Vec::new() }
+                else if id == VIDEO_RACK || id < self.shelves.len() { self.showcase_carts(id) } else { Vec::new() };
             // GRID: a system's chosen cart alone, large; Recents and
             // Favorites keep their fan (Siham 2026-11-25).
             if self.settings.shelves_grid && !special { carts.truncate(1); }
@@ -877,8 +905,8 @@ impl Engine {
                     out.push(Draw::Ink(ink));
                 }
             }
-            // The name, in a pill when chosen.
-            if let Some(&face) = self.shelves_grid.labels.get(id) {
+            // The name, in a pill when chosen (a console's picture names it).
+            if let Some(&face) = self.shelves_grid.labels.get(id).filter(|_| console.is_none()) {
                 if chosen {
                     let scale = (label_h / face.2.max(1) as f32).min((w - 28.0) / face.1.max(1) as f32);
                     let (fw, fh) = (face.1 as f32 * scale, face.2 as f32 * scale);
