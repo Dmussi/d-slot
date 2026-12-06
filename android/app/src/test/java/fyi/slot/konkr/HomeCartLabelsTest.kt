@@ -81,6 +81,18 @@ class HomeCartLabelsTest {
     }
 
     @Test
+    fun dsAnd3dsCardsTakeLabelsLookedUpByName() {
+        assertTrue(Systems.NDS in HomeCartLabels.LABEL_PLATFORMS && Systems.N3DS in HomeCartLabels.LABEL_PLATFORMS)
+        assertEquals("nds", HomeCartLabels.shell(rom(Systems.NDS, "Mario Kart DS (USA).nds")))
+        assertEquals("n3ds", HomeCartLabels.shell(rom(Systems.N3DS, "Pokemon X (USA).3ds")))
+        assertEquals("&ssid=me&sspassword=a%26b", ScreenScraperAccount.query("me" to "a&b"))
+        assertEquals("", ScreenScraperAccount.query(null))
+        val ok = ScreenScraperAccount.parseUserInfo(
+            """{"response":{"ssuser":{"niveau":"1","requeststoday":"12","maxrequestsperday":"20000","maxthreads":"1"}}}""")
+        assertEquals(ScreenScraperAccount.Check.Ok("1", 12, 20000, 1), ok)
+    }
+
+    @Test
     fun hucardsAndNeoGeoCartsTakeLabelsAndCloneSetsTheirParents() {
         assertTrue(Systems.PCE in HomeCartLabels.LABEL_PLATFORMS && Systems.NEOGEO in HomeCartLabels.LABEL_PLATFORMS)
         assertEquals("pce", HomeCartLabels.shell(rom(Systems.PCE, "Bonk's Adventure (USA)")))
