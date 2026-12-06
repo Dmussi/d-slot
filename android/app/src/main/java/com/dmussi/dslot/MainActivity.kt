@@ -148,7 +148,7 @@ class MainActivity : Activity() {
     /** Moves the shelf to this game (Search): queued for the renderer. */
     external fun nativeSelectCart(uri: String)
     private val secondScreen by lazy {
-        SecondScreen(this, { nativeSelectedCart() }) { dir -> nativeConsolePhoto(dir) ?: nativeConsolePng(dir, false) }
+        SecondScreen(this, { nativeSelectedCart() }, { dir -> nativeConsolePhoto(dir) }) { dir -> nativeConsolePng(dir, false) }
     }
     private var esdeLabelsChecked = false
     external fun nativeSetShelfStatus(code: Int)

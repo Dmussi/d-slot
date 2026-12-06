@@ -30,8 +30,9 @@ import java.io.File
 internal class SecondScreen(
     private val activity: Activity,
     private val selected: () -> String?,
-    /** A system's picture by its shelf key: the console's photo, else its
-     *  controller picture, or null. */
+    /** A photo of a system's console by its shelf key, or null. */
+    private val photo: (String) -> ByteArray?,
+    /** A system's controller picture with its logo and year under it (PNG). */
     private val console: (String) -> ByteArray?,
 ) : DisplayManager.DisplayListener {
     private val displays = activity.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
@@ -89,7 +90,7 @@ internal class SecondScreen(
         }
         val display = secondDisplay() ?: return
         panel = try {
-            Panel(activity, display, console) { cart ->
+            Panel(activity, display, photo, console) { cart ->
                 // The picture goes first (Android draws a presentation above
                 // any activity on its display: the guide opened under it,
                 // hidden), and stays away while the guide is up.
@@ -196,12 +197,14 @@ internal class SecondScreen(
     }
 
     private class Panel(
-        owner: Activity, display: Display, private val console: (String) -> ByteArray?,
+        owner: Activity, display: Display, private val photo: (String) -> ByteArray?,
+        private val console: (String) -> ByteArray?,
         private val openGuide: (Selection) -> Unit,
     ) : Presentation(owner, display) {
         /** The shelves page's system: its picture beside its facts. */
         private lateinit var systemRow: LinearLayout
         private lateinit var systemPicture: ImageView
+        private lateinit var systemLogo: ImageView
         private lateinit var systemFacts: TextView
         private var shelf: SystemSelection? = null
         private lateinit var picture: ImageView
@@ -245,6 +248,18 @@ internal class SecondScreen(
                 scaleType = ImageView.ScaleType.FIT_CENTER
                 adjustViewBounds = true
             }
+            systemLogo = ImageView(context).apply {
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                adjustViewBounds = true
+            }
+            // The console's photo over its logo and year.
+            val systemArt = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                addView(systemPicture, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 2.4f))
+                addView(systemLogo, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+                    .apply { topMargin = pad / 2 })
+            }
             systemFacts = TextView(context).apply {
                 typeface = font; textSize = 15f; setTextColor(DSlotUi.ink)
                 setLineSpacing(0f, 1.15f)
@@ -256,11 +271,11 @@ internal class SecondScreen(
                 visibility = View.GONE
                 val scroll = android.widget.ScrollView(context).apply { addView(systemFacts) }
                 if (wide) {
-                    addView(systemPicture, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
+                    addView(systemArt, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
                     addView(scroll, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.2f)
                         .apply { leftMargin = pad })
                 } else {
-                    addView(systemPicture, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+                    addView(systemArt, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
                     addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1.2f)
                         .apply { topMargin = pad / 2 })
                 }
@@ -377,6 +392,8 @@ internal class SecondScreen(
                 else -> "SYSTEM"
             }
             systemPicture.setImageDrawable(null)
+            systemLogo.setImageDrawable(null)
+            systemLogo.visibility = View.GONE
             systemPicture.visibility = if (current.dir.isEmpty()) View.GONE else View.VISIBLE
             systemFacts.text = if (current.games == 1) "1 game" else "${current.games} games"
             if (current.dir.isEmpty()) return
@@ -386,9 +403,14 @@ internal class SecondScreen(
                     // Let the highlight settle on a shelf first.
                     try { Thread.sleep(150L) } catch (_: InterruptedException) { return@execute }
                     if (mine != token) return@execute
-                    // The console's photo, else its controller picture.
-                    val bitmap = try { console(current.dir) } catch (_: Throwable) { null }
-                        ?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+                    // The console's photo over the logo and year cut from
+                    // its controller picture; with no photo, that picture
+                    // whole (it carries the logo itself).
+                    fun decode(bytes: ByteArray?) = bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+                    val shot = try { decode(photo(current.dir)) } catch (_: Throwable) { null }
+                    val tile = try { decode(console(current.dir)) } catch (_: Throwable) { null }
+                    val bitmap = shot ?: tile
+                    val logo = if (shot != null) tile?.let { lettering(it) } else null
                     val played = systemPlayed(app, current.dir)
                     val format = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM)
                     val text = SystemFacts.text(facts, current.games, played) { at ->
@@ -397,6 +419,8 @@ internal class SecondScreen(
                     main.post {
                         if (mine != token) return@post
                         systemPicture.setImageBitmap(bitmap)
+                        systemLogo.setImageBitmap(logo)
+                        systemLogo.visibility = if (logo != null) View.VISIBLE else View.GONE
                         systemFacts.text = text
                     }
                 }
@@ -508,6 +532,36 @@ internal class SecondScreen(
             PlayStats.lines(PlayStats.get(context.filesDir, GameKeys.name(uri))) { at ->
                 format.format(java.util.Date(at))
             }
+        } catch (_: Exception) { null }
+
+        /** The logo and year under a controller picture (assets/consoles):
+         *  what lies below the widest clear band of its lower two thirds,
+         *  without its margins. Null when there is no such band. */
+        internal fun lettering(tile: android.graphics.Bitmap): android.graphics.Bitmap? = try {
+            val w = tile.width
+            val h = tile.height
+            val row = IntArray(w)
+            val left = IntArray(h) { w }
+            val right = IntArray(h) { -1 }
+            for (y in 0 until h) {
+                tile.getPixels(row, 0, w, 0, y, w, 1)
+                for (x in 0 until w) if ((row[x] ushr 24) > 16) {
+                    if (x < left[y]) left[y] = x
+                    right[y] = x
+                }
+            }
+            var best = 0
+            var top = h
+            var run = 0
+            for (y in h / 3 until h) {
+                if (right[y] < 0) { run++; if (run > best) { best = run; top = y + 1 } } else run = 0
+            }
+            var bottom = h - 1
+            while (bottom > top && right[bottom] < 0) bottom--
+            val x0 = (top..bottom).minOfOrNull { left[it] } ?: w
+            val x1 = (top..bottom).maxOfOrNull { right[it] } ?: -1
+            if (best < 2 || top >= bottom || x1 <= x0) null
+            else android.graphics.Bitmap.createBitmap(tile, x0, top, x1 - x0 + 1, bottom - top + 1)
         } catch (_: Exception) { null }
 
         /** A shelf's play record: its games in the library file, each
