@@ -26,9 +26,14 @@ W, K, SS = 312, 3, 3
 MOULDS = {
     "n64": dict(h=206, out="disc-mould", box=(83, 46, 1452, 916), dark=95,
                 label=(407, 133, 1123, 852), r=47, arch=32, cut=0),
-    "nds": dict(h=294, out="ds-mould", box=(301, 25, 1230, 952), dark=50,
-                label=(392, 96, 1132, 822), r=24, arch=0, cut=46),
-    "n3ds": dict(h=294, out="ds-mould", box=(294, 22, 1302, 945), dark=120,
+    # The DS card is as dark as the backdrop in places, so its outline is
+    # drawn: its box, each corner's radius (top left, top right, bottom
+    # right, bottom left) and the notch in its right side.
+    "nds": dict(h=294, out="ds-mould", box=(301, 25, 1230, 956), dark=50,
+                label=(392, 96, 1132, 822), r=24, arch=0, cut=46,
+                outline=dict(box=(303, 27, 1228, 954), radii=(28, 28, 14, 62),
+                             cuts=[[(1202, 190), (1240, 190), (1240, 350), (1232, 348), (1202, 318)]])),
+    "n3ds": dict(h=294, out="ds-mould", box=(294, 22, 1302, 940), dark=120,
                  label=(378, 100, 1160, 838), r=24, arch=0, cut=0),
 }
 
@@ -56,6 +61,23 @@ def label_shape(m, s):
     return img
 
 
+def drawn_outline(o, s):
+    """An outline drawn from its box, corner radii and cuts, the photo's
+    size times s."""
+    l, t, r, b = [v * s for v in o["box"]]
+    img = Image.new("L", (1536 * s, 1024 * s), 0)
+    d = ImageDraw.Draw(img)
+    d.rectangle([l, t, r, b], fill=255)
+    tl, tr, br, bl = [v * s for v in o["radii"]]
+    for (cx, cy, rad, x, y) in ((l + tl, t + tl, tl, l, t), (r - tr, t + tr, tr, r - tr, t),
+                                (r - br, b - br, br, r - br, b - br), (l + bl, b - bl, bl, l, b - bl)):
+        d.rectangle([x, y, x + rad, y + rad], fill=0)
+        d.ellipse([cx - rad, cy - rad, cx + rad, cy + rad], fill=255)
+    for cut in o["cuts"]:
+        d.polygon([(x * s, y * s) for x, y in cut], fill=0)
+    return img
+
+
 def make(name, photo):
     m = MOULDS[name]
     src = Image.open(photo).convert("RGB")
@@ -63,13 +85,21 @@ def make(name, photo):
     lum = src.convert("L")
     x0, y0, x1, y1 = m["box"]
     size = (W * K, m["h"] * K)
-    # The shell against the dark backdrop, down to where it meets the floor.
-    solid = lum.point(lambda v: 255 if v > m["dark"] else 0)
-    solid = solid.filter(ImageFilter.MaxFilter(9)).filter(ImageFilter.MinFilter(13)).filter(ImageFilter.MaxFilter(5))
-    ImageDraw.Draw(solid).rectangle([0, y1, 1536, 1024], fill=0)
-    ImageDraw.floodfill(solid, (0, 0), 128)
-    solid = solid.point(lambda v: 0 if v == 128 else 255)          # holes filled
-    alpha = solid.crop((x0, y0, x1, y1)).resize(size, Image.LANCZOS)
+    if "outline" in m:
+        solid = drawn_outline(m["outline"], SS)
+        alpha = solid.crop((x0 * SS, y0 * SS, x1 * SS, y1 * SS)).resize(size, Image.LANCZOS)
+    else:
+        # The shell against the dark backdrop, down to where it meets the
+        # floor; its edge smoothed and taken in a little, so none of the
+        # backdrop comes along.
+        solid = lum.filter(ImageFilter.GaussianBlur(1.5)).point(lambda v: 255 if v > m["dark"] else 0)
+        solid = solid.filter(ImageFilter.MaxFilter(23)).filter(ImageFilter.MinFilter(23))
+        ImageDraw.Draw(solid).rectangle([0, y1, 1536, 1024], fill=0)
+        ImageDraw.floodfill(solid, (0, 0), 128)
+        solid = solid.point(lambda v: 0 if v == 128 else 255)          # holes filled
+        solid = solid.filter(ImageFilter.GaussianBlur(4)).point(lambda v: 255 if v > 150 else 0)
+        solid = solid.filter(ImageFilter.MinFilter(5)).filter(ImageFilter.GaussianBlur(1.2))
+        alpha = solid.crop((x0, y0, x1, y1)).resize(size, Image.LANCZOS)
     label = label_shape(m, SS).crop((x0 * SS, y0 * SS, x1 * SS, y1 * SS)).resize(size, Image.LANCZOS)
     # The label painted over with the shell's middle grey.
     body = lum.crop((x0, y0, x1, y1)).resize(size, Image.LANCZOS)

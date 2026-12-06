@@ -289,10 +289,10 @@ static ARTS: [MouldArt; 33] = [
     // From photos of the real cards (tools/photo-mould, then
     // tools/ds-mould, D-Slot): the DS card's two
     // sockets name RetroArch's melonDS and DeSmuME, the 3DS card's one Citra.
-    art!("nds", 294, (31, 23, 248, 230),
+    art!("nds", 294, (31, 22, 248, 230),
         [(40.0, 176.0, 104.0, 52.0), (168.0, 176.0, 104.0, 52.0)],
         (100.0, 100.0, 112.0, 31.0), [62, 62, 66], None),
-    art!("n3ds", 294, (26, 25, 242, 235),
+    art!("n3ds", 294, (26, 25, 242, 236),
         [(40.0, 176.0, 104.0, 52.0), (168.0, 176.0, 104.0, 52.0)],
         (100.0, 100.0, 112.0, 31.0), [226, 226, 228],
         None,
