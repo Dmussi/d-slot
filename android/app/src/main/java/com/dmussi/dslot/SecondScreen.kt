@@ -386,10 +386,15 @@ internal class SecondScreen(
                     // Let the highlight settle on a shelf first.
                     try { Thread.sleep(150L) } catch (_: InterruptedException) { return@execute }
                     if (mine != token) return@execute
-                    val bytes = try {
-                        EsdeMedia.systemPicture(app, current.dir) ?: console(current.dir)
+                    // The console itself (the player's ES-DE theme, else
+                    // fetched once and kept), else its controller.
+                    val scene = try {
+                        EsdeMedia.systemPicture(app, current.dir) ?: SystemArt.picture(app, current.dir)
                     } catch (_: Throwable) { null }
-                    val bitmap = bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+                    val bitmap = scene?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+                        ?.let { SystemArt.trimmed(it) }
+                        ?: try { console(current.dir) } catch (_: Throwable) { null }
+                            ?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
                     val played = systemPlayed(app, current.dir)
                     val format = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM)
                     val text = SystemFacts.text(facts, current.games, played) { at ->

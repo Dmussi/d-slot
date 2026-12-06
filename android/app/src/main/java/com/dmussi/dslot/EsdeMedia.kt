@@ -155,6 +155,9 @@ internal object EsdeMedia {
      *  player's own copy of Colorful Pop (D-Slot ships none of its art). */
     private val SYSTEM_ART = listOf("colorful-pop-es-de/_inc/systems/images")
 
+    /** ES-DE's names for a system's folders ("psx"), the usual one first. */
+    fun systemNames(platform: String): List<String> = SYSTEMS[platform].orEmpty()
+
     /** A system's picture from an ES-DE theme the player has installed,
      *  when the ES-DE folder itself (not only its media) was chosen. */
     fun systemPicture(context: Context, platform: String): ByteArray? {
