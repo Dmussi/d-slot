@@ -312,11 +312,12 @@ static ARTS: [MouldArt; 33] = [
     art!("n64", 206, (74, 21, 163, 170),
         [(40.0, 128.0, 104.0, 52.0), (168.0, 128.0, 104.0, 52.0)],
         (100.0, 74.0, 112.0, 31.0), [128, 128, 132], None),
-    // Drawn by tools/disc-mould (D-Slot): the UMD, its label on the broad
-    // top and the disc behind a round window; one socket, PPSSPP.
-    art!("psp", 300, (46, 20, 220, 104),
+    // The UMD from a photo of the real one (tools/photo-mould, then
+    // tools/disc-mould, D-Slot): its label is the disc behind the shell's
+    // round window (cart.rs label_frame); one socket, PPSSPP.
+    art!("psp", 300, (21, 16, 272, 269),
         [(40.0, 186.0, 104.0, 52.0), (168.0, 186.0, 104.0, 52.0)],
-        (100.0, 108.0, 112.0, 31.0), [58, 58, 64],
+        (100.0, 108.0, 112.0, 31.0), [234, 234, 238],
         None,
         None,
         None, true),

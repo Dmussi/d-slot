@@ -760,6 +760,12 @@ fn label_frame(m: HomeMould, x: f32, y: f32, w: f32, h: f32) -> f32 {
             cut.max(round_box(x, y, w, h, 8.1))
         }
         HomeMould::N3ds => round_box(x, y, w, h, 7.4),
+        // The UMD's label is its disc: the shell is over everything
+        // outside the round window.
+        HomeMould::Psp => {
+            let d = (((2.0 * x - w) / w).powi(2) + ((2.0 * y - h) / h).powi(2)).sqrt();
+            ((d - 1.0) * w.min(h) / 2.0 + 0.5).clamp(0.0, 1.0)
+        }
         HomeMould::PokemonMini => {
             let t = (2.0 * x / w - 1.0).abs();
             let foot = h - 2.0 - 0.21 * h * t.powf(2.6);

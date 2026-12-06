@@ -33,6 +33,13 @@ MOULDS = {
                 label=(392, 96, 1132, 822), r=24, arch=0, cut=46,
                 outline=dict(box=(303, 27, 1228, 954), radii=(28, 28, 14, 62),
                              cuts=[[(1202, 190), (1240, 190), (1240, 350), (1232, 348), (1202, 318)]])),
+    # The UMD: its label is the disc behind the window (a circle), which
+    # stays as photographed for a game with no label; the words printed on
+    # the hub and the marks moulded into the shell are smoothed away.
+    "psp": dict(h=300, out="disc-mould", box=(268, 10, 1243, 957), dark=90,
+                label=(333, 59, 1183, 909), r=425, arch=0, cut=0, keep=True,
+                scrub=[((286, 798, 472, 852), 185), ((1105, 790, 1212, 866), 185)],
+                hub=((758, 484, 205), 185)),
     "n3ds": dict(h=294, out="ds-mould", box=(294, 22, 1302, 940), dark=120,
                  label=(378, 100, 1160, 838), r=24, arch=0, cut=0),
 }
@@ -101,6 +108,30 @@ def make(name, photo):
         solid = solid.filter(ImageFilter.MinFilter(5)).filter(ImageFilter.GaussianBlur(1.2))
         alpha = solid.crop((x0, y0, x1, y1)).resize(size, Image.LANCZOS)
     label = label_shape(m, SS).crop((x0 * SS, y0 * SS, x1 * SS, y1 * SS)).resize(size, Image.LANCZOS)
+    # Anything printed or moulded as a mark is smoothed into what is
+    # around it: the dark strokes in each box, and on a disc's hub.
+    marks = Image.new("L", lum.size, 0)
+    for (box, darker) in m.get("scrub", []):
+        part = lum.crop(box).point(lambda v: 255 if v < darker else 0)
+        marks.paste(part, box[:2])
+    if "hub" in m:
+        (cx, cy, rad), darker = m["hub"]
+        disc = Image.new("L", lum.size, 0)
+        ImageDraw.Draw(disc).ellipse([cx - rad, cy - rad, cx + rad, cy + rad], fill=255)
+        marks = ImageChops.lighter(marks, ImageChops.multiply(disc, lum.point(lambda v: 255 if v < darker else 0)))
+    if marks.getbbox():
+        marks = marks.filter(ImageFilter.MaxFilter(9))
+        clean = ImageChops.invert(marks)
+        # what surrounds each mark, spread over it
+        spread = Image.composite(lum, Image.new("L", lum.size, 0), clean).filter(ImageFilter.GaussianBlur(14))
+        weight = clean.filter(ImageFilter.GaussianBlur(14))
+        fill = spread.copy()
+        px, sp, wt = fill.load(), spread.load(), weight.load()
+        l, t, r, b = marks.getbbox()
+        for y in range(t, b):
+            for x in range(l, r):
+                px[x, y] = min(255, round(sp[x, y] * 255 / max(1, wt[x, y])))
+        lum = Image.composite(fill, lum, marks.filter(ImageFilter.GaussianBlur(1.5)))
     # The label painted over with the shell's middle grey.
     body = lum.crop((x0, y0, x1, y1)).resize(size, Image.LANCZOS)
     shell = ImageChops.subtract(alpha, label)
@@ -111,7 +142,8 @@ def make(name, photo):
         if acc >= total / 2:
             mid = v
             break
-    body.paste(mid, (0, 0), label.filter(ImageFilter.MaxFilter(3)))
+    if not m.get("keep"):
+        body.paste(mid, (0, 0), label.filter(ImageFilter.MaxFilter(3)))
     out = ROOT / "tools" / m["out"] / "renders"
     Image.merge("RGBA", [body, body, body, alpha]).save(out / f"{name}_shade.png", optimize=True)
     white = Image.new("L", size, 255)

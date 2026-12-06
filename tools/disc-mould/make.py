@@ -71,8 +71,10 @@ MOULDS = {
     # Nintendo 64: the grey cartridge, from the model's renders; its label well
     # is the renders' own (set in make()).
     "n64": dict(h=206, kind="render", well=(0, 0, 0, 0)),
-    # PSP: a UMD shell, its label on the broad top, the disc behind a round window.
-    "psp": dict(h=300, shape=umd_shape, well=(46, 20, 220, 104), window=(156, 206, 76), kind="umd"),
+    # PSP: a UMD, its label the disc behind the shell's round window
+    # (a photo of the real one, tools/photo-mould: the disc stays in its
+    # window under a game with no label, and its board is a disc's tray).
+    "psp": dict(h=300, kind="render", well=(0, 0, 0, 0), keep=True, tray=True),
     # Dreamcast: a 12 cm disc like the PlayStation's.
     "dc": dict(h=312, kind="disc", hole=0.125, hub=0.30),
     # GameCube: its 8 cm disc, so the hub is a bigger part of it.
@@ -140,13 +142,16 @@ def render_relief(name):
     already has the plastic's grain, its lit edges and the well's lip: it
     is kept as it is, the label well flat."""
     lum = render(name, "shade").convert("L")
-    hist = lum.histogram(mask(name))
+    hist = lum.histogram(ImageChops.subtract(mask(name), well_mask(name)))
     total, acc, mid = sum(hist), 0, 128
     for v, n in enumerate(hist):
         acc += n
         if acc >= total / 2:
             mid = v
             break
+    if MOULDS[name].get("keep"):
+        # The disc keeps its own tone next to the shell's.
+        return lum.point(lambda v: max(0, min(255, round(v * NEUTRAL / mid))))
     body = lum.point(lambda v: max(0, min(255, NEUTRAL + v - mid)))
     body.paste(NEUTRAL, (0, 0), well_mask(name))
     return body
@@ -257,7 +262,7 @@ def board(name, battery):
     footprints, (tx, ty, tw, th) = layout(name)
     silk = (238, 240, 232)
     f = ImageFont.truetype(str(FONT), 9 * K)
-    if m["kind"] == "render":
+    if m["kind"] == "render" and not m.get("tray"):
         green, dark, trace = (58, 154, 60), (34, 104, 38), (78, 176, 80)
         gold = (226, 174, 40)
         x0, y0, x1, y1 = 22 * K, 24 * K, (W - 22) * K, (h - 6) * K
