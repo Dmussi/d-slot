@@ -199,7 +199,10 @@ internal object RaSmartCache {
             // Suspend SAF fingerprinting without polling once the screen is off.
             awaitForeground()
             val item = entries.optJSONObject(i) ?: continue
-            val console = Systems.retroAchievementsId(item.optString("platform")) ?: continue
+            val platform = item.optString("platform")
+            // DS and 3DS games play in another app, which checks their achievements.
+            if (platform in Systems.EXTERNAL_ONLY) continue
+            val console = Systems.retroAchievementsId(platform) ?: continue
             val uriText = item.optString("uri")
             if (!uriText.startsWith("content://")) continue
             val size = item.optLong("size", -1)

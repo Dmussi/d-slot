@@ -733,6 +733,7 @@ pub fn watomsk_fit(bezel: Bezel, platform: Platform, mode: VideoMode, panel: (u3
         Platform::Gg | Platform::Ngp | Platform::Ws | Platform::Lynx | Platform::Pokemini => None,
         // PICO-8's own overlays, above.
         Platform::Pico8 => None,
+        Platform::Nds | Platform::N3ds => None,
     }
 }
 
@@ -779,6 +780,8 @@ pub fn bezel_offered(platform: Platform, panel: (u32, u32)) -> bool {
         // PICO-8 always plays in Integer: bars of 8% beside that picture.
         Platform::Pico8 => own_place(1.0, platform.picture(), VideoMode::Actual, panel,
             crop_limit(platform)).is_some(),
+        // Dmussi fork: played in another app.
+        Platform::Nds | Platform::N3ds => false,
     }
 }
 

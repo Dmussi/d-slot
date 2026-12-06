@@ -963,7 +963,14 @@ class MainActivity : Activity() {
         wakeCarouselRender()
     }
 
+    /** This APK carries slot.'s cores (the fork's carries none, so it never
+     *  copies a ROM ahead for a game that will play in another app). */
+    private val carriesCores by lazy {
+        File(applicationInfo.nativeLibraryDir ?: "", "libmgba_libretro.so").isFile
+    }
+
     private fun updateRomWarmCandidate() {
+        if (!carriesCores) return
         val next = if (nativeIsPlaying()) null else nativeWarmRomCandidate()
         if (warmedCandidate.getAndSet(next) == next || next == null) return
         try {

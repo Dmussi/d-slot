@@ -12,11 +12,11 @@ use crate::art;
 use crate::wallpaper_scale::{self, Crop};
 
 /// The shelves' keys, in wallpaper::SHELF_KEYS's order.
-pub const MOSAIC_KEYS: [&str; 18] =
+pub const MOSAIC_KEYS: [&str; 20] =
     ["GBA", "GB", "GBC", "NES", "SNES", "MD", "SMS", "GG", "NGP", "WS", "LYNX", "POKEMINI", "PICO8",
-     "NEOGEO", "PCE", "Recents", "Favorites", "GBAV"];
+     "NEOGEO", "PCE", "NDS", "N3DS", "Recents", "Favorites", "GBAV"];
 
-const MASKS: [&[u8]; 18] = [
+const MASKS: [&[u8]; 20] = [
     include_bytes!("../../../assets/wallpapers/GBA.png"),
     include_bytes!("../../../assets/wallpapers/GB.png"),
     include_bytes!("../../../assets/wallpapers/GBC.png"),
@@ -36,6 +36,9 @@ const MASKS: [&[u8]; 18] = [
     // versions' lines.
     include_bytes!("../../../assets/wallpapers/NEOGEO.png"),
     include_bytes!("../../../assets/wallpapers/PCE.png"),
+    // Dmussi fork: the DS's and 3DS's, drawn by tools/ds-mould/wallpaper.py.
+    include_bytes!("../../../assets/wallpapers/NDS.png"),
+    include_bytes!("../../../assets/wallpapers/N3DS.png"),
     include_bytes!("../../../assets/wallpapers/Recents.png"),
     include_bytes!("../../../assets/wallpapers/Favorites.png"),
     include_bytes!("../../../assets/wallpapers/GBAV.png"),
@@ -47,7 +50,7 @@ pub enum MosaicTheme { Original, Light, Dark, Oled }
 
 /// Ground, then line, for Original, Light, Dark and OLED, read off Siham's
 /// PNGs (each is exactly ground + mask x (line - ground)).
-const COLOURS: [[[[u8; 3]; 2]; 4]; 18] = [
+const COLOURS: [[[[u8; 3]; 2]; 4]; 20] = [
     // GBA
     [[[196, 198, 228], [145, 147, 182]], [[238, 233, 222], [181, 172, 158]], [[22, 22, 24], [67, 67, 73]], [[0, 0, 0], [50, 50, 56]]],
     // GB
@@ -78,6 +81,10 @@ const COLOURS: [[[[u8; 3]; 2]; 4]; 18] = [
     [[[51, 50, 54], [185, 156, 113]], [[238, 233, 222], [183, 174, 160]], [[22, 22, 24], [65, 65, 71]], [[0, 0, 0], [48, 48, 54]]],
     // PCE: Bonk, Bomberman and Air Zonk on warm ivory.
     [[[242, 226, 202], [157, 123, 87]], [[238, 233, 222], [183, 174, 160]], [[22, 22, 24], [65, 65, 71]], [[0, 0, 0], [48, 48, 54]]],
+    // NDS: steel grey (Dmussi fork).
+    [[[206, 208, 214], [150, 153, 162]], [[238, 233, 222], [181, 172, 158]], [[22, 22, 24], [66, 66, 73]], [[0, 0, 0], [50, 50, 56]]],
+    // N3DS: a cool red-tinted white (Dmussi fork).
+    [[[232, 214, 216], [184, 150, 154]], [[238, 233, 222], [181, 172, 158]], [[22, 22, 24], [66, 66, 73]], [[0, 0, 0], [50, 50, 56]]],
     // Recents
     [[[211, 216, 223], [155, 164, 177]], [[238, 233, 222], [183, 174, 160]], [[22, 22, 24], [65, 65, 71]], [[0, 0, 0], [48, 48, 54]]],
     // Favorites

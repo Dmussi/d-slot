@@ -30,16 +30,27 @@ pub enum Platform {
     NeoGeo,
     /// PC Engine, TurboGrafx-16 and SuperGrafx HuCards: one shelf.
     Pce,
+    /// Nintendo DS (Dmussi fork): no cores of slot.'s own, always played in
+    /// a standalone emulator or RetroArch.
+    Nds,
+    /// Nintendo 3DS (Dmussi fork): likewise always played elsewhere.
+    N3ds,
 }
 
 impl Platform {
-    pub const ALL: [Platform; 15] = [
+    pub const ALL: [Platform; 17] = [
         Platform::Gba, Platform::Gb, Platform::Gbc,
         Platform::Nes, Platform::Snes, Platform::Md,
         Platform::Sms, Platform::Gg, Platform::Ngp, Platform::Ws,
         Platform::Lynx, Platform::Pokemini, Platform::Pico8,
-        Platform::NeoGeo, Platform::Pce,
+        Platform::NeoGeo, Platform::Pce, Platform::Nds, Platform::N3ds,
     ];
+
+    /// Played only by another app (RetroArch or a standalone emulator):
+    /// slot. carries no core for it.
+    pub fn external_only(self) -> bool {
+        matches!(self, Platform::Nds | Platform::N3ds)
+    }
 
     pub fn name(self) -> &'static str {
         self.system().name

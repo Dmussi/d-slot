@@ -32,7 +32,7 @@ pub struct System {
     pub handheld: bool,
 }
 
-pub const SYSTEMS: [System; 15] = [
+pub const SYSTEMS: [System; 17] = [
     System {
         platform: Platform::Gba, name: "Game Boy Advance", dir: "GBA",
         extensions: &["gba"], folders: &["gba"], romm: &["gba"],
@@ -151,6 +151,23 @@ pub const SYSTEMS: [System; 15] = [
         romm: &["turbografx16--1", "pc-engine", "pcengine", "tg16", "supergrafx"],
         retroachievements: 8, screenscraper: 31,
         cores: [Core::BeetlePceFast, Core::BeetlePce], picture: (256, 224), handheld: false,
+    },
+    // Nintendo DS and 3DS (Dmussi fork): their sockets name RetroArch's
+    // cores, which slot. doesn't carry; Library > Emulators sends them to
+    // RetroArch or a standalone app. ScreenScraper: DS 15, 3DS 17.
+    System {
+        platform: Platform::Nds, name: "Nintendo DS", dir: "NDS",
+        extensions: &["nds"], folders: &["nds"],
+        romm: &["nds", "nintendo-ds"],
+        retroachievements: 18, screenscraper: 15,
+        cores: [Core::MelonDs, Core::Desmume], picture: (256, 384), handheld: false,
+    },
+    System {
+        platform: Platform::N3ds, name: "Nintendo 3DS", dir: "N3DS",
+        extensions: &["3ds", "cci", "cxi", "z3ds"], folders: &["n3ds", "3ds"],
+        romm: &["3ds", "nintendo-3ds"],
+        retroachievements: 62, screenscraper: 17,
+        cores: [Core::Citra, Core::Citra], picture: (400, 480), handheld: false,
     },
 ];
 

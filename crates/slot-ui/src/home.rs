@@ -40,6 +40,8 @@ impl HomeMould {
             HomeMould::Pico8 => Platform::Pico8,
             HomeMould::NeoGeo => Platform::NeoGeo,
             HomeMould::Pce => Platform::Pce,
+            HomeMould::Nds => Platform::Nds,
+            HomeMould::N3ds => Platform::N3ds,
         }
     }
 
@@ -67,6 +69,8 @@ impl HomeMould {
             Platform::Pico8 => Some(HomeMould::Pico8),
             Platform::NeoGeo => Some(HomeMould::NeoGeo),
             Platform::Pce => Some(HomeMould::Pce),
+            Platform::Nds => Some(HomeMould::Nds),
+            Platform::N3ds => Some(HomeMould::N3ds),
             Platform::Gba | Platform::Gb | Platform::Gbc => None,
         }
     }
@@ -99,6 +103,8 @@ impl HomeMould {
             HomeMould::Pico8 => Outline::Pico8,
             HomeMould::NeoGeo => Outline::NeoGeo,
             HomeMould::Pce => Outline::Pce,
+            HomeMould::Nds => Outline::Nds,
+            HomeMould::N3ds => Outline::N3ds,
         }
     }
 
@@ -246,6 +252,8 @@ pub fn home_shell(platform: Platform, stem: &str, region: &str, maker: &str) -> 
         Platform::Pico8 => HomeSystem::Pico8,
         Platform::NeoGeo => HomeSystem::NeoGeo,
         Platform::Pce => HomeSystem::Pce,
+        Platform::Nds => HomeSystem::Nds,
+        Platform::N3ds => HomeSystem::N3ds,
         Platform::Gba | Platform::Gb | Platform::Gbc => return None,
     };
     let (mould, colour, glitter) = home_pick(system, stem, region, maker);
