@@ -106,6 +106,8 @@ internal object SecondScreenArt {
         val game = gameName(uri)
         val file = pictureFile(context, kind, platform, game)
         if (file.isFile && file.length() > 0) return file
+        // An ES-DE install's own scrape first (Library > Emulators > ES-DE media).
+        EsdeMedia.picture(context, kind, platform, game)?.let { write(file, it); return file }
         if (freshMiss(file)) return null
         screenScraper(context, platform, uri)
         if (file.isFile && file.length() > 0) return file
@@ -122,6 +124,7 @@ internal object SecondScreenArt {
     /** The info page's facts, from the cache or ScreenScraper. */
     fun info(context: Context, platform: String, uri: String): Info? {
         val game = gameName(uri)
+        EsdeMedia.info(context, platform, game)?.takeIf { !it.isEmpty() }?.let { return it }
         val file = infoFile(context, platform, game)
         if (!file.isFile) screenScraper(context, platform, uri)
         if (!file.isFile) return null
