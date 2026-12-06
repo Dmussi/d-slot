@@ -25,12 +25,12 @@ pub fn console_png(platform: Platform) -> Option<&'static [u8]> {
         Platform::Pce => include_bytes!("../../../assets/consoles/PCE.png"),
         Platform::Nds => include_bytes!("../../../assets/consoles/NDS.png"),
         Platform::N3ds => include_bytes!("../../../assets/consoles/N3DS.png"),
-        // D-Slot's later systems: no picture of theirs in assets/consoles.
-        Platform::Psx => return None,
-        Platform::N64 => return None,
-        Platform::Psp => return None,
-        Platform::Dc => return None,
-        Platform::Gc => return None,
+        // D-Slot's later systems (tools/consoles/make.py).
+        Platform::Psx => include_bytes!("../../../assets/consoles/PSX.png"),
+        Platform::N64 => include_bytes!("../../../assets/consoles/N64.png"),
+        Platform::Psp => include_bytes!("../../../assets/consoles/PSP.png"),
+        Platform::Dc => include_bytes!("../../../assets/consoles/DC.png"),
+        Platform::Gc => include_bytes!("../../../assets/consoles/GC.png"),
     })
 }
 
@@ -55,11 +55,11 @@ pub fn console_ink_png(platform: Platform) -> Option<&'static [u8]> {
         Platform::Pce => include_bytes!("../../../assets/consoles/PCE_ink.png"),
         Platform::Nds => include_bytes!("../../../assets/consoles/NDS_ink.png"),
         Platform::N3ds => include_bytes!("../../../assets/consoles/N3DS_ink.png"),
-        Platform::Psx => return None,
-        Platform::N64 => return None,
-        Platform::Psp => return None,
-        Platform::Dc => return None,
-        Platform::Gc => return None,
+        Platform::Psx => include_bytes!("../../../assets/consoles/PSX_ink.png"),
+        Platform::N64 => include_bytes!("../../../assets/consoles/N64_ink.png"),
+        Platform::Psp => include_bytes!("../../../assets/consoles/PSP_ink.png"),
+        Platform::Dc => include_bytes!("../../../assets/consoles/DC_ink.png"),
+        Platform::Gc => include_bytes!("../../../assets/consoles/GC_ink.png"),
     })
 }
 
@@ -77,11 +77,6 @@ mod tests {
     #[test]
     fn every_system_has_its_console() {
         for platform in Platform::ALL {
-            // The systems with a picture: all of slot.'s and the DS's and 3DS's.
-            if platform.external_only() && !matches!(platform, Platform::Nds | Platform::N3ds) {
-                assert!(console_png(platform).is_none() && console_ink_png(platform).is_none(), "{platform:?}");
-                continue;
-            }
             for light in [false, true] {
                 let face = console_face(platform, light).expect("decodes");
                 assert!(face.w > 100 && face.h > 100, "{platform:?}");

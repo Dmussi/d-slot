@@ -44,6 +44,11 @@ impl DiskCache {
         if matches!(cart.platform, Nes | Snes | Md | Sms) {
             input.extend_from_slice(b"shells-rc6");
         }
+        // D-Slot's later systems: the Nintendo 64's cartridge from its shell
+        // model and the discs in place of cases, drawn anew once.
+        if matches!(cart.platform, Psx | N64 | Dc | Gc) {
+            input.extend_from_slice(b"dslot-moulds-2");
+        }
         // A cart with no label is written by hand since 2.4.1: its old face
         // (a printed text label) is drawn again, the others are kept.
         if cart.label.as_deref().is_none_or(|label| fs::metadata(label).is_err()) {

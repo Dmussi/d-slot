@@ -2,7 +2,7 @@
 
 The console and controller pictures in this folder come from the
 **Aura** theme for ES-DE by Siddy212 — https://github.com/Siddy212/aura-es-de —
-whose artwork is largely by **fagnerpc**. Cropped and resized for slot.
+whose artwork is largely by **fagnerpc**. Cropped and resized for D-Slot by tools/consoles/make.py.
 
 The theme's README licenses it under Creative Commons
 **CC BY-NC-SA** (https://creativecommons.org/licenses/by-nc-sa/2.0/), while
