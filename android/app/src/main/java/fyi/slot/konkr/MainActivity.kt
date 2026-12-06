@@ -2903,10 +2903,13 @@ class MainActivity : Activity() {
                 val launchKey = if (splore) null else GameKeys.key(rawUri)
                 if (!splore && RetroArchLaunch.leavesSlot(this@MainActivity, platform, launchKey)) {
                     val core = nativeCoreForUri(rawUri)
+                    // Sync Saves with RomM: the server's newer save, while the cart seats.
+                    val saveSync = externalSavesBefore(rawUri, source, name, platform!!)
                     // The cart seats first: the insert animation plays out
                     // on the shelf before the emulator covers the screen.
                     val seatLeft = EXTERNAL_INSERT_MS - (SystemClock.elapsedRealtime() - queuedAt)
                     if (seatLeft > 0) try { Thread.sleep(seatLeft) } catch (_: InterruptedException) { }
+                    RommExternalSaves.await(saveSync?.second)
                     // The Guide page up on a dual-screen handheld: the game's
                     // guide opens on the second screen beside it, BEFORE the
                     // emulator, so the emulator's screen is the one Android
@@ -2927,6 +2930,7 @@ class MainActivity : Activity() {
                         // and ejects on the shelf when D-Slot comes back.
                         if (problem == null) {
                             externalGame = rawUri
+                            externalSaveGame = saveSync?.first
                             uiHandler.removeCallbacks(externalGameFallback)
                             uiHandler.postDelayed(externalGameFallback, 5_000L)
                         }
@@ -5302,7 +5306,38 @@ class MainActivity : Activity() {
         uiHandler.removeCallbacks(externalGameFallback)
         val uri = externalGame ?: return
         externalGame = null
+        externalSavesAfter()
         nativeGameError(uri, "quiet:Played in another emulator")
+    }
+
+    /** The game in RetroArch whose save syncs with RomM when D-Slot is
+     *  back (main thread only; RommExternalSaves). */
+    private var externalSaveGame: RommExternalSaves.Game? = null
+
+    /** Sync Saves with RomM before a game leaves for RetroArch: the check
+     *  starts here, on its own thread; the launch waits on it briefly
+     *  (RommExternalSaves.await). Null when this game's save isn't synced. */
+    private fun externalSavesBefore(rawUri: String, source: Uri, name: String,
+                                    platform: String): Pair<RommExternalSaves.Game, RommExternalSaves.Launch>? = try {
+        RommExternalSaves.game(this, rawUri, name, RetroArchLaunch.pathFor(source), platform,
+            nativeCoreForUri(rawUri), getSharedPreferences(PREFS, MODE_PRIVATE).getString(SAVE_ROOT, null))
+            ?.let { game -> game to RommExternalSaves.beforeLaunch(this, game) { note -> externalSaveNote(note) } }
+    } catch (error: Exception) {
+        SlotLog.w(TAG, "RomM save check not started", error)
+        null
+    }
+
+    /** Back from RetroArch: the game's save goes up if it changed. */
+    private fun externalSavesAfter() {
+        val game = externalSaveGame ?: return
+        externalSaveGame = null
+        RommExternalSaves.afterGame(this, game) { note -> externalSaveNote(note) }
+    }
+
+    private fun externalSaveNote(note: String) {
+        runOnUiThread {
+            if (!isDestroyed) SlotToast.makeText(this@MainActivity, note, Toast.LENGTH_SHORT).show()
+        }
     }
 
     /** An emulator that never covered D-Slot (it closed at once, or opened

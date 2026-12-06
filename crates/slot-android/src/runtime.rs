@@ -1669,9 +1669,31 @@ const LIBRARY_REFRESH: usize = 9;
 /// Library > Saves & States: Save Folder, Save State Folder, Share Core
 /// Saves, Sync Saves with RomM.
 const SAVES_ROWS: [usize; 5] = [7, 8, 79, 152, 174];
-const SAVES_SHARE_ROW: usize = 2;
-const SAVES_ROMM_ROW: usize = 3;
-const SAVES_STATES_ROW: usize = 4;
+/// D-Slot's APK, without built-in cores: the Save Folder (where RetroArch
+/// keeps its saves, synced with RomM) and Sync Saves with RomM. The State
+/// Folder, Share Core Saves and Sync States with RomM only concern the
+/// built-in cores, and are left out.
+const FRONTEND_SAVES_ROWS: [usize; 2] = [7, 152];
+/// Saves & States' rows by label.
+const SAVES_SAVE_FOLDER: usize = 7;
+const SAVES_STATE_FOLDER: usize = 8;
+const SAVES_SHARE: usize = 79;
+const SAVES_ROMM: usize = 152;
+const SAVES_STATES: usize = 174;
+fn saves_rows() -> &'static [usize] {
+    saves_rows_for(built_in_cores())
+}
+fn saves_rows_for(cores: bool) -> &'static [usize] {
+    if cores { &SAVES_ROWS } else { &FRONTEND_SAVES_ROWS }
+}
+/// A Saves & States row's place on the page, by its label.
+fn saves_row(label: usize) -> Option<usize> {
+    saves_rows().iter().position(|&r| r == label)
+}
+/// The row at `at` is one of the page's toggles.
+fn saves_row_toggles(at: usize) -> bool {
+    matches!(saves_rows().get(at).copied(), Some(SAVES_SHARE | SAVES_ROMM | SAVES_STATES))
+}
 
 /// X/Y Buttons (38, key 7) moved to Systems > Controls (X / Y), where its
 /// old value is the default until a system or game chooses.
@@ -5564,24 +5586,25 @@ impl Engine {
                             },
                             ShelfOverlay::SavesStates { row } => match code {
                                 19 | 20 | 102 | 103 => {
-                                    let next = move_menu_row(row, code, SAVES_ROWS.len(), self.menu_repeat_dispatch);
+                                    let next = move_menu_row(row, code, saves_rows().len(), self.menu_repeat_dispatch);
                                     self.overlay = ShelfOverlay::SavesStates { row: next };
                                 }
                                 // Identical left/right + A toggle to Settings.
                                 // Keep the selected row and refresh value in place.
-                                21 | 22 | 96 if row == SAVES_SHARE_ROW => {
+                                21 | 22 | 96 if saves_row(SAVES_SHARE) == Some(row) => {
                                     UI_ACTION.lock().unwrap_or_else(|e| e.into_inner()).push_back(17);
                                 }
-                                21 | 22 | 96 if row == SAVES_ROMM_ROW => {
+                                21 | 22 | 96 if saves_row(SAVES_ROMM) == Some(row) => {
                                     UI_ACTION.lock().unwrap_or_else(|e| e.into_inner()).push_back(71);
                                 }
-                                21 | 22 | 96 if row == SAVES_STATES_ROW => {
+                                21 | 22 | 96 if saves_row(SAVES_STATES) == Some(row) => {
                                     UI_ACTION.lock().unwrap_or_else(|e| e.into_inner()).push_back(72);
                                 }
-                                96 if row < SAVES_SHARE_ROW && !self.external_pending => {
+                                96 if (saves_row(SAVES_SAVE_FOLDER) == Some(row)
+                                    || saves_row(SAVES_STATE_FOLDER) == Some(row)) && !self.external_pending => {
                                     // SRAM root, State root.
                                     UI_ACTION.lock().unwrap_or_else(|e| e.into_inner())
-                                        .push_back(if row == 0 { 5 } else { 6 });
+                                        .push_back(if saves_row(SAVES_SAVE_FOLDER) == Some(row) { 5 } else { 6 });
                                     self.external_pending = true;
                                 }
                                 97 => self.overlay = ShelfOverlay::Library { row: library_row(LIBRARY_SAVES) },
@@ -8997,14 +9020,14 @@ impl Engine {
             2 => self.setting_values[4],
             _ => self.setting_values[5],
         };
-        vec![(SAVES_SHARE_ROW, self.setting_values[share], true), (SAVES_ROMM_ROW, romm, true),
-            (SAVES_STATES_ROW, states, true)]
+        [(SAVES_SHARE, self.setting_values[share]), (SAVES_ROMM, romm), (SAVES_STATES, states)]
+            .into_iter().filter_map(|(label, face)| saves_row(label).map(|at| (at, face, true))).collect()
     }
 
     /// Saves & States' row shown but idle: Sync States with RomM while Sync
     /// Saves with RomM is off.
     fn saves_row_idle(at: usize) -> bool {
-        at == SAVES_STATES_ROW && ROMM_STATES.load(Ordering::Acquire) == 3
+        saves_row(SAVES_STATES) == Some(at) && ROMM_STATES.load(Ordering::Acquire) == 3
     }
 
     /// A value's short form when the whole one has no room at `scale`,
@@ -9518,7 +9541,7 @@ impl Engine {
             // A paused Link never offers save/load, even in its keycap hints.
             if linked { &self.game_menu_hints[..1] } // B Back only
             else { &self.game_menu_hints }
-        } else if heading == 151 && selected >= SAVES_SHARE_ROW {
+        } else if heading == 151 && saves_row_toggles(selected) {
             // Share Core Saves and Sync Saves with RomM are toggles.
             &self.settings_hints
         } else { &self.menu_hints };
@@ -9778,10 +9801,11 @@ impl Engine {
             }
             ShelfOverlay::SavesStates { row } => {
                 let values = self.saves_value_faces();
-                let scales = self.value_row_scales(&SAVES_ROWS, &values);
-                self.draw_menu_rows(151, &SAVES_ROWS, row, &scales, out);
-                self.draw_page_values(151, &SAVES_ROWS, row, &values, &scales, out);
-                self.draw_menu_chrome(151, SAVES_ROWS.len(), row, false, out);
+                let rows = saves_rows();
+                let scales = self.value_row_scales(rows, &values);
+                self.draw_menu_rows(151, rows, row, &scales, out);
+                self.draw_page_values(151, rows, row, &values, &scales, out);
+                self.draw_menu_chrome(151, rows.len(), row, false, out);
             }
             ShelfOverlay::Settings { row } => {
                 self.draw_original_style_menu(26, settings_rows(), row, out);
@@ -10473,7 +10497,7 @@ impl Engine {
         let (kind, selected, count) = match self.overlay {
             ShelfOverlay::Menu { row } => (1u8, row, 6usize),
             ShelfOverlay::Library { row } => (2u8, row, library_rows().len()),
-            ShelfOverlay::SavesStates { row } => (33u8, row, SAVES_ROWS.len()),
+            ShelfOverlay::SavesStates { row } => (33u8, row, saves_rows().len()),
             ShelfOverlay::GameMenu { row } => (3u8, row, self.game_menu_rows().len()),
             ShelfOverlay::PauseSettings { row } => (13u8, row, self.pause_settings_rows().len()),
             ShelfOverlay::PauseScreenSettings { row } =>

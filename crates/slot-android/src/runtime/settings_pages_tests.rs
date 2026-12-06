@@ -104,6 +104,11 @@ fn without_built_in_cores_the_menus_are_a_frontend_s() {
     assert!(library_rows_for(true).contains(&LIBRARY_BIOS_FOLDER));
     assert_eq!(library_rows_for(true)[LIBRARY_SLOT_ROW], 149);
     assert_eq!(library_rows_for(false)[LIBRARY_SLOT_ROW], 149);
+    // Saves & States: the Save Folder (RetroArch's saves, synced with RomM)
+    // and Sync Saves with RomM; the built-in cores' rows stay upstream's.
+    assert_eq!(labels(saves_rows_for(false)), ["Choose Save Folder", "Sync Saves with RomM"]);
+    assert_eq!(labels(saves_rows_for(true)), ["Choose Save Folder", "Choose Save State Folder",
+        "Share Core Saves", "Sync Saves with RomM", "Sync States with RomM"]);
     // Every row the Settings page handles is one it can show.
     for rows in [settings_rows_for(false, true), settings_rows_for(true, true)] {
         assert!(rows.iter().all(|row| [81, ARTWORK_ROW, 117, 33, 49, 125, 146].contains(row)));
