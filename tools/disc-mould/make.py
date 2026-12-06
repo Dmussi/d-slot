@@ -120,7 +120,8 @@ def grain(size, amount, seed):
 def well_mask(name, k=K, grow=0):
     m = MOULDS[name]
     if m["kind"] == "render":
-        return render(name, "label", k).convert("L").point(lambda v: 255 if v > 127 else 0)
+        well = render(name, "label", k).convert("L").point(lambda v: 255 if v > 127 else 0)
+        return arched(well, k)
     if m["kind"] == "disc":
         return ring(name, m["hub"], RIM, k)
     x, y, w, h = m["well"]
@@ -129,6 +130,31 @@ def well_mask(name, k=K, grow=0):
     ImageDraw.Draw(img).rounded_rectangle(
         [(x - grow) * k, (y - grow) * k, (x + w + grow) * k - 1, (y + h + grow) * k - 1], radius=r * k, fill=255)
     return img
+
+
+ARCH = 9  # how far the Nintendo 64 label's top corners sit under its middle
+
+
+def arch_top(box, x, k):
+    """The well's arched top edge at column x: the label's top follows the
+    cartridge's own curve, its corners ARCH lower than its middle
+    (cart.rs label_frame draws the same curve over the label)."""
+    l, t, r, b = box
+    u = 2 * (x + 0.5 - l) / (r - l) - 1
+    return t + ARCH * k * u * u
+
+
+def arched(well, k):
+    """A rendered well with its top edge arched."""
+    box = well.getbbox()
+    out = well.copy()
+    px = out.load()
+    for x in range(box[0], box[2]):
+        top = arch_top(box, x, k)
+        for y in range(box[1], min(box[3], int(top) + 1)):
+            if y + 0.5 < top:
+                px[x, y] = 0
+    return out
 
 
 def render_relief(name):
@@ -143,8 +169,50 @@ def render_relief(name):
             mid = v
             break
     body = lum.point(lambda v: max(0, min(255, round(NEUTRAL + (v - mid) * 3.0))))
-    body = ImageChops.add(body, grain(body.size, 4, 11), 1.0, -128)
-    body.paste(NEUTRAL, (0, 0), well_mask(name))
+    # The model's well is a plain rectangle: plastic goes back over its
+    # top, down to the arch, with the well's edge drawn along the arch.
+    flat = render(name, "label").convert("L").point(lambda v: 255 if v > 127 else 0)
+    well = well_mask(name)
+    box = flat.getbbox()
+    lip = 3 * K
+    px = body.load()
+    for x in range(box[0] - lip, box[2] + lip):
+        top = arch_top(box, min(max(x, box[0]), box[2] - 1), K)
+        plastic = px[x, box[1] - 2 * lip]
+        for y in range(box[1] - lip, int(top) + 1):
+            px[x, y] = plastic
+    w, h = body.size
+    down = Image.linear_gradient("L").resize(body.size)   # 0 at the top, 255 at the bottom
+    up = ImageChops.invert(down)
+
+    def lit(img, edge, top, bottom):
+        """An edge band shaded: `top` added where it is high on the shell,
+        `bottom` where it is low (negative darkens)."""
+        for share, amount in ((up, top), (down, bottom)):
+            part = ImageChops.multiply(edge, share).point(lambda v: v * abs(amount) // 255)
+            img = ImageChops.add(img, part) if amount > 0 else ImageChops.subtract(img, part)
+        return img
+
+    # The well's lip, as light from above leaves it: its top edge in the
+    # lip's shadow, its bottom edge catching the light.
+    lip_edge = ImageChops.subtract(well.filter(ImageFilter.MaxFilter(2 * K + 1)), well)
+    lip_edge = lip_edge.filter(ImageFilter.GaussianBlur(K * 0.45))
+    body = lit(body, lip_edge, -46, 58)
+    # The shell's own rounded edge: bright along the top, dark underneath.
+    out = mask(name)
+    rim = ImageChops.subtract(out, out.filter(ImageFilter.MinFilter(4 * K + 1)))
+    rim = rim.filter(ImageFilter.GaussianBlur(K * 1.2))
+    body = lit(body, rim, 34, -30)
+    # The moulded finish: a pebbled grain, each pebble lit from the top
+    # left, and the whole a little brighter towards the top.
+    rnd = random.Random(11)
+    noise = Image.new("L", (w, h))
+    noise.putdata([rnd.randint(0, 255) for _ in range(w * h)])
+    pebbles = noise.filter(ImageFilter.GaussianBlur(K * 0.45))
+    emboss = ImageChops.subtract(pebbles, ImageChops.offset(pebbles, K // 2 + 1, K // 2 + 1), 1.0, 128)
+    body = ImageChops.add(body, emboss.point(lambda v: 128 + round((v - 128) * 0.42)), 1.0, -128)
+    body = ImageChops.add(body, down.point(lambda v: 128 + (128 - v) // 10), 1.0, -128)
+    body.paste(NEUTRAL, (0, 0), well)
     return body
 
 

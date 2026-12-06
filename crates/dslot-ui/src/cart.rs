@@ -736,13 +736,20 @@ fn label_frame(m: HomeMould, x: f32, y: f32, w: f32, h: f32) -> f32 {
             let d = ((x - r).powi(2) + (y - h / 2.0).powi(2)).sqrt();
             (hub * r - d + 0.5).max(d - 0.985 * r + 0.5).clamp(0.0, 1.0)
         }
-        // The Nintendo 64's well has round corners (tools/disc-mould).
+        // The Nintendo 64's well has round corners, and its top follows
+        // the cartridge's curve: the corners sit ARCH lower than the
+        // middle, as tools/disc-mould draws it (make.py ARCH), so a
+        // label's own arched top is framed by the shell.
         HomeMould::N64 => {
+            const ARCH: f32 = 9.0;
+            let u = 2.0 * x / w - 1.0;
+            let arch = (ARCH * u * u - y + 0.5).clamp(0.0, 1.0);
             let r = 7.0;
             let cx = x.clamp(r, w - r);
-            let cy = y.clamp(r, h - r);
+            // Only the bottom corners are rounded: the top ones end on the arch.
+            let cy = y.min(h - r);
             let d = ((x - cx).powi(2) + (y - cy).powi(2)).sqrt();
-            (d - r + 0.5).clamp(0.0, 1.0)
+            arch.max((d - r + 0.5).clamp(0.0, 1.0))
         }
         HomeMould::PokemonMini => {
             let t = (2.0 * x / w - 1.0).abs();
