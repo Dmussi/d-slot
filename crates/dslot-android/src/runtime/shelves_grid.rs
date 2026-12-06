@@ -13,6 +13,12 @@ const MARGIN: f32 = 22.0;
 /// 2026-11-25): no heading, status bar or hints on this page.
 const TOP: f32 = 18.0;
 const BOTTOM: f32 = 458.0;
+/// Where the tiles start: under the SYSTEMS and PROFILE tabs (D-Slot,
+/// runtime/profile_page.rs), which the carousel's tall tiles leave room
+/// for already.
+fn page_top(one_row: bool) -> f32 {
+    if one_row { TOP } else { TOP + super::profile_page::TABS_ROOM }
+}
 const ANIM_MS: f32 = 180.0;
 /// A tile's width to its height.
 const TILE_ASPECT: f32 = 1.0;
@@ -82,6 +88,17 @@ impl GridState {
         self.touch = None;
         self.glider = Glider::default();
     }
+
+    pub(super) fn round_corners(&self) -> Option<[dslot_gfx::TexId; 4]> { self.corners }
+
+    /// Another tab comes in front: nothing held, no finger on the page.
+    pub(super) fn stop_moving(&mut self) {
+        self.touch = None;
+        self.glider.held = None;
+        self.glider.finger = None;
+        self.glider.motion = Motion::Spring;
+        self.glider.v = 0.0;
+    }
 }
 
 /// Sideways: the column the page at scroll `x` is nearest to resting on.
@@ -94,9 +111,14 @@ fn column_at(layout: &Showcase, x: f32, width: f32) -> usize {
     let room = width - 2.0 * MARGIN;
     let max = (layout.extent - room).max(0.0);
     let rest = |start: f32| (start - MARGIN - (room - layout.w) / 2.0).clamp(0.0, max);
-    layout.starts.iter().enumerate()
-        .min_by(|a, b| (rest(*a.1) - x).abs().total_cmp(&(rest(*b.1) - x).abs()))
-        .map_or(0, |(c, _)| c)
+    // Columns that rest at the same place (the last ones, at the page's
+    // end): the further one once the page is there.
+    let mut best = (0, f32::INFINITY);
+    for (c, &start) in layout.starts.iter().enumerate() {
+        let away = (rest(start) - x).abs();
+        if away < best.1 || (away == best.1 && x >= rest(start)) { best = (c, away); }
+    }
+    best.0
 }
 
 /// Tile `current`'s row, in column `col` (its last tile when shorter).
@@ -172,6 +194,9 @@ impl Engine {
         showcase(lead, order.len(), out_w() as f32, TILE_ASPECT, self.settings.shelves_grid, self.settings.shelves_row)
     }
 
+    #[cfg(test)]
+    pub(super) fn shelves_grid_opened_long_ago(&mut self) { self.shelves_grid.opened = None; }
+
     /// How far the page has scrolled for tile `selected` now, gliding there.
     fn shelves_scroll(&self, layout: &Showcase, selected: usize) -> f32 {
         let target = layout.scroll_for(selected, out_w() as f32);
@@ -196,11 +221,12 @@ impl Engine {
         self.studio_when_settled = false;
         self.menu_held = None;
         self.shelves_grid.reset();
+        self.profile_page.reset();
         self.shelves_grid.opened = Some(Instant::now());
         self.overlay = ShelfOverlay::Shelves { rack };
     }
 
-    fn close_shelves(&mut self, rack: usize, select: bool) {
+    pub(super) fn close_shelves(&mut self, rack: usize, select: bool) {
         let order = self.shelf_grid_order();
         self.shelves_grid.touch = None;
         self.shelves_grid.closing = Some((rack, Instant::now()));
@@ -236,6 +262,8 @@ impl Engine {
             self.overlay = ShelfOverlay::None;
             return;
         }
+        // PROFILE in front takes the keys (runtime/profile_page.rs).
+        if self.profile_key(key) { return; }
         let current = order.iter().position(|&r| r == rack).unwrap_or(0);
         match key {
             96 => self.close_shelves(order[current], true),
@@ -273,6 +301,7 @@ impl Engine {
     /// fling.
     pub(super) fn shelves_glide(&mut self) {
         let ShelfOverlay::Shelves { rack } = self.overlay else { return };
+        if self.profile_page.open { return; }
         let order = self.shelf_grid_order();
         let layout = self.shelves_layout(&order);
         if layout.scroll != Scroll::Across {
@@ -421,6 +450,8 @@ impl Engine {
     }
 
     pub(super) fn shelves_touch(&mut self, action: u8, x: f32, y: f32, ms: i64) {
+        // The tabs, and PROFILE when it is in front.
+        if self.profile_touch(action, x, y) { return; }
         {
             let order = self.shelf_grid_order();
             let layout = self.shelves_layout(&order);
@@ -501,6 +532,7 @@ impl Engine {
                     (self.gpu.create_face(&dark), dark.w, dark.h)))
             }).collect();
         }
+        self.prepare_profile_page();
         self.prepare_showcase();
     }
 
@@ -529,14 +561,15 @@ impl Engine {
             veil[3] *= alpha;
             rect(out,screen,veil);
         }
-        self.draw_showcase(rack, alpha, out);
+        if self.profile_page.open { self.draw_profile_page(alpha, out); } else { self.draw_showcase(rack, alpha, out); }
+        self.draw_shelf_tabs(alpha, out);
         out.push(Draw::Ink(None));
         true
     }
 }
 
 /// The words on a light Shelves page (the menus' dark ink, 28 28 32).
-const SHOWCASE_DARK_INK: [f32; 3] = [28.0 / 255.0, 28.0 / 255.0, 32.0 / 255.0];
+pub(super) const SHOWCASE_DARK_INK: [f32; 3] = [28.0 / 255.0, 28.0 / 255.0, 32.0 / 255.0];
 /// The chosen tile's outline on a light page, canvas pixels.
 const RING: f32 = 2.5;
 
@@ -544,7 +577,7 @@ impl Engine {
     /// Whether the Shelves page's ground is light: the shelf's colour, or
     /// the wallpaper (its top's brightness, darkened by its tint) under the
     /// theme's veil, as draw_shelves_overlay lays them.
-    fn showcase_on_light(&self) -> bool {
+    pub(super) fn showcase_on_light(&self) -> bool {
         let luma = |c: [f32; 4]| 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
         let mut light = luma(menu_style::shelf_ground());
         if let Some((_, tint, top)) = self.active_wallpaper() {
@@ -649,7 +682,7 @@ pub(super) fn showcase(lead: usize, n: usize, width: f32, aspect: f32, down: boo
         return Showcase { w: 0.0, h: 0.0, scroll: Scroll::Still, cells: Vec::new(), line: Vec::new(),
             starts: Vec::new(), extent: 0.0, lap: 0.0 };
     }
-    let (top, bottom, margin) = (TOP - 2.0, BOTTOM + 6.0, MARGIN);
+    let (top, bottom, margin) = (page_top(one_row) - 2.0, BOTTOM + 6.0, MARGIN);
     let (aw, ah) = (width - 2.0 * margin, bottom - top);
     let split = if lead > 0 && lead < n { SPLIT } else { 0.0 };
     let lead_lines = |len: usize| lead.min(n).div_ceil(len.max(1));
@@ -848,7 +881,7 @@ impl Engine {
         let layout = self.shelves_layout(&order);
         let selected = order.iter().position(|&r| r == rack).unwrap_or(0);
         let scroll = self.shelves_scroll(&layout, selected);
-        let (top, bottom) = (TOP - 3.0, BOTTOM + 7.0);
+        let (top, bottom) = (page_top(self.settings.shelves_row) - 3.0, BOTTOM + 7.0);
         if layout.scroll == Scroll::Across {
             // Each edge fades while there is more page beyond it, and the
             // fade goes as the page comes to that end, never at once.
@@ -1027,8 +1060,9 @@ impl Engine {
         // Scrolling down: a thin bar on the right says where the page is.
         if layout.scroll == Scroll::Down {
             let last = layout.cells.iter().map(|c| c[1] + c[3]).fold(0.0f32, f32::max);
-            let (track_top, view) = (TOP - 2.0, BOTTOM + 6.0 - (TOP - 2.0));
-            let total = (last - (TOP - 2.0)).max(view);
+            let page_top = page_top(self.settings.shelves_row);
+            let (track_top, view) = (page_top - 2.0, BOTTOM + 6.0 - (page_top - 2.0));
+            let total = (last - (page_top - 2.0)).max(view);
             let tone = if light { 0.0 } else { 1.0 };
             let bx = width - MARGIN / 2.0 - 1.5;
             rect(out, [bx, track_top, 3.0, view], [tone, tone, tone, 0.12 * alpha]);

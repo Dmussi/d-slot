@@ -573,6 +573,7 @@ internal object RetroArchLaunch {
      * by its portable key, so it survives rescans and other handhelds.
      */
     fun openLaunchWith(activity: Activity, platform: String, title: String, key: String,
+                       gameName: String? = null, note: String? = null,
                        onScrape: (() -> Unit)? = null, onClose: () -> Unit) {
         val system = SYSTEM_NAMES.firstOrNull { it.first == platform }?.second ?: platform
         val options = options(activity, platform)
@@ -581,7 +582,9 @@ internal object RetroArchLaunch {
         // Scrape This Game takes this window's place, and its close.
         var replaced = false
         val dialog = DSlotModalDialog(activity, "LAUNCH WITH",
-            "$title\nHow this game opens. System default is the $system emulator in Library > Emulators.",
+            "$title\nHow this game opens. System default is the $system emulator in Library > Emulators." +
+                // The account's progress in it (RetroAchievements.lineFor).
+                note?.let { "\n$it" }.orEmpty(),
             onDismiss = { if (!replaced) onClose() })
         fun mark(chosen: Boolean) = if (chosen) "  (chosen)" else ""
         val rows = ArrayList<android.widget.TextView>()
@@ -601,6 +604,16 @@ internal object RetroArchLaunch {
             pickApp(activity, "LAUNCH WITH", title, onClose) { packageName ->
                 rememberCustom(activity, platform, packageName)
                 setGameChoice(activity, key, customId(packageName))
+            }
+        }
+        // Where the game stands for its player (Backlog), counted on the
+        // systems page's PROFILE tab; kept by its portable name.
+        if (gameName != null) {
+            val dir = activity.filesDir
+            dialog.addChoice("STATUS", Backlog.STATUSES.map { it.second },
+                Backlog.index(Backlog.get(dir, gameName))) { chosen ->
+                val status = Backlog.STATUSES[chosen].first
+                Thread({ Backlog.set(dir, gameName, status) }, "slot-backlog").start()
             }
         }
         // Emulators not installed yet, when Get Apps can fetch them: the

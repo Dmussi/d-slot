@@ -963,6 +963,15 @@ class MainActivity : Activity() {
                     }
                 }
                 LAUNCH_WITH_ACTION -> openLaunchWith()
+                // The systems page's PROFILE tab: EDIT PROFILE, and its
+                // quiet look at RetroAchievements when the tab opens.
+                150 -> try {
+                    Profile.openWindow(this@MainActivity) { nativeExternalReturn() }
+                } catch (error: Exception) {
+                    nativeExternalReturn()
+                    DSlotLog.e(TAG, "Cannot open Profile", error)
+                }
+                151 -> RetroAchievements.refresh(this@MainActivity)
                 SEARCH_ACTION -> openSearch()
                 SETUP_WIZARD_ACTION -> openSetupWizard()
                 90 -> try {
@@ -1069,13 +1078,16 @@ class MainActivity : Activity() {
         val platform = parts[3]
         Thread({
             val key = try { GameKeys.key(uri) } catch (error: Exception) { null }
+            // Its portable name, for its backlog status; its RetroAchievements line.
+            val gameName = try { GameKeys.name(uri) } catch (error: Exception) { null }
+            val achievements = try { RetroAchievements.lineFor(filesDir, platform, title) } catch (error: Exception) { null }
             runOnUiThread {
                 if (isDestroyed || isFinishing || key == null) {
                     nativeExternalReturn()
                     return@runOnUiThread
                 }
                 try {
-                    RetroArchLaunch.openLaunchWith(this@MainActivity, platform, title, key, onScrape = {
+                    RetroArchLaunch.openLaunchWith(this@MainActivity, platform, title, key, gameName, achievements, onScrape = {
                         try {
                             GameScrape.open(this@MainActivity, uri, platform, title, { scraped ->
                                 autoLabelUpdates.add(scraped)

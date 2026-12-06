@@ -1107,6 +1107,7 @@ struct Engine {
     triggers: carousel_delete::Triggers,
     touch: Option<touch::Touch>,
     shelves_grid: shelves_grid::GridState,
+    profile_page: profile_page::State,
     /// The shelf drawn as a grid (Interface > Shelf View).
     shelf_grid: shelf_grid::ShelfGrid,
     /// The cart flying between the shelf and Cart Studio (cart_studio.rs).
@@ -1696,6 +1697,7 @@ impl Engine {
             triggers: Default::default(),
             touch: None,
             shelves_grid: Default::default(),
+            profile_page: Default::default(),
             shelf_grid: Default::default(),
             menu_origin: None,
             studio_flight: None,
@@ -2296,6 +2298,7 @@ impl Engine {
                 }
             }
             Input::ExternalReturn => {
+                self.profile_page.look_again();
                 if self.external_pending {
                     self.external_pending = false;
                     self.menu_held = None;
@@ -5600,6 +5603,7 @@ mod romm;
 mod carousel_delete;
 mod touch;
 mod shelves_grid;
+mod profile_page;
 mod shelf_grid;
 use carousel_delete::VIDEO_RACK;
 #[cfg(all(test, target_os = "linux"))]
