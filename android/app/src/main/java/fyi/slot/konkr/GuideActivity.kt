@@ -10,6 +10,8 @@ import android.graphics.Typeface
 import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Display
 import android.view.Gravity
 import android.view.KeyEvent
@@ -18,53 +20,105 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
+import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import org.json.JSONObject
+import org.json.JSONTokener
 import java.io.File
 import java.lang.ref.WeakReference
 import java.net.URLEncoder
 import java.util.Locale
+import java.util.concurrent.Executors
 
 /**
- * A game's guide (Dmussi fork), like Pixel Guide: it opens on the selected
- * game's own guide page, the player keeps the walkthrough they like with
- * ★ Keep (reopened next time at the same place), and Save offline keeps a
- * copy for reading with no connection. Nothing is fetched behind the
- * player's back.
+ * A game's guides (D-Slot), in the manner of Pixel Guide: each game keeps
+ * its own saved guides, and opening the Guide shows the selected game's
+ * last-read one at once, where the player left it, offline.
  *
- * A first opening lands on the game's GameFAQs page (the first result of a
- * search for its title and system there), never on a site's home page;
- * Search shows a web search's results for the title and system.
+ * A game with none opens on finding one: its GameFAQs page (the first
+ * result of a search for its name and system there), Neoseeker, or a web
+ * search. Opening one of GameFAQs' guides saves it for the game: its own
+ * text (every page of it), not the website, read in D-Slot's reader. A
+ * Neoseeker or any other page is saved the same way with Save guide; a
+ * page that can't be read as a guide stays the web page, and says so.
  *
- * On a dual-screen handheld it opens on the second screen in a task of its
- * own, beside D-Slot or the emulator on the first. It is touch only there:
- * its window never takes the input focus (but while typing in Find), so the
- * controller keeps driving the shelf or the game.
+ * The reader: plain text reflowed to the screen (its ASCII art and tables
+ * kept in monospace), a dark page, Contents (the guide's sections), Find,
+ * text size, images within the screen. A game can keep several guides and
+ * web addresses as shortcuts, listed under Guides.
+ *
+ * Nothing here waits on the UI thread: the web views are made once the
+ * window is up, and files are read, converted and written on a thread of
+ * the Guide's own, with "Opening…" shown meanwhile.
+ *
+ * On a dual-screen handheld it opens on the second screen, in a task of its
+ * own beside D-Slot or the emulator. It is touch only there: its window
+ * never takes the input focus (but while typing), so the controller keeps
+ * driving the shelf or the game on the main screen.
  */
 class GuideActivity : Activity() {
-    private lateinit var web: WebView
+    private enum class Mode { READER, BROWSER, LIST }
+
+    private lateinit var reader: WebView
+    private lateinit var browser: WebView
+    private lateinit var stage: FrameLayout
+    private lateinit var listView: LinearLayout
+    private lateinit var listScroll: ScrollView
+    private lateinit var contentsView: LinearLayout
+    private lateinit var contentsScroll: ScrollView
+    private lateinit var bar: LinearLayout
+    private lateinit var help: TextView
     private lateinit var status: TextView
-    private lateinit var keep: TextView
-    private lateinit var findRow: LinearLayout
-    private lateinit var find: EditText
+    private lateinit var inputRow: LinearLayout
+    private lateinit var input: EditText
+    private lateinit var font: Typeface
+    private lateinit var store: GuideStore
+    private val main = Handler(Looper.getMainLooper())
+    /** Files: read, converted and written here, never on the UI thread. */
+    private val io = Executors.newSingleThreadExecutor { task ->
+        Thread(task, "dslot-guide").apply { isDaemon = true }
+    }
+    private var mode = Mode.LIST
+    private var ready = false
     private var game = ""
     private var system = ""
     private var key = ""
-    private var restoreScroll = -1
-    /** On another display than the main one: touch only. */
+    /** The guide in the reader. */
+    private var reading: GuideStore.Guide? = null
+    private var headings: List<GuideText.Heading> = emptyList()
+    /** What the input row is for: Find in the guide, or a web address. */
+    private var inputForFind = true
     private var onSecondScreen = false
     /** Opened with a game sent to an emulator (closed when D-Slot is back). */
     private var besideGame = false
+    private var pad = 0
+    /** Bumped by every opening, so a slow one finishing late is dropped. */
+    private var opening = 0
 
-    @SuppressLint("SetJavaScriptEnabled")
+    /** A guide being saved, page after page. */
+    private class SaveJob(val first: String, val title: String) {
+        var kind = ""
+        val parts = StringBuilder()
+        var pages = 0
+        val seen = HashSet<String>()
+        /** The page loading, whose text is read once it has finished. */
+        var awaiting: String? = null
+    }
+    private var job: SaveJob? = null
+    /** Finding a guide: GameFAQs' list of the game's guides opens its first. */
+    private var autoPick = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         current = WeakReference(this)
@@ -74,99 +128,50 @@ class GuideActivity : Activity() {
         onSecondScreen = (display?.displayId ?: Display.DEFAULT_DISPLAY) != Display.DEFAULT_DISPLAY
         besideGame = intent.getBooleanExtra(EXTRA_BESIDE_GAME, false)
         if (onSecondScreen) takeKeys(false)
-        val font = SlotUi.font(this)
-        val pad = SlotUi.dp(this, 6)
+        font = SlotUi.font(this)
+        pad = SlotUi.dp(this, 6)
 
-        web = WebView(this).apply {
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.builtInZoomControls = true
-            settings.displayZoomControls = false
-            settings.textZoom = textZoom(this@GuideActivity)
-            setBackgroundColor(Color.WHITE)
-            webViewClient = object : WebViewClient() {
-                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                    // Web pages only: an app link (intent:, market:) would
-                    // leave the guide for another app.
-                    val scheme = request.url.scheme?.lowercase(Locale.ROOT)
-                    return scheme == null || scheme !in setOf("http", "https", "about", "data", "file")
-                }
-                override fun onPageFinished(view: WebView, url: String) {
-                    showPlace(view.title?.takeIf { it.isNotBlank() && !url.startsWith(it) })
-                    if (restoreScroll > 0 && url == savedUrl(this@GuideActivity, key)) {
-                        val y = restoreScroll
-                        restoreScroll = -1
-                        view.postDelayed({ view.scrollTo(0, y) }, 400)
-                    }
-                }
-                override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                    if (!request.isForMainFrame) return
-                    val offline = offlineFile(this@GuideActivity, key)
-                    if (offline.isFile) {
-                        status.text = "No connection: showing the copy saved for offline reading."
-                        view.loadUrl(Uri.fromFile(offline).toString())
-                    } else {
-                        status.text = "Couldn't load the guide (${error.description}). Check the connection, then tap Search."
-                    }
-                }
-            }
-            webChromeClient = object : WebChromeClient() {
-                override fun onProgressChanged(view: WebView, progress: Int) {
-                    if (progress < 100) status.text = "Loading… $progress%"
-                }
-            }
+        listView = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad * 2, pad, pad * 2, pad) }
+        listScroll = ScrollView(this).apply { addView(listView); setBackgroundColor(SlotUi.background) }
+        contentsView = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad * 2, pad, pad * 2, pad) }
+        contentsScroll = ScrollView(this).apply {
+            addView(contentsView)
+            setBackgroundColor(SlotUi.background)
+            visibility = View.GONE
         }
-        status = text(font, 12f, SlotUi.muted).apply {
-            maxLines = 2
-            setPadding(pad * 2, 0, pad * 2, pad)
+        stage = FrameLayout(this).apply {
+            addView(listScroll, fill())
+            addView(contentsScroll, fill())
         }
-
-        keep = button(font, pad, "★ Keep") { keepThisGuide() }
-        val bar = LinearLayout(this).apply {
+        val title = text(16f, SlotUi.accent).apply {
+            text = listOf(searchName(game).ifBlank { "Guide" }, system).filter { it.isNotBlank() }.joinToString("  ·  ")
+            setPadding(pad * 2, pad, pad * 2, 0)
+            maxLines = 1
+        }
+        help = text(12f, SlotUi.muted).apply { setPadding(pad * 2, 0, pad * 2, 0) }
+        bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(pad, pad, pad, pad)
-            addView(button(font, pad, "✕ Close") { finish() })
-            addView(button(font, pad, "‹ Back") { if (web.canGoBack()) web.goBack() })
-            addView(keep)
-            addView(button(font, pad, "Search") { web.loadUrl(webSearch(game, system)) })
-            addView(button(font, pad, "Find") { toggleFind() })
-            addView(button(font, pad, "A−") { zoom(-10) })
-            addView(button(font, pad, "A+") { zoom(10) })
-            addView(button(font, pad, "Save offline") { saveOffline() })
+            addView(button("✕ Close") { finish() })
         }
-        find = EditText(this).apply {
-            hint = "Find in this page"
+        input = EditText(this).apply {
             textSize = 14f
             setTextColor(SlotUi.ink)
             setHintTextColor(SlotUi.muted)
             isSingleLine = true
-            imeOptions = EditorInfo.IME_ACTION_SEARCH
-            setOnEditorActionListener { _, _, _ ->
-                web.findAllAsync(text.toString()); true
-            }
+            setOnEditorActionListener { _, _, _ -> submitInput(); true }
         }
-        findRow = LinearLayout(this).apply {
+        inputRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             visibility = View.GONE
             setPadding(pad, 0, pad, 0)
-            addView(find, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            addView(button(font, pad, "Next") { web.findNext(true) })
         }
-        val title = text(font, 16f, SlotUi.accent).apply {
-            text = listOf(searchName(game).ifBlank { "Guide" }, system).filter { it.isNotBlank() }
-                .joinToString("  ·  ")
-            setPadding(pad * 2, pad, pad * 2, 0)
-            maxLines = 1
-        }
-        val help = text(font, 12f, SlotUi.muted).apply {
-            text = if (onSecondScreen) {
-                "Drag to scroll, pinch to zoom. ★ Keep: this page opens next time, where you left it."
-            } else {
-                "Up / Down scroll, L1 / R1 a page, B back. ★ Keep: this page opens next time."
-            }
-            setPadding(pad * 2, 0, pad * 2, 0)
+        status = text(12f, SlotUi.muted).apply {
+            maxLines = 2
+            setPadding(pad * 2, 0, pad * 2, pad)
+            text = "Opening the guide…"
         }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -177,24 +182,91 @@ class GuideActivity : Activity() {
                 isHorizontalScrollBarEnabled = false
                 addView(bar)
             })
-            addView(findRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+            addView(inputRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT))
             addView(status)
-            addView(web, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            addView(stage, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         }
         setContentView(root)
-        showKept()
         // Opened over the shelf: the shelf's screen gets the controller back
         // (see giveBackFocus). Beside a game, the emulator started after us.
         if (onSecondScreen && !besideGame) root.postDelayed({ giveBackFocus() }, 300L)
-        open()
+        // The window first, with its "Opening…"; the web views (whose first
+        // making loads the browser engine) once it is up.
+        root.post {
+            if (isFinishing || isDestroyed) return@post
+            makeWebViews()
+            ready = true
+            open()
+        }
     }
 
-    private fun text(font: Typeface, size: Float, colour: Int) = TextView(this).apply {
+    private fun fill() = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+
+    @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
+    private fun makeWebViews() {
+        val zoom = textZoom(this)
+        reader = WebView(this).apply {
+            settings.javaScriptEnabled = true
+            settings.builtInZoomControls = true
+            settings.displayZoomControls = false
+            settings.textZoom = zoom
+            setBackgroundColor(Color.rgb(23, 22, 26))
+            visibility = View.GONE
+            addJavascriptInterface(Bridge(), "Guide")
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                    // A link in a guide opens in the web view, the guide kept.
+                    if (request.url.scheme?.lowercase(Locale.ROOT) in setOf("http", "https")) {
+                        showBrowser(request.url.toString())
+                    }
+                    return true
+                }
+            }
+            setFindListener { active, count, done ->
+                if (done && mode == Mode.READER && inputRow.visibility == View.VISIBLE) {
+                    status.text = if (count == 0) "Not in this guide." else "${active + 1} of $count"
+                }
+            }
+        }
+        browser = WebView(this).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.builtInZoomControls = true
+            settings.displayZoomControls = false
+            settings.textZoom = zoom
+            setBackgroundColor(Color.WHITE)
+            visibility = View.GONE
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                    // Web pages only: an app link would leave the guide.
+                    val scheme = request.url.scheme?.lowercase(Locale.ROOT)
+                    return scheme == null || scheme !in setOf("http", "https", "about", "data")
+                }
+                override fun onPageFinished(view: WebView, url: String) = browserLoaded(url)
+                override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                    if (!request.isForMainFrame) return
+                    job = null
+                    status.text = "Couldn't load the page (${error.description}). Check the connection."
+                }
+            }
+            webChromeClient = object : WebChromeClient() {
+                override fun onProgressChanged(view: WebView, progress: Int) {
+                    if (progress < 100 && job == null && mode == Mode.BROWSER) status.text = "Loading… $progress%"
+                }
+            }
+        }
+        stage.addView(reader, 0, fill())
+        stage.addView(browser, 1, fill())
+    }
+
+    // ------------------------------------------------------------ views ---
+
+    private fun text(size: Float, colour: Int) = TextView(this).apply {
         typeface = font; textSize = size; setTextColor(colour)
     }
 
-    private fun button(font: Typeface, pad: Int, label: String, action: () -> Unit) = TextView(this).apply {
+    private fun button(label: String, action: () -> Unit) = TextView(this).apply {
         text = label
         typeface = font
         textSize = 15f
@@ -206,9 +278,7 @@ class GuideActivity : Activity() {
         background = SlotUi.rowBackground(this@GuideActivity, false)
         isFocusable = true
         setOnClickListener { action() }
-        setOnFocusChangeListener { v, focused ->
-            v.background = SlotUi.rowBackground(this@GuideActivity, focused)
-        }
+        setOnFocusChangeListener { v, focused -> v.background = SlotUi.rowBackground(this@GuideActivity, focused) }
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
             ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = pad }
     }
@@ -218,6 +288,84 @@ class GuideActivity : Activity() {
     private fun takeKeys(take: Boolean) {
         if (take) window.clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
         else window.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+    }
+
+    private fun show(next: Mode) {
+        mode = next
+        reader.visibility = if (next == Mode.READER) View.VISIBLE else View.GONE
+        browser.visibility = if (next == Mode.BROWSER) View.VISIBLE else View.GONE
+        listScroll.visibility = if (next == Mode.LIST) View.VISIBLE else View.GONE
+        contentsScroll.visibility = View.GONE
+        hideInput()
+        bar.removeAllViews()
+        bar.addView(button("✕ Close") { finish() })
+        val count = store.list().size
+        when (next) {
+            Mode.READER -> {
+                bar.addView(button("☰ Contents") { toggleContents() })
+                bar.addView(button("Guides ($count)") { showList() })
+                bar.addView(button("Find") { showInput(true) })
+                bar.addView(button("A−") { zoom(-10) })
+                bar.addView(button("A+") { zoom(10) })
+                reading?.source?.takeIf { GuideText.isWebAddress(it) }?.let { source ->
+                    bar.addView(button("Web page") { showBrowser(source) })
+                }
+                help.text = if (onSecondScreen) "Drag to scroll. ☰ Contents jumps to a section. Your place is kept."
+                    else "Up / Down scroll, L1 / R1 a page, B closes. Your place is kept."
+            }
+            Mode.BROWSER -> {
+                bar.addView(button("‹ Back") { if (browser.canGoBack()) browser.goBack() })
+                bar.addView(button("⤓ Save guide") { startSave() })
+                bar.addView(button("GameFAQs") { browser.loadUrl(gameFaqsPage(game, system)) })
+                bar.addView(button("Neoseeker") { browser.loadUrl(neoseekerPage(game, system)) })
+                bar.addView(button("Search") { browser.loadUrl(webSearch(game, system)) })
+                if (count > 0) bar.addView(button("Guides ($count)") { showList() })
+                help.text = "Open a guide: a GameFAQs guide is saved for this game at once; " +
+                    "on another page tap ⤓ Save guide."
+            }
+            Mode.LIST -> {
+                if (reading != null) bar.addView(button("‹ Reader") { reading?.let { openGuide(it) } })
+                bar.addView(button("+ Find a guide") { findGuide() })
+                bar.addView(button("+ Web address") { showInput(false) })
+                help.text = "This game's guides. Tap one to read it."
+            }
+        }
+    }
+
+    private fun showInput(find: Boolean) {
+        inputForFind = find
+        inputRow.removeAllViews()
+        input.setText("")
+        input.hint = if (find) "Find in this guide" else "https://… a guide's web address"
+        input.imeOptions = if (find) EditorInfo.IME_ACTION_SEARCH else EditorInfo.IME_ACTION_GO
+        inputRow.addView(input, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        if (find) {
+            inputRow.addView(button("‹") { reader.findNext(false) })
+            inputRow.addView(button("›") { reader.findNext(true) })
+        } else {
+            inputRow.addView(button("Add") { submitInput() })
+        }
+        inputRow.addView(button("✕") { hideInput() })
+        inputRow.visibility = View.VISIBLE
+        // Typing needs the window's focus (see hideInput).
+        if (onSecondScreen) takeKeys(true)
+        input.requestFocus()
+        (getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)?.showSoftInput(input, 0)
+    }
+
+    private fun hideInput() {
+        if (inputRow.visibility != View.VISIBLE) return
+        (getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)
+            ?.hideSoftInputFromWindow(input.windowToken, 0)
+        inputRow.visibility = View.GONE
+        if (ready) reader.clearMatches()
+        // Over the shelf the main screen gets the keys back; beside a game
+        // the guide keeps them until the player taps the game's screen,
+        // never a focused screen without a window taking its keys.
+        if (onSecondScreen && !besideGame) {
+            takeKeys(false)
+            giveBackFocus()
+        }
     }
 
     /**
@@ -239,116 +387,347 @@ class GuideActivity : Activity() {
         }
     }
 
-    /** The kept guide, else the offline copy, else the game's GameFAQs page. */
+    private fun submitInput() {
+        val value = input.text.toString().trim()
+        if (inputForFind) {
+            if (value.isNotEmpty()) reader.findAllAsync(value)
+            return
+        }
+        val url = if (value.startsWith("http://") || value.startsWith("https://")) value else "https://$value"
+        if (!GuideText.isWebAddress(url)) {
+            status.text = "That isn't a web address."
+            return
+        }
+        hideInput()
+        // A shortcut: the page read on the web, kept in this game's list.
+        val name = url.removePrefix("https://").removePrefix("http://")
+        val now = System.currentTimeMillis()
+        io.execute { runCatching { store.add(name, url, "link", null, now) } }
+        status.text = "Added to this game's guides."
+        showBrowser(url)
+    }
+
+    // ----------------------------------------------------------- guides ---
+
+    /** Off the UI thread: this game's guides (the first Guide's kept page
+     *  and offline copy among them), then the last-read one, else finding one. */
     private fun open() {
         if (game.isBlank()) {
+            store = GuideStore(gameDir(this, "_"))
+            show(Mode.LIST)
             status.text = "No game chosen. Choose one on the shelf, then open its guide."
             return
         }
-        val saved = savedUrl(this, key)
-        val offline = offlineFile(this, key)
-        restoreScroll = savedScroll(this, key)
-        when {
-            saved != null && offline.isFile && !online() -> web.loadUrl(Uri.fromFile(offline).toString())
-            saved != null -> web.loadUrl(saved)
-            offline.isFile -> web.loadUrl(Uri.fromFile(offline).toString())
-            else -> { restoreScroll = -1; web.loadUrl(gameFaqsPage(game, system)) }
+        val app = applicationContext
+        val dir = gameDir(app, key)
+        val ticket = ++opening
+        watchOpening(ticket)
+        io.execute {
+            val loaded = GuideStore(dir)
+            adoptOldGuide(app, loaded)
+            main.post {
+                if (isDestroyed || ticket != opening) return@post
+                store = loaded
+                val last = loaded.list().firstOrNull()
+                if (last != null) openGuide(last) else findGuide()
+            }
         }
     }
 
-    private fun online(): Boolean = try {
-        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
-        cm.activeNetwork != null
-    } catch (_: Exception) { true }
-
-    private fun showPlace(title: String?) {
-        val url = web.url
-        val kept = url != null && url == savedUrl(this, key)
-        status.text = (if (kept) "★ This game's guide. " else "") + (title ?: url.orEmpty())
+    /** The kept page and offline copy of the first Guide, as this game's guides. */
+    private fun adoptOldGuide(context: Context, into: GuideStore) {
+        val prefs = prefs(context)
+        val url = prefs.getString("url_$key", null)
+        val old = File(File(context.filesDir, "Guides"), "$key.mht")
+        if (url == null && !old.isFile) return
+        val now = System.currentTimeMillis()
+        try {
+            if (old.isFile) into.adopt("Saved page", url.orEmpty(), "mht", old, now)
+            else if (url != null) into.add(url.removePrefix("https://"), url, "link", null, now)
+            prefs.edit().remove("url_$key").remove("scroll_$key").apply()
+        } catch (error: Exception) {
+            SlotLog.w("GuideActivity", "Cannot adopt the first Guide's page", error)
+        }
     }
 
-    private fun showKept() {
-        keep.text = if (savedUrl(this, key) != null) "★ Keep this page" else "★ Keep"
+    /** A step that hasn't answered in 8 s says so, never a frozen screen. */
+    private fun watchOpening(ticket: Int) {
+        main.postDelayed({
+            if (!isDestroyed && ticket == opening && status.text.startsWith("Opening")) {
+                status.text = "This is taking long. Tap Guides, or Close and try again."
+                if (::store.isInitialized) show(Mode.LIST)
+            }
+        }, 8_000L)
     }
 
-    private fun keepThisGuide() {
-        val url = web.url ?: return
-        if (url.startsWith("file:")) {
-            status.text = "This is the offline copy: it is kept already."
+    private fun findGuide() {
+        autoPick = true
+        show(Mode.BROWSER)
+        status.text = "Finding guides for ${searchName(game)}…"
+        browser.loadUrl(gameFaqsPage(game, system))
+    }
+
+    private fun showBrowser(url: String) {
+        show(Mode.BROWSER)
+        browser.loadUrl(url)
+    }
+
+    private fun openGuide(guide: GuideStore.Guide) {
+        val ticket = ++opening
+        val now = System.currentTimeMillis()
+        if (guide.kind == "link") {
+            reading = null
+            io.execute { runCatching { store.save(); store.opened(guide.id, now) } }
+            showBrowser(guide.source)
             return
         }
-        prefs(this).edit().putString("url_$key", url).putInt("scroll_$key", web.scrollY).apply()
-        status.text = "★ Kept: this page opens next time you open this game's guide."
-        showKept()
+        status.text = "Opening ${guide.title}…"
+        watchOpening(ticket)
+        io.execute {
+            runCatching { store.save(); store.opened(guide.id, now) }
+            // The reader's page, made here: a long guide takes a moment.
+            val made: Pair<GuideText.Page, String>? = if (guide.kind == "mht") null else try {
+                val text = store.file(guide).readText()
+                val page = if (guide.kind == "txt") GuideText.txt(text) else GuideText.html(text)
+                page to GuideText.document(page, guide.title, guide.position)
+            } catch (error: Exception) {
+                SlotLog.w("GuideActivity", "Cannot read the guide", error)
+                Pair(GuideText.Page("", emptyList()), "")
+            }
+            main.post {
+                if (isDestroyed || ticket != opening) return@post
+                if (made != null && made.second.isEmpty()) {
+                    status.text = "This guide's file is missing. Find it again, or remove it."
+                    showList()
+                    return@post
+                }
+                reading = guide
+                headings = made?.first?.headings.orEmpty()
+                show(Mode.READER)
+                if (made == null) {
+                    reader.loadUrl(Uri.fromFile(store.file(guide)).toString())
+                } else {
+                    val base = guide.source.takeIf { GuideText.isWebAddress(it) } ?: "https://gamefaqs.gamespot.com/"
+                    reader.loadDataWithBaseURL(base, made.second, "text/html", "utf-8", null)
+                }
+                status.text = guide.title
+            }
+        }
     }
 
-    private fun saveOffline() {
-        val url = web.url
-        if (url == null || url.startsWith("file:")) {
-            status.text = "Open a guide page first."
+    private fun showList() {
+        ++opening
+        io.execute { runCatching { store.save() } }
+        show(Mode.LIST)
+        listView.removeAllViews()
+        val guides = store.list()
+        if (guides.isEmpty()) {
+            listView.addView(text(15f, SlotUi.muted).apply {
+                text = "No guides kept for this game yet. Tap + Find a guide."
+            })
+        }
+        for (guide in guides) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, pad / 2, 0, pad / 2)
+            }
+            val what = when (guide.kind) { "link" -> "web page"; "mht" -> "saved page"; "txt" -> "text, offline"; else -> "offline" }
+            row.addView(button("${guide.title}  ·  $what") { openGuide(guide) }.apply {
+                gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                maxLines = 2
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    .apply { marginEnd = pad }
+            })
+            row.addView(button("Remove") {
+                if (reading?.id == guide.id) reading = null
+                io.execute {
+                    runCatching { store.remove(guide.id) }
+                    main.post { if (!isDestroyed && mode == Mode.LIST) showList() }
+                }
+            })
+            listView.addView(row)
+        }
+    }
+
+    private fun toggleContents() {
+        if (contentsScroll.visibility == View.VISIBLE) { contentsScroll.visibility = View.GONE; return }
+        contentsView.removeAllViews()
+        if (headings.isEmpty()) {
+            status.text = "This guide has no sections to list: use Find."
             return
         }
-        val target = offlineFile(this, key)
-        target.parentFile?.mkdirs()
-        web.saveWebArchive(target.absolutePath, false) { path ->
-            status.text = if (path != null) "Saved for offline reading." else "Couldn't save this page."
+        for (heading in headings) {
+            contentsView.addView(text(15f, SlotUi.ink).apply {
+                text = heading.title
+                setPadding(pad * (1 + 2 * (heading.level - 1).coerceIn(0, 3)), pad + pad / 2, pad, pad + pad / 2)
+                isClickable = true
+                setOnClickListener {
+                    contentsScroll.visibility = View.GONE
+                    reader.evaluateJavascript("go('${heading.id}')", null)
+                }
+            })
         }
-        if (savedUrl(this, key) == null) keepThisGuide()
-    }
-
-    private fun toggleFind() {
-        val show = findRow.visibility != View.VISIBLE
-        findRow.visibility = if (show) View.VISIBLE else View.GONE
-        // Typing needs the window's focus. Over the shelf it is given back
-        // when Find closes; beside a game the window keeps it (the player
-        // taps the game's screen to play), never a focused screen without
-        // a window taking keys.
-        if (onSecondScreen && (show || !besideGame)) {
-            takeKeys(show)
-            if (!show) giveBackFocus()
-        }
-        val ime = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-        if (show) {
-            find.requestFocus()
-            ime?.showSoftInput(find, 0)
-        } else {
-            ime?.hideSoftInputFromWindow(find.windowToken, 0)
-            web.clearMatches()
-        }
+        contentsScroll.visibility = View.VISIBLE
     }
 
     private fun zoom(step: Int) {
-        val next = (web.settings.textZoom + step).coerceIn(60, 220)
-        web.settings.textZoom = next
+        val next = (reader.settings.textZoom + step).coerceIn(60, 240)
+        reader.settings.textZoom = next
+        browser.settings.textZoom = next
         prefs(this).edit().putInt(KEY_ZOOM, next).apply()
     }
 
-    override fun onPause() {
-        // The reading place, on the kept guide only (not another page browsed to).
-        if (::web.isInitialized) {
-            val url = web.url
-            if (url != null && url == savedUrl(this, key)) {
-                prefs(this).edit().putInt("scroll_$key", web.scrollY).apply()
+    /** The reader page's place, reported as it scrolls. */
+    private inner class Bridge {
+        @JavascriptInterface
+        fun position(at: Float) {
+            main.post { reading?.let { store.position(it.id, at) } }
+        }
+    }
+
+    // ------------------------------------------------------------ saving ---
+
+    private fun browserLoaded(url: String) {
+        val saving = job
+        if (saving != null) {
+            if (saving.awaiting != null) { saving.awaiting = null; readPage(saving) }
+            return
+        }
+        status.text = browser.title?.takeIf { it.isNotBlank() } ?: url
+        // A GameFAQs guide is saved for this game as soon as it opens.
+        if (GAMEFAQS_GUIDE.containsMatchIn(url)) { autoPick = false; startSave(); return }
+        // The game's list of guides, reached while finding one: its first
+        // (GameFAQs lists the most complete first) opens; Back shows the list.
+        if (autoPick && GAMEFAQS_LIST.containsMatchIn(url)) {
+            autoPick = false
+            browser.evaluateJavascript(PICK_JS) { raw ->
+                val first = try { JSONTokener(raw).nextValue() as? String } catch (_: Exception) { null }
+                if (!first.isNullOrBlank() && GAMEFAQS_GUIDE.containsMatchIn(first) && mode == Mode.BROWSER && job == null) {
+                    status.text = "Opening the first guide for ${searchName(game)} (‹ Back shows them all)…"
+                    browser.loadUrl(first)
+                }
+            }
+        } else if (autoPick && GAMEFAQS_GAME.containsMatchIn(url)) {
+            // The game's own page: on to its guides.
+            browser.loadUrl(url.substringBefore('?').trimEnd('/') + "/faqs")
+        } else if (url.contains("gamefaqs.gamespot.com")) autoPick = false
+    }
+
+    private fun startSave() {
+        val url = browser.url ?: return
+        if (!GuideText.isWebAddress(url)) {
+            status.text = "Open a guide's page first."
+            return
+        }
+        val title = browser.title.orEmpty().removeSuffix(" - GameFAQs").ifBlank { url }
+        val saving = SaveJob(url, title)
+        saving.seen += url
+        job = saving
+        status.text = "Saving this guide for ${searchName(game)}…"
+        readPage(saving)
+    }
+
+    /** The page's guide text: GameFAQs' own FAQ body, else the page's main
+     *  part; then the next page of the guide, until its last. */
+    private fun readPage(saving: SaveJob) {
+        browser.evaluateJavascript(EXTRACT_JS) { raw ->
+            if (job !== saving) return@evaluateJavascript
+            val found = try {
+                JSONObject(JSONTokener(raw).nextValue() as String)
+            } catch (_: Exception) { null }
+            val kind = found?.optString("kind").orEmpty()
+            val content = found?.optString("content").orEmpty()
+            if (kind.isNotEmpty() && content.isNotBlank() && (saving.kind.isEmpty() || saving.kind == kind)) {
+                saving.kind = kind
+                if (saving.parts.isNotEmpty()) saving.parts.append(if (kind == "txt") "\n\n" else "\n<hr>\n")
+                saving.parts.append(content)
+                saving.pages++
+            }
+            val next = found?.optString("next").orEmpty()
+            if (saving.pages in 1 until MAX_PAGES && next.isNotBlank() && next !in saving.seen && sameGuide(saving.first, next)) {
+                saving.seen += next
+                saving.awaiting = next
+                status.text = "Saving this guide: page ${saving.pages + 1}…"
+                browser.loadUrl(next)
+                return@evaluateJavascript
+            }
+            finishSave(saving)
+        }
+    }
+
+    private fun finishSave(saving: SaveJob) {
+        job = null
+        if (saving.parts.length < MIN_GUIDE_CHARS) {
+            // Not readable as a guide: the web page stays, and says so.
+            status.text = "Couldn't read this page as a guide, so it's shown as the web page. " +
+                "+ Web address in Guides keeps it as a shortcut."
+            return
+        }
+        val content = saving.parts.toString()
+        val now = System.currentTimeMillis()
+        status.text = "Saving this guide for ${searchName(game)}…"
+        io.execute {
+            val guide = try {
+                store.add(saving.title, saving.first, saving.kind, content, now)
+            } catch (error: Exception) {
+                SlotLog.e("GuideActivity", "Cannot save the guide", error)
+                null
+            }
+            main.post {
+                if (isDestroyed) return@post
+                if (guide == null) {
+                    status.text = "Couldn't save this guide on the handheld."
+                    return@post
+                }
+                openGuide(guide)
+                main.postDelayed({
+                    if (!isDestroyed && reading?.id == guide.id) status.text = "Saved for ${searchName(game)}" +
+                        (if (saving.pages > 1) " (${saving.pages} pages)" else "") + ": it opens here next time, offline."
+                }, 600L)
             }
         }
+    }
+
+    /** The next page belongs to the same guide: same site, same guide path. */
+    private fun sameGuide(first: String, next: String): Boolean {
+        val a = Uri.parse(first)
+        val b = Uri.parse(next)
+        if (a.host != b.host) return false
+        val depth = if (a.host.orEmpty().contains("gamefaqs")) 4 else 2
+        val path = a.pathSegments.take(depth)
+        return path.isNotEmpty() && b.pathSegments.take(depth) == path
+    }
+
+    // ------------------------------------------------------------- life ---
+
+    override fun onPause() {
+        if (::store.isInitialized) io.execute { runCatching { store.save() } }
         super.onPause()
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        // On the main screen a pad scrolls the guide: up and down by a few
-        // lines, the shoulders by a screen. Typing in Find keeps its keys.
+        // On the main screen a pad scrolls: up and down by a few lines, the
+        // shoulders by a screen. Typing keeps its keys.
         if (currentFocus is EditText && keyCode != KeyEvent.KEYCODE_BACK) return super.onKeyDown(keyCode, event)
-        val page = (web.height * 0.85f).toInt()
-        when (keyCode) {
-            KeyEvent.KEYCODE_DPAD_DOWN -> web.scrollBy(0, SlotUi.dp(this, 80))
-            KeyEvent.KEYCODE_DPAD_UP -> web.scrollBy(0, -SlotUi.dp(this, 80))
-            KeyEvent.KEYCODE_BUTTON_R1, KeyEvent.KEYCODE_PAGE_DOWN -> web.scrollBy(0, page)
-            KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_PAGE_UP -> web.scrollBy(0, -page)
-            KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK -> when {
-                findRow.visibility == View.VISIBLE -> toggleFind()
-                web.canGoBack() -> web.goBack()
+        if (keyCode == KeyEvent.KEYCODE_BUTTON_B || keyCode == KeyEvent.KEYCODE_BACK) {
+            when {
+                inputRow.visibility == View.VISIBLE -> hideInput()
+                contentsScroll.visibility == View.VISIBLE -> contentsScroll.visibility = View.GONE
+                ready && mode == Mode.BROWSER && browser.canGoBack() -> browser.goBack()
+                ready && mode != Mode.READER && reading != null -> reading?.let { openGuide(it) }
                 else -> finish()
             }
+            return true
+        }
+        if (!ready) return super.onKeyDown(keyCode, event)
+        val view = if (mode == Mode.BROWSER) browser else reader
+        val page = (view.height * 0.85f).toInt()
+        when (keyCode) {
+            KeyEvent.KEYCODE_DPAD_DOWN -> view.scrollBy(0, SlotUi.dp(this, 80))
+            KeyEvent.KEYCODE_DPAD_UP -> view.scrollBy(0, -SlotUi.dp(this, 80))
+            KeyEvent.KEYCODE_BUTTON_R1, KeyEvent.KEYCODE_PAGE_DOWN -> view.scrollBy(0, page)
+            KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_PAGE_UP -> view.scrollBy(0, -page)
             else -> return super.onKeyDown(keyCode, event)
         }
         return true
@@ -356,7 +735,15 @@ class GuideActivity : Activity() {
 
     override fun onDestroy() {
         if (current?.get() === this) current = null
-        if (::web.isInitialized) web.destroy()
+        ++opening
+        job = null
+        if (::store.isInitialized) {
+            val kept = store
+            io.execute { runCatching { kept.save() } }
+        }
+        io.shutdown()
+        if (::reader.isInitialized) reader.destroy()
+        if (::browser.isInitialized) browser.destroy()
         super.onDestroy()
     }
 
@@ -367,11 +754,59 @@ class GuideActivity : Activity() {
         private const val EXTRA_BESIDE_GAME = "beside_game"
         private const val PREFS = "slot_guides"
         private const val KEY_ZOOM = "text_zoom"
+        private const val MAX_PAGES = 80
+        private const val MIN_GUIDE_CHARS = 400
+        /** One of GameFAQs' guides: /<system>/<game>/faqs/<number>. */
+        private val GAMEFAQS_GUIDE = Regex("""^https://gamefaqs\.gamespot\.com/[^/]+/[^/]+/faqs/\d+""")
+        /** A game's list of guides on GameFAQs: /<system>/<game>/faqs. */
+        private val GAMEFAQS_LIST = Regex("""^https://gamefaqs\.gamespot\.com/[^/]+/[^/]+/faqs/?(\?.*)?$""")
+
+        /** A game's page on GameFAQs: /<system>/<game>. */
+        private val GAMEFAQS_GAME = Regex("""^https://gamefaqs\.gamespot\.com/[^/]+/\d+-[^/?]+/?(\?.*)?$""")
+
+        /** The first guide on a GameFAQs list of the game's guides. */
+        private const val PICK_JS = """(function(){var base=location.pathname.replace(/\/faqs\/?$/,'');
+var as=document.querySelectorAll('a[href]');for(var i=0;i<as.length;i++){try{var u=new URL(as[i].href);
+if(u.hostname==location.hostname&&u.pathname.indexOf(base+'/faqs/')==0&&/\/faqs\/\d+$/.test(u.pathname))return u.href;}catch(e){}}
+return '';})()"""
+
+        /**
+         * Reads a guide page in the web view (with its own session, which
+         * GameFAQs serves as a browser): GameFAQs' FAQ text (its <pre>
+         * spans), else its HTML guide's sections, else the page's main part,
+         * without scripts, frames or ads, its pictures and links made
+         * absolute; and the guide's next page, if it has one.
+         */
+        private val EXTRACT_JS = """
+(function(){
+ function clean(n){var c=n.cloneNode(true);
+  c.querySelectorAll('script,style,iframe,noscript,form,ins,button,nav,aside,.ad,.ads,[class*="advert"],[id*="advert"]').forEach(function(e){e.remove();});
+  c.querySelectorAll('img').forEach(function(i){var s=i.getAttribute('data-src')||i.getAttribute('src');
+   if(s){try{i.setAttribute('src',new URL(s,location.href).href);}catch(e){}}
+   i.removeAttribute('srcset');i.removeAttribute('width');i.removeAttribute('height');i.removeAttribute('style');});
+  c.querySelectorAll('a[href]').forEach(function(a){a.setAttribute('href',a.href);});
+  return c.innerHTML;}
+ var r={title:document.title,kind:'',content:'',next:''};
+ var pres=document.querySelectorAll('#faqwrap pre, pre[id^="faqspan"]');
+ if(pres.length){var t=[];pres.forEach(function(p){t.push(p.innerText);});r.kind='txt';r.content=t.join('\n');}
+ else{var parts=document.querySelectorAll('#faqwrap .ffaq, div.ffaq');
+  if(parts.length){var h='';parts.forEach(function(p){h+=clean(p);});r.kind='html';r.content=h;}
+  else{var m=document.querySelector('#faqwrap, .guide-content, .guide_content, [itemprop="articleBody"], article, main');
+   if(m){r.kind='html';r.content=clean(m);}}}
+ var nx=document.querySelector('a[rel="next"], link[rel="next"]');
+ if(!nx){var as=document.querySelectorAll('a');for(var i=0;i<as.length;i++){var s=(as[i].innerText||'').trim();
+  if(/^next(\s+page)?\s*[›»>]*$/i.test(s)){nx=as[i];break;}}}
+ if(nx&&nx.href)r.next=nx.href;
+ return JSON.stringify(r);
+})()
+"""
 
         /** The guide open now, to close with D-Slot or after its game. */
         @Volatile private var current: WeakReference<GuideActivity>? = null
 
         private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        private fun textZoom(context: Context): Int = prefs(context).getInt(KEY_ZOOM, 100)
+        private fun gameDir(context: Context, key: String) = File(File(context.filesDir, "Guides"), key.ifBlank { "_" })
 
         private val TAGS = Regex("""\([^)]*\)|\[[^\]]*\]""")
 
@@ -395,27 +830,28 @@ class GuideActivity : Activity() {
 
         private fun enc(text: String) = URLEncoder.encode(text, "UTF-8")
 
+        private fun query(vararg words: String) = words.filter { it.isNotBlank() }.joinToString(" ")
+
         /** The game's GameFAQs page: DuckDuckGo's first result ("\" query) for
          *  its name and system on GameFAQs, where its guides are listed. */
         fun gameFaqsPage(game: String, system: String): String =
-            "https://duckduckgo.com/?q=" +
-                enc("\\ " + listOf(searchName(game), system, "guides site:gamefaqs.gamespot.com")
-                    .filter { it.isNotBlank() }.joinToString(" "))
+            "https://duckduckgo.com/?q=" + enc("\\ " + query(searchName(game), system, "guides site:gamefaqs.gamespot.com"))
+
+        /** The game's walkthrough on Neoseeker, found the same way. */
+        fun neoseekerPage(game: String, system: String): String =
+            "https://duckduckgo.com/?q=" + enc("\\ " + query(searchName(game), system, "walkthrough site:neoseeker.com"))
 
         /** A web search for the game's guides, by its name and system. */
         fun webSearch(game: String, system: String): String =
-            "https://duckduckgo.com/?q=" +
-                enc(listOf(searchName(game), system, "walkthrough guide").filter { it.isNotBlank() }.joinToString(" "))
+            "https://duckduckgo.com/?q=" + enc(query(searchName(game), system, "walkthrough guide"))
 
-        fun savedUrl(context: Context, key: String): String? =
-            key.takeIf { it.isNotBlank() }?.let { prefs(context).getString("url_$it", null) }
-        private fun savedScroll(context: Context, key: String): Int = prefs(context).getInt("scroll_$key", -1)
-        private fun textZoom(context: Context): Int = prefs(context).getInt(KEY_ZOOM, 100)
-        fun offlineFile(context: Context, key: String) = File(File(context.filesDir, "Guides"), "$key.mht")
-
-        /** The game has a guide kept (online or saved). */
-        fun hasGuide(context: Context, game: String): Boolean =
-            keyOf(game).let { it.isNotBlank() && (savedUrl(context, it) != null || offlineFile(context, it).isFile) }
+        /** The game has a guide kept (a file's size: cheap on the UI thread). */
+        fun hasGuide(context: Context, game: String): Boolean {
+            val key = keyOf(game)
+            if (key.isBlank()) return false
+            return File(gameDir(context, key), "guides.json").let { it.isFile && it.length() > 2 } ||
+                File(File(context.filesDir, "Guides"), "$key.mht").isFile
+        }
 
         /**
          * Opens the guide of [game] ([system] its shelf's name): on a second
