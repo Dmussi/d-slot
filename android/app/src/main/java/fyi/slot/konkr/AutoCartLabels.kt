@@ -338,7 +338,7 @@ internal object AutoCartLabels {
                 var bytes: ByteArray? = if (early?.first == true) early.second else try {
                     ownScan(context, rom, crc.hex, shouldContinue)
                 } catch (error: Exception) {
-                    SlotLog.w(TAG, "Own art set lookup failed; trying slot.'s", error)
+                    SlotLog.w(TAG, "Own art set lookup failed; trying D-Slot's", error)
                     null
                 }
                 if (bytes == null) {
@@ -495,7 +495,7 @@ internal object AutoCartLabels {
             if (indexed.statusCode == 200)
                 JSONObject(String(indexed.data.use { it.readBytes() }, Charsets.UTF_8)) else null
         } catch (error: Exception) {
-            SlotLog.w(TAG, "slot.'s art set index unavailable for Cart Studio", error); null
+            SlotLog.w(TAG, "D-Slot's art set index unavailable for Cart Studio", error); null
         }
         if (GbFamilyArtwork.other(rom.platform) != null) {
             val own = try { ownArtwork(context, rom, crc.hex) { true } }
@@ -545,7 +545,7 @@ internal object AutoCartLabels {
                 if (image.statusCode == 200) image.data.use { it.readBytes() } else null
             }
         } catch (error: Exception) {
-            SlotLog.w(TAG, "slot.'s art set lookup failed for Cart Studio", error); null
+            SlotLog.w(TAG, "D-Slot's art set lookup failed for Cart Studio", error); null
         }
         fun hasArt(dump: String): Boolean = try {
             SlotArtSet.entries(context, rom.platform, dump)?.any { it.type == "support-texture" } == true ||

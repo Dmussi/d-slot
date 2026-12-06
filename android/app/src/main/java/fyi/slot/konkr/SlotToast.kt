@@ -59,7 +59,7 @@ internal object SlotToast {
             }
             val logo = ImageView(context).apply {
                 setImageResource(R.mipmap.ic_launcher)
-                contentDescription = "slot."
+                contentDescription = "D-Slot"
                 scaleType = ImageView.ScaleType.FIT_CENTER
             }
             val logoSize = if (raCompact) 23 else 32

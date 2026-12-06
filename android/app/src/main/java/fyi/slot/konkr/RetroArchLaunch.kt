@@ -233,7 +233,7 @@ internal object RetroArchLaunch {
         val message = if (present.isEmpty()) {
             "RetroArch isn't installed. Systems set to RetroArch will ask for it."
         } else {
-            "RetroArch and other emulators play with their own settings, saves and states. The shelf stays slot.'s."
+            "RetroArch and other emulators play with their own settings, saves and states. The shelf stays D-Slot's."
         }
         val dialog = SlotModalDialog(activity, "EMULATORS", message, onDismiss = onClose)
         if (present.size > 1) {

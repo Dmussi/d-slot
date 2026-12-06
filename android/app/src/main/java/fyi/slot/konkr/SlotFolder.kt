@@ -78,7 +78,7 @@ internal class SlotFolder(private val activity: MainActivity) {
         private const val CHEAT_README = "CustomCheats/README.txt"
         private val CHEAT_HELP = ("Your own cheats, in RetroArch's .cht format: put each file in its " +
             "system's folder, named exactly like the game's ROM with .cht at the end, for example " +
-            "GBA/Golden Sun (USA).cht. slot. shows them first in the game's Cheats, as My Cheats.\n")
+            "GBA/Golden Sun (USA).cht. D-Slot shows them first in the game's Cheats, as My Cheats.\n")
         private const val FORMAT = 1
         private const val EXTERNAL = "com.android.externalstorage.documents"
         private const val WRITE_RETRY_MS = 30_000L
@@ -172,7 +172,7 @@ internal class SlotFolder(private val activity: MainActivity) {
                     ui {
                         activity.nativeExternalReturn()
                         TaskPill.problem(storageProblem(tree, listOf(SlotStorageProblem.describe(error))))
-                        toast("Couldn't prepare this slot. folder.")
+                        toast("Couldn't prepare this D-Slot folder.")
                     }
                 }
             }
@@ -281,13 +281,13 @@ internal class SlotFolder(private val activity: MainActivity) {
         copyPercent()?.let { percent ->
             // One copy at a time: the row shows how far it is.
             activity.nativeExternalReturn()
-            if (percent != 101) toast(if (percent == 100) "Finalizing your slot. folder…"
-                else "Copying to your slot. folder… $percent%")
+            if (percent != 101) toast(if (percent == 100) "Finalizing your D-Slot folder…"
+                else "Copying to your D-Slot folder… $percent%")
             return
         }
         val volumes = removableVolume()
-        val dialog = SlotModalDialog(activity, "SLOT. FOLDER",
-            "Where should slot. keep its own data? Already have a slot. folder from " +
+        val dialog = SlotModalDialog(activity, "D-SLOT FOLDER",
+            "Where should D-Slot keep its own data? Already have a D-Slot folder from " +
                 "another handheld? Pick it to get everything back.",
             onDismiss = { if (!picking) activity.nativeExternalReturn() })
         dialog.addButton("INTERNAL STORAGE") { picking = true; dialog.dismiss(); pick("primary") }
@@ -316,7 +316,7 @@ internal class SlotFolder(private val activity: MainActivity) {
             }
         }
         try {
-            SlotToast.makeText(activity, "Pick or create a folder named slot.",
+            SlotToast.makeText(activity, "Pick or create a folder named D-Slot",
                 Toast.LENGTH_LONG).show()
             @Suppress("DEPRECATION")
             activity.startActivityForResult(intent, REQUEST)
@@ -393,7 +393,7 @@ internal class SlotFolder(private val activity: MainActivity) {
                 if (json.optInt("format", 1) > FORMAT) {
                     // Scenario A8: written by a newer slot.
                     clearPreparation()
-                    ui { activity.nativeExternalReturn(); toast("This slot. folder comes from a newer slot. Update slot. first.") }
+                    ui { activity.nativeExternalReturn(); toast("This D-Slot folder comes from a newer D-Slot Update D-Slot first.") }
                     return
                 }
                 val ours = prefs.getString(ENV, null) == json.optString("env")
@@ -401,8 +401,8 @@ internal class SlotFolder(private val activity: MainActivity) {
                     ours || !hasData() -> use(tree, doc, json, FolderSync.Start.FOLDER_WINS)
                     else -> ui {
                         // Scenario A5: this handheld has its own too.
-                        val dialog = SlotModalDialog(activity, "SLOT. FOLDER",
-                            "This slot. folder comes from another handheld, and this one has its own saves " +
+                        val dialog = SlotModalDialog(activity, "D-SLOT FOLDER",
+                            "This D-Slot folder comes from another handheld, and this one has its own saves " +
                                 "and settings. Keep only the folder's, or merge both? Files that would be " +
                                 "replaced or deleted on this handheld are backed up first.",
                             onDismiss = { if (!chosen) { clearPreparation(); activity.nativeExternalReturn() } })
@@ -424,7 +424,7 @@ internal class SlotFolder(private val activity: MainActivity) {
                 use(tree, doc, null, FolderSync.Start.MERGE)
             else -> ui {
                 // Scenario A6: a folder with other things in it.
-                val dialog = SlotModalDialog(activity, "SLOT. FOLDER",
+                val dialog = SlotModalDialog(activity, "D-SLOT FOLDER",
                     "This folder already holds other files. Create a folder named slot in it?",
                     onDismiss = { if (!chosen) { clearPreparation(); activity.nativeExternalReturn() } })
                 dialog.addButton("CANCEL") { dialog.dismiss() }
@@ -440,7 +440,7 @@ internal class SlotFolder(private val activity: MainActivity) {
                             clearPreparation()
                             ui { activity.nativeExternalReturn()
                                 TaskPill.problem(storageProblem(tree, listOf(SlotStorageProblem.describe(error))))
-                                toast("Couldn't create the slot. folder.") }
+                                toast("Couldn't create the D-Slot folder.") }
                         }
                     }
                 }
@@ -474,7 +474,7 @@ internal class SlotFolder(private val activity: MainActivity) {
             SlotLog.w(TAG, "Slot folder write test failed: $problem", error)
             clearPreparation()
             ui { activity.nativeExternalReturn(); TaskPill.problem(problem)
-                toast("Couldn't write to this slot. folder. Check its storage and try again.") }
+                toast("Couldn't write to this D-Slot folder. Check its storage and try again.") }
             return
         }
         val probeMs = SystemClock.elapsedRealtime() - prepareStarted
@@ -486,7 +486,7 @@ internal class SlotFolder(private val activity: MainActivity) {
         // copy ended).
         copyStatus(0)
         val copyStarted = SystemClock.elapsedRealtime()
-        ui { activity.nativeExternalReturn(); toast("Copying to your slot. folder…") }
+        ui { activity.nativeExternalReturn(); toast("Copying to your D-Slot folder…") }
         try {
             // This is slot.'s data folder, not a media library. A .nomedia marker
             // avoids unnecessary gallery indexing on providers that honor it.
@@ -564,8 +564,8 @@ internal class SlotFolder(private val activity: MainActivity) {
                 // Files came in (labels, favourites, settings): the shelf shows
                 // them. Nothing new: Library stays on its row (Siham 2026-11-16).
                 if (report.changedPrivate) activity.nativeExternalClose() else activity.nativeExternalReturn()
-                toast(if (report.changedPrivate) "slot. folder ready: your saves and settings are back."
-                    else "slot. folder ready.")
+                toast(if (report.changedPrivate) "D-Slot folder ready: your saves and settings are back."
+                    else "D-Slot folder ready.")
                 // The rest never over a game (beta38): the player may have
                 // left Library during the copy.
                 whenFree {
@@ -597,7 +597,7 @@ internal class SlotFolder(private val activity: MainActivity) {
 
     private fun offerToClear(tree: Uri, doc: String) {
         val dialog = SlotModalDialog(activity, "OLD SLOT FOLDER",
-            "Everything is now in the new slot. folder. Delete the old one's files?")
+            "Everything is now in the new D-Slot folder. Delete the old one's files?")
         dialog.addButton("KEEP IT") { dialog.dismiss() }
         dialog.addButton("DELETE") {
             dialog.dismiss()
@@ -615,7 +615,7 @@ internal class SlotFolder(private val activity: MainActivity) {
                     SlotLog.i(TAG, "Old slot folder deletion complete: ${SystemClock.elapsedRealtime() - started} ms")
                 } catch (error: Exception) {
                     SlotLog.w(TAG, "Old slot folder not cleared", error)
-                    ui { toast("Couldn't delete the old slot. folder.") }
+                    ui { toast("Couldn't delete the old D-Slot folder.") }
                 }
             }
         }
@@ -773,7 +773,7 @@ internal class SlotFolder(private val activity: MainActivity) {
                 // Scenario E1/E2: the card is away; slot. plays on its copy.
                 if (!warnedMissing) {
                     warnedMissing = true
-                    ui { toast("slot. folder unavailable: playing from this handheld's copy.") }
+                    ui { toast("D-Slot folder unavailable: playing from this handheld's copy.") }
                 }
                 if (announce) confirmAfterSync.set(true)
                 return@run false

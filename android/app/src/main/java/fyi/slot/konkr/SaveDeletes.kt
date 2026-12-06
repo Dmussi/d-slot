@@ -80,12 +80,12 @@ internal object SaveDeletes {
         }
         val verb = if (gone.kinds.size == 2) "were" else "was"
         val from = when {
-            gone.where.size == 2 -> "your RetroArch and slot. folders"
+            gone.where.size == 2 -> "your RetroArch and D-Slot folders"
             Where.RETROARCH in gone.where -> "your RetroArch folder"
-            else -> "your slot. folder"
+            else -> "your D-Slot folder"
         }
-        val too = if (withState) "Delete it from slot. too, with the game's save state, or put it back?"
-            else "Delete it from slot. too, or put it back?"
+        val too = if (withState) "Delete it from D-Slot too, with the game's save state, or put it back?"
+            else "Delete it from D-Slot too, or put it back?"
         return "$what of $title $verb deleted from $from. $too"
     }
 

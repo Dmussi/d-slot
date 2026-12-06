@@ -221,7 +221,7 @@ internal object BiosLibrary {
             false
         }
         require(allowEmpty || found.isNotEmpty() || pico8) {
-            "No BIOS slot. knows found (gba_bios.bin, gb_bios.bin, gbc_bios.bin, " +
+            "No BIOS D-Slot knows found (gba_bios.bin, gb_bios.bin, gbc_bios.bin, " +
                 "lynxboot.img, bios.gg, bios_U.sms, bios_E.sms, bios_J.sms, bios_MD.bin, bios.min, " +
                 "neogeo.zip, aes.zip, PICO-8)"
         }

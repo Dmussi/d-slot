@@ -731,7 +731,7 @@ class MainActivity : Activity() {
             !packageManager.canRequestPackageInstalls()) {
             try {
                 updateAfterPermission = true
-                SlotToast.makeText(this, "Allow slot. to install updates.",
+                SlotToast.makeText(this, "Allow D-Slot to install updates.",
                     Toast.LENGTH_LONG).show()
                 // About stays behind Android's page (it closed on the way
                 // there and the player came back to the shelf, 2.4.1).
@@ -754,7 +754,7 @@ class MainActivity : Activity() {
                 } catch (error: Exception) {
                     SlotLog.w(TAG, "User-confirmed installer not available", error)
                     SlotToast.makeText(this@MainActivity,
-                        "Allow slot. updates in Android settings.",
+                        "Allow D-Slot updates in Android settings.",
                         Toast.LENGTH_LONG).show()
                 }
             }
@@ -1093,7 +1093,7 @@ class MainActivity : Activity() {
         try {
             val clipboard = getSystemService(Context.CLIPBOARD_SERVICE)
                 as android.content.ClipboardManager
-            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("slot. room code", text))
+            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("D-Slot room code", text))
         } catch (error: Exception) {
             SlotLog.w(TAG, "Cannot copy the room code", error)
         }
@@ -1141,7 +1141,7 @@ class MainActivity : Activity() {
 
     private fun requestLinkWifi() {
         if (!resumed) {
-            nativeLinkNetworkError("Return to slot. before starting Multiplayer.")
+            nativeLinkNetworkError("Return to D-Slot before starting Multiplayer.")
             return
         }
         val address = linkWifiAddress()
@@ -2039,7 +2039,7 @@ class MainActivity : Activity() {
             if (vectorLogo != null) setImageDrawable(vectorLogo)
             else setImageBitmap(fallbackBitmap)
             scaleType = ImageView.ScaleType.FIT_CENTER
-            contentDescription = "slot. boot logo"
+            contentDescription = "D-Slot boot logo"
         }
         overlay.addView(image, FrameLayout.LayoutParams(-1, -1))
         frame.addView(overlay, FrameLayout.LayoutParams(-1, -1))
@@ -2235,9 +2235,9 @@ class MainActivity : Activity() {
         val saves = kinds.any { it.startsWith("Save sync") || it.startsWith("RTC sync") }
         val states = kinds.any { it.startsWith("State sync") || it.startsWith("Manual state") }
         return when {
-            saves && states -> "Game saved in slot., but it couldn't be copied to your save folders."
-            saves -> "Game saved in slot., but the save couldn't be copied to your save folder."
-            states -> "Game saved in slot., but the save state couldn't be copied to your state folder."
+            saves && states -> "Game saved in D-Slot, but it couldn't be copied to your save folders."
+            saves -> "Game saved in D-Slot, but the save couldn't be copied to your save folder."
+            states -> "Game saved in D-Slot, but the save state couldn't be copied to your state folder."
             else -> "Game saved, but some copies to your save folders failed."
         }
     }
@@ -2503,7 +2503,7 @@ class MainActivity : Activity() {
             if (inFolder.isNotEmpty()) add(SaveDeletes.Where.SLOT_FOLDER)
         }
         val gone = SaveDeletes.Gone(kinds, where, inFolder.keys)
-        SlotLog.i(TAG, "Deleted outside slot.: ${target.core}/${target.stem} $kinds from $where")
+        SlotLog.i(TAG, "Deleted outside D-Slot: ${target.core}/${target.stem} $kinds from $where")
         // A save alone: its game's save state holds it too, and would bring
         // it back at the next launch (Siham 2026-11-18).
         val withState = SaveDeletes.Kind.SAVE in kinds && SaveDeletes.Kind.STATE !in kinds &&
@@ -2545,8 +2545,8 @@ class MainActivity : Activity() {
             try {
                 val dialog = SlotModalDialog(this, "TWO SAVES",
                     "Two saves for $title: one from this handheld (${day.format(java.util.Date(two.handheldModified))}), " +
-                        "one from your slot. folder (${day.format(java.util.Date(two.folderModified))}). " +
-                        "Which one should slot. use? The other one is kept.",
+                        "one from your D-Slot folder (${day.format(java.util.Date(two.folderModified))}). " +
+                        "Which one should D-Slot use? The other one is kept.",
                     onDismiss = { ready.countDown() })
                 dialog.addButton("THIS HANDHELD'S") {
                     selected.set(true)
@@ -2692,7 +2692,7 @@ class MainActivity : Activity() {
             if (isDestroyed || isFinishing) { ready.countDown(); return@runOnUiThread }
             try {
                 val dialog = SlotModalDialog(this, "SAVE FOLDER",
-                    "Your save folder has a different game save from where you left off in slot.",
+                    "Your save folder has a different game save from where you left off in D-Slot",
                     onDismiss = { ready.countDown() })
                 dialog.addButton("USE THE FOLDER'S SAVE") {
                     selected.set(RetroArchStorage.FolderSaveChoice.USE_FOLDER)
@@ -2930,9 +2930,9 @@ class MainActivity : Activity() {
                 }
                 slotFolder.copyPercent()?.let { percent ->
                     nativeGameError(rawUri, when (percent) {
-                        101 -> "say:Preparing your slot. folder…"
-                        100 -> "say:Finalizing your slot. folder…"
-                        else -> "say:Copying to your slot. folder… $percent%"
+                        101 -> "say:Preparing your D-Slot folder…"
+                        100 -> "say:Finalizing your D-Slot folder…"
+                        else -> "say:Copying to your D-Slot folder… $percent%"
                     })
                     return@execute
                 }
@@ -2947,12 +2947,12 @@ class MainActivity : Activity() {
                         GameKeys.key(rawUri), GameKeys.legacyKey(rawUri))
                     if (!slotFolder.awaitGameFiles(own, 15_000L)) {
                         SlotLog.w(TAG, "Slot folder still bringing ${shared.stem}'s files: not launched")
-                        nativeGameError(rawUri, "say:Still copying this game's saves from your slot. folder. Try again in a moment.")
+                        nativeGameError(rawUri, "say:Still copying this game's saves from your D-Slot folder. Try again in a moment.")
                         return@execute
                     }
                 }
                 (SystemClock.elapsedRealtime() - folderWaitAt).takeIf { it > 20 }?.let {
-                    SlotLog.i(TAG, "Slot launch waited ${it}ms for the slot. folder")
+                    SlotLog.i(TAG, "Slot launch waited ${it}ms for the D-Slot folder")
                 }
                 val importAt = SystemClock.elapsedRealtime()
                 if (!settleDeletedOutside(shared)) {
@@ -3013,13 +3013,13 @@ class MainActivity : Activity() {
                     false
                 } catch (error: Exception) {
                     if (shared.savesTree == null && shared.statesTree == null) throw error
-                    SlotLog.e(TAG, "Save folder unreadable; starting with slot.'s own saves", error)
+                    SlotLog.e(TAG, "Save folder unreadable; starting with D-Slot's own saves", error)
                     true
                 }
                 if (folderFailed) {
                     runOnUiThread {
                         if (!isDestroyed) SlotToast.makeText(this@MainActivity,
-                            "Save folder unreadable: slot.'s save used.",
+                            "Save folder unreadable: D-Slot's save used.",
                             Toast.LENGTH_LONG).show()
                     }
                 }
@@ -3147,7 +3147,7 @@ class MainActivity : Activity() {
                     "RetroArch import=${readyAt - romReadyAt}ms, total=${readyAt - launchStart}ms")
                 SlotLog.i(TAG, "Slot launch steps: queue=${queueWait}ms, zip check=${carryAt - inspectAt}ms, " +
                     "old names=${copyAt - carryAt}ms, ROM copy=${romReadyAt - copyAt}ms, save target=${targetMs}ms, " +
-                    "slot. folder=${importAt - folderWaitAt}ms, RetroArch folders=${rommStartAt - importAt}ms, " +
+                    "D-Slot folder=${importAt - folderWaitAt}ms, RetroArch folders=${rommStartAt - importAt}ms, " +
                     "RomM=${rommMs}ms, rest=${readyAt - rommStartAt - rommMs}ms")
                 nativeSetNextResumeMode(resumeChoice)
                 nativeGameReady(rawUri, target.absolutePath)
@@ -3667,7 +3667,7 @@ class MainActivity : Activity() {
         // A new handheld's labels come from its slot. folder first; only
         // those it hasn't are searched for (3.0.1-beta11).
         if (!slotFolder.artworkSettled()) {
-            Log.i("SlotAutoLabels", "Deferred: the slot. folder's labels are still coming in")
+            Log.i("SlotAutoLabels", "Deferred: the D-Slot folder's labels are still coming in")
             uiHandler.removeCallbacks(labelsAfterFolder)
             uiHandler.postDelayed(labelsAfterFolder, 30_000L)
             return
@@ -4009,7 +4009,7 @@ class MainActivity : Activity() {
         if (isDestroyed || nativeIsPlaying()) return
         if (attempt >= 150) {
             SlotToast.makeText(this,
-                "Couldn't sign out. Restart slot.",
+                "Couldn't sign out. Restart D-Slot",
                 Toast.LENGTH_LONG).show()
             return
         }
@@ -4261,7 +4261,7 @@ class MainActivity : Activity() {
         // The BIOS folder's card is out (beta41): the staged copy is used,
         // nothing is read, no retries filling the log.
         if (!persistSelection && !SlotFolder.volumeMounted(this, SlotFolder.volumeOf(uri))) {
-            SlotLog.i(TAG, "BIOS folder's card is out: the copy already in slot. is used")
+            SlotLog.i(TAG, "BIOS folder's card is out: the copy already in D-Slot is used")
             if (manualRefresh) manualBiosFailed.set(true)
             return
         }
@@ -4821,8 +4821,8 @@ class MainActivity : Activity() {
                     val moved = result.copied + result.replaced
                     append("Copied $moved file${if (moved == 1) "" else "s"} to the folder.")
                     if (result.replaced > 0) append(" The folder's old copies were kept as .before-transfer files.")
-                    if (result.kept > 0) append(" The folder's ${noun}s were kept; slot.'s are beside them as .slot files.")
-                    if (result.failed > 0) append(" ${result.failed} couldn't be copied and stay in slot.")
+                    if (result.kept > 0) append(" The folder's ${noun}s were kept; D-Slot's are beside them as .slot files.")
+                    if (result.failed > 0) append(" ${result.failed} couldn't be copied and stay in D-Slot")
                 }
             }
             uiHandler.post { SlotToast.makeText(this, text, Toast.LENGTH_LONG).show() }
@@ -4841,9 +4841,9 @@ class MainActivity : Activity() {
             try {
                 val dialog = SlotModalDialog(this, "${noun.uppercase()} ALREADY IN THIS FOLDER",
                     "$games game${if (games == 1) " has" else "s have"} different $noun in this folder " +
-                        "than in slot. Which should the folder keep? The other copy is kept beside it.",
+                        "than in D-Slot Which should the folder keep? The other copy is kept beside it.",
                     onDismiss = { ready.countDown() })
-                dialog.addButton("KEEP SLOT. ${noun.uppercase()}") {
+                dialog.addButton("KEEP D-SLOT ${noun.uppercase()}") {
                     keepSlot.set(true)
                     dialog.dismiss()
                 }

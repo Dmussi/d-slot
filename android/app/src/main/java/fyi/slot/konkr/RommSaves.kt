@@ -300,7 +300,7 @@ internal object RommSaves {
                     there.updatedAt != kept?.companions?.get(name)?.serverStamp
                 }
                 if ((server != null && (kept == null || server.updatedAt != kept.serverStamp)) || besideMoved) {
-                    SlotLog.i(TAG, "RomM: the server's save of ${target.stem} changed while slot. couldn't " +
+                    SlotLog.i(TAG, "RomM: the server's save of ${target.stem} changed while D-Slot couldn't " +
                         "check it; not sent, the next launch asks")
                     return null
                 }

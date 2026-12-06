@@ -110,7 +110,7 @@ fn refusal(byte: u8) -> io::Error {
         REPLY_FULL => io::Error::new(io::ErrorKind::ConnectionRefused,
             "the Internet relay is full"),
         REPLY_VERSION => io::Error::new(io::ErrorKind::InvalidData,
-            "the Internet relay does not speak this slot. version"),
+            "the Internet relay does not speak this D-Slot version"),
         other => io::Error::new(io::ErrorKind::InvalidData,
             format!("unexpected relay reply 0x{other:02x}")),
     }

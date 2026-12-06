@@ -275,7 +275,7 @@ internal object SlotArtSet {
             connectTimeout = 9_000
             readTimeout = 12_000
             instanceFollowRedirects = false
-            setRequestProperty("User-Agent", "slot. for Android")
+            setRequestProperty("User-Agent", "D-Slot")
             if (path.endsWith(".json")) {
                 useCaches = false
                 setRequestProperty("Cache-Control", "no-cache")

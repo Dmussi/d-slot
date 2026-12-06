@@ -393,7 +393,7 @@ impl Engine {
             page.status = first.is_none().then(|| if any && filter.active() {
                 "No games match your filters. SELECT changes them.".into()
             } else {
-                "No games for slot.'s systems on this server.".into()
+                "No games for D-Slot's systems on this server.".into()
             });
             if page.systems.get(page.system).is_none_or(|s| s.carts.is_empty()) {
                 page.system = first.unwrap_or(0);

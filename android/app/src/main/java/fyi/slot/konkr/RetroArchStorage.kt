@@ -534,7 +534,7 @@ internal object RetroArchStorage {
                     }
                     stage(File(guardRoot, "${target.romIdentity}.$coreLower.state-stale.once"),
                         byteArrayOf(1))
-                    SlotLog.i(TAG, "Folder save chosen for ${target.core}/${target.stem}; slot.'s resume point set aside")
+                    SlotLog.i(TAG, "Folder save chosen for ${target.core}/${target.stem}; D-Slot's resume point set aside")
                 }
                 FolderSaveChoice.RESUME -> {
                     // The folder's save stays beside slot.'s, under a dated name.
@@ -544,18 +544,18 @@ internal object RetroArchStorage {
                         folderSave!!, isState = false, createOnly = true, backup = false)
                     rememberSynced(files, saveTree!!, target.saveCore, saveName, folderSave, saveDigest.value)
                     keepSlotSave = true
-                    SlotLog.i(TAG, "Resuming slot.'s ${target.core}/${target.stem}; folder save kept as .folder-$stamp")
+                    SlotLog.i(TAG, "Resuming D-Slot's ${target.core}/${target.stem}; folder save kept as .folder-$stamp")
                 }
             }
             FolderSaveAction.KEEP_SLOT_SAVE -> {
                 keepSlotSave = true
-                SlotLog.i(TAG, "Folder unchanged since slot.'s last sync; its newer save goes back to it: " +
+                SlotLog.i(TAG, "Folder unchanged since D-Slot's last sync; its newer save goes back to it: " +
                     "${target.core}/${target.stem}")
                 try {
                     writeSaf(context, target.savesTree!!, target.saveCore, saveName, ownPrivate!!,
                         isState = false)
                 } catch (error: Exception) {
-                    SlotLog.w(TAG, "slot.'s save not sent back to the folder yet", error)
+                    SlotLog.w(TAG, "D-Slot's save not sent back to the folder yet", error)
                 }
             }
             FolderSaveAction.NONE -> {}
@@ -647,11 +647,11 @@ internal object RetroArchStorage {
                 SlotLog.w(TAG, "RetroArch state not importable; private fallback preserved", error)
                 target.stateImportLocal.delete()
             }
-            folderNote(if (target.statesTree == null) "slot.'s own" else stateSeen() +
+            folderNote(if (target.statesTree == null) "D-Slot's own" else stateSeen() +
                 (if (target.stateImportLocal.isFile) ", ready" else ", unreadable"))
         } else {
             target.stateImportLocal.delete()
-            folderNote(stateSeen() + if (ownUnchanged) ", slot.'s own unchanged" else "")
+            folderNote(stateSeen() + if (ownUnchanged) ", D-Slot's own unchanged" else "")
         }
         val doneAt = SystemClock.elapsedRealtime()
         SlotLog.i(TAG, "RetroArch SAF import breakdown: saves=${savesAt - started}ms, " +
@@ -884,7 +884,7 @@ internal object RetroArchStorage {
         retroArch != null && retroArch.modified > 0 &&
             (export == target.stateExportLocal || !own.isFile || retroArch.modified > own.lastModified())
     } catch (error: Exception) {
-        SlotLog.w(TAG, "Cannot compare RetroArch and slot. auto-states", error)
+        SlotLog.w(TAG, "Cannot compare RetroArch and D-Slot auto-states", error)
         false
     }
 
@@ -1492,7 +1492,7 @@ internal object RetroArchStorage {
             val links = readLinks(context, target).filterKeys { it in present }.toMutableMap()
             val suffix = ManualStateLinks.slotFor(links, present) { s ->
                 dir.read(target.stem + s)?.let { ManualStateLinks.hash(it) } == links[s]?.hash
-            } ?: error("RetroArch's 10 manual slots hold states slot. did not make; Polaroid kept in slot.")
+            } ?: error("RetroArch's 10 manual slots hold states D-Slot did not make; Polaroid kept in D-Slot")
             val name = target.stem + suffix
             dir.write(name, compressed)
             // RetroArch shows <state>.png as the slot's picture.
@@ -1804,7 +1804,7 @@ internal object RetroArchStorage {
                     createOnly = true, backup = false)
                 copied++
             } catch (error: Exception) {
-                SlotLog.w(TAG, "Folder transfer skipped ${item.core}/${item.name}; kept in slot.", error)
+                SlotLog.w(TAG, "Folder transfer skipped ${item.core}/${item.name}; kept in D-Slot", error)
                 failed++
             }
         }

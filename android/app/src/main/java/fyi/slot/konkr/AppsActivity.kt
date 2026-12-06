@@ -486,7 +486,7 @@ class AppsActivity : Activity() {
                 val manager = getSystemService(RoleManager::class.java)
                 if (manager?.isRoleAvailable(RoleManager.ROLE_HOME) == true) {
                     if (manager.isRoleHeld(RoleManager.ROLE_HOME)) {
-                        SlotToast.makeText(this, "slot. is already your Home app.",
+                        SlotToast.makeText(this, "D-Slot is already your Home app.",
                             Toast.LENGTH_SHORT).show()
                     } else {
                         startActivity(manager.createRequestRoleIntent(RoleManager.ROLE_HOME))

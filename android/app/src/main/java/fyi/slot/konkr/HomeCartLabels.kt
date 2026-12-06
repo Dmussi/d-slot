@@ -432,7 +432,7 @@ internal object HomeCartLabels {
             connectTimeout = 9_000
             readTimeout = 12_000
             instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "slot. for Android")
+            setRequestProperty("User-Agent", "D-Slot")
         }
         try {
             val code = connection.responseCode

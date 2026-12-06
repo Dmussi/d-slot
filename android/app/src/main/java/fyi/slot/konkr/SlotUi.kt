@@ -149,14 +149,14 @@ internal object SlotUi {
             // Where the window opens from, as the native pages' paths.
             val path = when (title.uppercase(Locale.ROOT)) {
                 "APPS", "RETROACHIEVEMENTS" -> "MENU"
-                "ROMM", "SLOT. FOLDER", "OLD SLOT FOLDER", "BIOS FOLDER" -> "MENU › LIBRARY"
+                "ROMM", "D-SLOT FOLDER", "OLD SLOT FOLDER", "BIOS FOLDER" -> "MENU › LIBRARY"
                 "FILTER" -> "LIBRARY › ROMM"
                 "SIGN OUT" -> "MENU › RETROACHIEVEMENTS"
                 "SAVES ALREADY IN THIS FOLDER", "STATES ALREADY IN THIS FOLDER" ->
                     "LIBRARY › SAVES & STATES"
                 "SLEEP WHEN CLOSED" -> "SETTINGS › HANDHELD"
                 // A game starting from the shelf.
-                else -> "slot."
+                else -> "D-Slot"
             }
             addView(label(context, path, 13f, menuInk).apply {
                 setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, menuPixel(context, 13).toFloat())

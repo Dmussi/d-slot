@@ -67,7 +67,7 @@ fn export(destination: &std::path::Path) -> Result<(), Box<dyn std::error::Error
         ("heading-bios-folder.png", heading("BIOS FOLDER")),
         ("heading-emulators.png", heading("EMULATORS")),
         ("heading-screenscraper.png", heading("SCREENSCRAPER")),
-        ("heading-slot-folder.png", heading("SLOT. FOLDER")),
+        ("heading-d-slot-folder.png", heading("D-SLOT FOLDER")),
         ("heading-old-slot-folder.png", heading("OLD SLOT FOLDER")),
         ("heading-sleep-when-closed.png", heading("SLEEP WHEN CLOSED")),
         ("heading-saves-already-in-this-folder.png", heading("SAVES ALREADY IN THIS FOLDER")),

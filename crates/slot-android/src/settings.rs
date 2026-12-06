@@ -74,8 +74,8 @@ impl WallpaperPick {
             Self::Default=>"Default".into(),
             Self::Blur=>"Default Blur".into(),
             Self::Halo=>"Default Halo".into(),
-            Self::Slot=>"slot.".into(),
-            Self::SlotBlur=>"slot. Blur".into(),
+            Self::Slot=>"D-Slot".into(),
+            Self::SlotBlur=>"D-Slot Blur".into(),
             // The imported image reads "User", like the other values.
             Self::File(name)=>match name.rsplit_once('.').map(|(a,_)|a).unwrap_or(name) {
                 stem if stem.eq_ignore_ascii_case("user") => "User".into(),
@@ -2512,8 +2512,8 @@ mod tests {
         // The wood that was Default until 2.5 keeps its own pick.
         assert_eq!(serde_json::to_string(&Slot).unwrap(), r#""slot""#);
         assert_eq!(serde_json::to_string(&SlotBlur).unwrap(), r#""slot_blur""#);
-        assert_eq!(Slot.label(), "slot.");
-        assert_eq!(SlotBlur.label(), "slot. Blur");
+        assert_eq!(Slot.label(), "D-Slot");
+        assert_eq!(SlotBlur.label(), "D-Slot Blur");
         assert_eq!(File("missing.png".into()).step(&root,true), Slot);
         std::fs::remove_dir_all(root).unwrap();
     }

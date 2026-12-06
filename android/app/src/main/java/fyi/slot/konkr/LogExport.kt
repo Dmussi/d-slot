@@ -44,7 +44,7 @@ internal object LogExport {
     /** slot.'s own journal (SlotLog): there even where Android's log keeps
      *  only errors (beta38). */
     private fun journal(native: String, out: java.io.Writer) {
-        out.write("\n== slot.'s journal ==\n")
+        out.write("\n== D-Slot's journal ==\n")
         for ((at, line) in SlotLog.snapshot(native)) {
             out.write(stamp(at, "MM-dd HH:mm:ss.SSS"))
             out.write(" ")
@@ -77,7 +77,7 @@ internal object LogExport {
         @Suppress("DEPRECATION")
         val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode
             else info.versionCode.toLong()
-        out.write("slot. ${info.versionName} ($code)\n")
+        out.write("D-Slot ${info.versionName} ($code)\n")
         out.write("Device: ${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE})\n")
         out.write("Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}), build ${Build.DISPLAY}\n")
         out.write("Saved: ${stamp(System.currentTimeMillis(), "yyyy-MM-dd HH:mm:ss Z")}\n\n")

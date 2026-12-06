@@ -497,7 +497,7 @@ internal class LidCover(
             activity.startActivity(Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
                 .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, admin)
                 .putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-                    "Lets slot. turn the screen off once your closed RG Rotate has dimmed. " +
+                    "Lets D-Slot turn the screen off once your closed RG Rotate has dimmed. " +
                         "You can turn it off again in Settings > Handheld."))
         }.onFailure { SlotLog.w("SlotKonkr", "Rotate: [${SystemClock.uptimeMillis()}] device admin page refused", it) }
     }
@@ -635,7 +635,7 @@ internal class LidCover(
             val dialog = SlotModalDialog(activity, "SLEEP WHEN CLOSED",
                 "Your RG Rotate has no lock screen, so Android can't let it sleep while " +
                     "it is closed. Set Screen lock to Swipe (no code): you won't see it, " +
-                    "opening the Rotate goes straight back to your game. Until then, slot. " +
+                    "opening the Rotate goes straight back to your game. Until then, D-Slot " +
                     "only dims the screen.")
             dialog.addButton("NOT NOW") { dialog.dismiss() }
             dialog.addButton("SETTINGS") {
@@ -654,7 +654,7 @@ internal class LidCover(
         handler.postDelayed({
             if (activity.isFinishing || activity.isDestroyed) return@postDelayed
             val dialog = SlotModalDialog(activity, "SLEEP WHEN CLOSED",
-                "To let your RG Rotate go to sleep after you close it, slot. needs to be " +
+                "To let your RG Rotate go to sleep after you close it, D-Slot needs to be " +
                     "able to turn the screen off. Android will ask you to activate it.")
             dialog.addButton("NOT NOW") { dialog.dismiss() }
             dialog.addButton("ALLOW") {

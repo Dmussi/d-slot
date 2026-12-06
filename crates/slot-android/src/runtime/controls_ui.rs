@@ -1135,8 +1135,8 @@ mod menu_key_tests {
         *MENU_KEYS.lock().unwrap() = Some(MenuKeys {
             rev: 1, devices: vec![(7, BUILTIN.to_owned())], controls,
         });
-        assert_eq!(menu_key(7, 97), 96, "B key is slot.'s A");
-        assert_eq!(menu_key(7, 96), 97, "A key is slot.'s B");
+        assert_eq!(menu_key(7, 97), 96, "B key is D-Slot's A");
+        assert_eq!(menu_key(7, 96), 97, "A key is D-Slot's B");
         assert_eq!(menu_key(7, 108), 108, "START unchanged");
         // A controller slot. doesn't list yet plays as the handheld.
         assert_eq!(menu_key(99, 97), 96);

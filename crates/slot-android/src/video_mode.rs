@@ -158,7 +158,7 @@ pub fn bezel_hidden_message(bezel: Bezel, mode: VideoMode) -> Option<&'static st
     if bezel_fits(bezel, mode) || mode == VideoMode::Stretch {
         return None;
     }
-    Some("The slot. bezel needs Integer scale.")
+    Some("The D-Slot bezel needs Integer scale.")
 }
 
 /// Original Ratio is not a whole multiple of the Game Boy picture: plain

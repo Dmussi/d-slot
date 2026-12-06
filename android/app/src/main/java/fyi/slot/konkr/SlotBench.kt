@@ -110,7 +110,7 @@ internal class SlotBench(private val activity: MainActivity, private val canRun:
             return
         }
         if (!canRun()) {
-            SlotLog.i(TAG, "Slot bench: stopped (a game, or slot. in the background)")
+            SlotLog.i(TAG, "Slot bench: stopped (a game, or D-Slot in the background)")
             activity.nativeResetInput()
             writeReport()
             return

@@ -122,7 +122,7 @@ impl LabGreeting {
         let mut parts = Vec::new();
         if self.backend != other.backend { parts.push(format!("backend {} vs {}", self.backend, other.backend)); }
         if self.mode != other.mode { parts.push(format!("mode {} vs {}", self.mode, other.mode)); }
-        if self.core_sha256 != other.core_sha256 { parts.push("core (another core or slot. version)".into()); }
+        if self.core_sha256 != other.core_sha256 { parts.push("core (another core or D-Slot version)".into()); }
         if !bios_may_differ(self.backend) && self.bios_sha256 != other.bios_sha256 {
             parts.push("BIOS".into());
         }
@@ -171,7 +171,7 @@ fn vet_lab_within(stream:&mut TcpStream,local:&LabGreeting,wait:Duration)->Optio
         stream.set_write_timeout(Some(wait)).is_err() ||
         stream.read_exact(&mut bytes).is_err(){return None;}
     let Some(peer)=LabGreeting::decode(&bytes) else {
-        report_link_transport_fault("greeting", "peer greeting unreadable (other slot. version?)");
+        report_link_transport_fault("greeting", "peer greeting unreadable (other D-Slot version?)");
         return None;
     };
     if !local.accepts(&peer){

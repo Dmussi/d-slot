@@ -231,10 +231,10 @@ pub fn sticker_face(f: &StickerFields) -> UndoFace {
 /// Credits shared by the KONKR and every other Android handheld, after the
 /// two lines that name the device.
 const PORT_CREDITS_TAIL: [&str; 8] = [
+    "BY BAGGIO94. ORIGINAL SLOT.",
     "BY BRANDON T. KOWALSKI.",
-    "ANDROID PORT BY BAGGIO94.",
-    "EMULATION: LIBRETRO CORES",
-    "(MGBA, GPSP, GAMBATTE ETC.)",
+    "GAMES PLAY IN YOUR OWN",
+    "EMULATORS (RETROARCH ETC.)",
     "ORIGINAL UI & CART ART BY",
     "BRANDON T. KOWALSKI. HOME",
     "CART ART: SCREENSCRAPER.FR",
@@ -256,11 +256,11 @@ enum Lower<'a> {
 /// dimensions and logo as original Slot, with truthful port credits.
 pub fn sticker_face_konkr(f: &StickerFields) -> UndoFace {
     let mut all = [""; 10];
-    all[..2].copy_from_slice(&["SLOT. FOR ANDROID", "HANDHELDS. ORIGINAL SLOT."]);
+    all[..2].copy_from_slice(&["D-SLOT BY DMUSSI. BUILT ON", "SLOT. FOR ANDROID HANDHELDS"]);
     all[2..].copy_from_slice(&PORT_CREDITS_TAIL);
     sticker_face_custom(
-        f, &all, &["S/LOT-KONKR", ""],
-        "2026 SLOT. COMMUNITY",
+        f, &all, &["D-SLOT-KONKR", ""],
+        "2026 DMUSSI. D-SLOT",
         option_env!("SLOT_KONKR_VERSION").unwrap_or("DEV BUILD"),
         "MODEL NO. KONKR ADV", Lower::Konkr, STICKER_W,
     )
@@ -284,13 +284,13 @@ pub const STICKER_MIN_W: u32 = 440;
 /// Siham 2026-11-15).
 pub fn sticker_face_handheld_w(f: &StickerFields, name: &str, model: &str, w: u32) -> UndoFace {
     let mut all = [""; 10];
-    all[..2].copy_from_slice(&["SLOT. FOR ANDROID", "HANDHELDS. ORIGINAL SLOT."]);
+    all[..2].copy_from_slice(&["D-SLOT BY DMUSSI. BUILT ON", "SLOT. FOR ANDROID HANDHELDS"]);
     all[2..].copy_from_slice(&PORT_CREDITS_TAIL);
     let name = name.trim().to_uppercase();
     let model = model_row(&model.trim().to_uppercase());
     sticker_face_custom(
-        f, &all, &["S/LOT-ANDROID", ""],
-        "2026 SLOT. COMMUNITY",
+        f, &all, &["D-SLOT-ANDROID", ""],
+        "2026 DMUSSI. D-SLOT",
         option_env!("SLOT_KONKR_VERSION").unwrap_or("DEV BUILD"),
         &model, Lower::Handheld(if name.is_empty() { "ANDROID HANDHELD" } else { name.as_str() }),
         w.clamp(STICKER_MIN_W, STICKER_W),

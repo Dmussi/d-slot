@@ -1418,7 +1418,7 @@ impl GameSession {
                     None => (external, false),
                 }
             } else { (external.or_else(local), false) };
-            let source = if from_retroarch && !used_private { "RetroArch" } else { "slot." };
+            let source = if from_retroarch && !used_private { "RetroArch" } else { "D-Slot" };
             if let Some(bytes) = chosen {
                 // Keep all other cores' existing resume policy. FBNeo's raw
                 // scan has no self-describing layout and may partially mutate
@@ -1482,7 +1482,7 @@ impl GameSession {
                     Ok(()) if used_private => {
                         std::fs::remove_file(&marker).map_err(|e|
                             format!("Cannot clear one-shot solo-state guard: {e}"))?;
-                        state_note = format!("slot.'s, {} bytes", bytes.len());
+                        state_note = format!("D-Slot's, {} bytes", bytes.len());
                     }
                     Ok(()) => state_note = format!("{source}'s, {} bytes", bytes.len()),
                     Err(error) => {

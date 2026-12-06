@@ -782,7 +782,7 @@ const MENU_TEXT: [&str; 190] = [
     "HANDHELD \u{b7} RG ROTATE",            // 147
     "WALLPAPER",                          // 148, Interface > Wallpaper
     // 149-152: Library in 2.5 (Siham 2026-11-16)
-    "slot. Folder",                       // 149, its place at right (Siham 2026-11-19)
+    "D-Slot Folder",                       // 149, its place at right (Siham 2026-11-19)
     "Saves & States",                     // 150, Library's page
     "SAVES & STATES",                     // 151
     "Sync Saves with RomM",               // 152
@@ -863,7 +863,7 @@ const SETTING_VALUE_NAMES: [&str; 238] = ["2×", "3×", "4×", "6×", "ON", "OFF
                                "AGS-001", "Sharp Bilinear", "12 HR", "24 HR",
                                "SYNC LAB", "1×", "2×", "3×", "5×", "BUILT-IN",
                                "RA CLOCK LAB", "RETROARCH", "NATIVE",
-                               "SLOT.", "GAME BOY", "POCKET", "COLOR",
+                               "D-SLOT", "GAME BOY", "POCKET", "COLOR",
                                "mGBA", "gpSP", "Gambatte", "SENSOR",
                                "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10",
                                "Shelf", "AUTO",
@@ -886,7 +886,7 @@ const SETTING_VALUE_NAMES: [&str; 238] = ["2×", "3×", "4×", "6×", "ON", "OFF
                                // 121: a shelf showing General's wallpaper.
                                "GENERAL",
                                // 122-123: the wood that was Default until 2.5.
-                               "slot.", "slot. Blur",
+                               "D-Slot", "D-Slot Blur",
                                // 124: the mosaic in a soft glow.
                                "Default Halo",
                                // 125-134 (PERCENT_VALUES): Wallpaper's Blur,
@@ -4319,11 +4319,11 @@ impl Engine {
                     let details = if reason == crate::multiplayer::Failure::OtherFile {
                         "A host is waiting with another file of a game. Use the very same file on both consoles."
                     } else if reason == crate::multiplayer::Failure::IncompatiblePeer {
-                        "The other console refused. Use the same game, core and slot. version."
+                        "The other console refused. Use the same game, core and D-Slot version."
                     } else if internet {
                         match reason {
                             crate::multiplayer::Failure::WrongCode => "No room has this code. Check it with your friend.",
-                            crate::multiplayer::Failure::NoRelay => "Couldn't reach the slot. WAN server. Check your connection.",
+                            crate::multiplayer::Failure::NoRelay => "Couldn't reach the D-Slot WAN server. Check your connection.",
                             crate::multiplayer::Failure::NobodyCame => "Nobody joined in time. Open a new room and share the code again.",
                             crate::multiplayer::Failure::Cancelled => "Connection cancelled.",
                             _ => "Connection lost with the other console.",
@@ -5960,7 +5960,7 @@ impl Engine {
         let Some(core) = self.picker.map(|picker| picker.seat()) else { return };
         let cart = &self.shelves[self.active].carts[self.shelves[self.active].index];
         if slot_ui::is_test_cart(cart) {
-            set_message(format!("{} comes with slot. 3.0.", core.text()));
+            set_message(format!("{} comes with D-Slot 3.0.", core.text()));
             return;
         }
         let uri = cart.rom.to_string_lossy().into_owned();
@@ -12391,7 +12391,7 @@ mod settings_value_tests {
         let mut order = SYSTEM_ORDER.to_vec();
         order.sort_by_key(|p| *p as usize);
         let own: Vec<Platform> = Platform::ALL.into_iter().filter(|p| !p.external_only()).collect();
-        assert_eq!(order, own, "Settings > Systems lists every system slot. plays once");
+        assert_eq!(order, own, "Settings > Systems lists every system D-Slot plays once");
         for platform in own {
             for panel in PANELS {
                 // The Pokemon mini's rows may all be its own options.

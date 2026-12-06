@@ -395,7 +395,7 @@ class FolderSyncTest {
         val held = FolderSync.sync(FolderSync.PrivateSide(mine), Card(card), base)
         assertEquals(setOf("Saves/mGBA/Emerald.srm", "States/mGBA/Emerald.state.auto"), held.gone)
         assertFalse("not put back behind the player's back", File(card, "Saves/mGBA/Emerald.srm").exists())
-        assertTrue("slot.'s own copy is untouched", File(mine, "Saves/mGBA/Emerald.srm").isFile)
+        assertTrue("D-Slot's own copy is untouched", File(mine, "Saves/mGBA/Emerald.srm").isFile)
         // Still held at the next copy, during a game too.
         assertEquals(2, FolderSync.sync(FolderSync.PrivateSide(mine), Card(card), base, pull = false).gone.size)
         // PUT IT BACK for the save; DELETE IT for the state.

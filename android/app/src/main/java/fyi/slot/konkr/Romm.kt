@@ -198,7 +198,7 @@ internal object Romm {
             connectTimeout = timeLeft(10_000)
             readTimeout = timeLeft(30_000)
             instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "slot. for Android")
+            setRequestProperty("User-Agent", "D-Slot")
             setRequestProperty("Accept", "application/json")
             if (auth != null) setRequestProperty("Authorization", auth)
         }
@@ -944,7 +944,7 @@ internal object Romm {
             else JSONObject(String(response.data.use { it.readBytes() }, Charsets.UTF_8))
                 .also { oldIndex = it }
         } catch (error: Exception) {
-            SlotLog.w(TAG, "slot.'s art set index unavailable for RomM", error)
+            SlotLog.w(TAG, "D-Slot's art set index unavailable for RomM", error)
             null
         }
     }

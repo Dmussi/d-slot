@@ -9,7 +9,7 @@ use super::*;
 use slot_store::{Cart, Outline, ShellChoice};
 use slot_ui::{Finish, Shell};
 
-const LABELS: [&str; 6] = ["Current", "Real Label", "Logo Only", "slot. label", "Search game…", "Picture…"];
+const LABELS: [&str; 6] = ["Current", "Real Label", "Logo Only", "D-Slot label", "Search game…", "Picture…"];
 const SEARCH_LABEL: usize = 4;
 const PICTURE_LABEL: usize = 5;
 const BACKGROUNDS: [(&str, Option<f32>); 9] = [
@@ -757,7 +757,7 @@ impl Engine {
         let shelf = &self.shelves[self.active];
         let Some(cart) = shelf.carts.get(shelf.index).cloned() else { return };
         if slot_ui::is_test_cart(&cart) {
-            set_message("Cart Studio comes with slot. 3.0.".into());
+            set_message("Cart Studio comes with D-Slot 3.0.".into());
             return;
         }
         // The cart leaves the shelf from where it is drawn (lifted by a long

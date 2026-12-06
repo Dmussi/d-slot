@@ -251,7 +251,7 @@ internal class SecondScreen(
                 factsScroll.visibility = View.GONE
                 title.text = ""
                 system.text = ""
-                hint.text = "slot."
+                hint.text = "D-Slot"
                 hint.visibility = View.VISIBLE
                 return
             }

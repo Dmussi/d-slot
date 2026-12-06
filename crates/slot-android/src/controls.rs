@@ -1069,7 +1069,7 @@ impl Default for Hotkeys {
 /// A key's name in a hotkey: slot.'s own button names.
 pub fn hotkey_key_name(key: i32) -> &'static str {
     match key {
-        MODE => "slot.",
+        MODE => "D-Slot",
         19 => "Up", 20 => "Down", 21 => "Left", 22 => "Right",
         _ => BUTTONS.iter().find(|(_, code)| *code == key).map_or("?", |(name, _)| name),
     }
@@ -1253,7 +1253,7 @@ mod tests {
         let mut controls = Controls::default();
         let power = console_buttons("pokemini").iter().position(|b| b.name == "Power").unwrap();
         let scope = Scope::System("pokemini");
-        assert_eq!(controls.bind(&scope, 0, power), (0, false), "no slot. button by default");
+        assert_eq!(controls.bind(&scope, 0, power), (0, false), "no D-Slot button by default");
         let played = controls.resolve("pokemini", None, 0, XyRole::TurboAB);
         assert_eq!(played.apply(bit::SELECT, 0) & bit::SELECT, 0, "SELECT doesn't press Power");
         controls.map_console(&scope, 0, power, bit::SELECT);
@@ -1270,9 +1270,9 @@ mod tests {
             assert_eq!(controls.slot_code(BUILTIN, code, false), Some(code));
         }
         assert_eq!(controls.slot_code(BUILTIN, MODE, false), Some(MODE));
-        assert_eq!(controls.slot_code(BUILTIN, 98, false), Some(98), "BUTTON_C is slot.'s C");
-        assert_eq!(controls.slot_code(BUILTIN, 101, false), Some(101), "BUTTON_Z is slot.'s Z");
-        assert_eq!(controls.slot_code(BUILTIN, 188, false), None, "Button 1 isn't a slot. button");
+        assert_eq!(controls.slot_code(BUILTIN, 98, false), Some(98), "BUTTON_C is D-Slot's C");
+        assert_eq!(controls.slot_code(BUILTIN, 101, false), Some(101), "BUTTON_Z is D-Slot's Z");
+        assert_eq!(controls.slot_code(BUILTIN, 188, false), None, "Button 1 isn't a D-Slot button");
     }
 
     #[test]
@@ -1493,7 +1493,7 @@ mod tests {
         assert_eq!(sink(Some(1), 96, menus), Sink::Slot(96), "menus answer Port 2");
         assert_eq!(sink(Some(1), MODE, menus), Sink::Nowhere, "Port 2 can't eject");
         assert_eq!(sink(Some(0), 96, nes), Sink::Slot(96));
-        assert_eq!(sink(None, MODE, nes), Sink::Slot(MODE), "the handheld keeps its slot. button");
+        assert_eq!(sink(None, MODE, nes), Sink::Slot(MODE), "the handheld keeps its D-Slot button");
         assert_eq!(sink(None, 96, nes), Sink::Nowhere);
         assert_eq!(sink(None, 96, menus), Sink::Slot(96));
     }
@@ -1795,7 +1795,7 @@ mod tests {
         assert_eq!(hk.action_for(false, 96, false), None, "A alone is the game's");
         assert_eq!(hk.label(Action::SaveState), "SELECT + R1");
         assert_eq!(hk.label(Action::FastForward), "R2 (hold)");
-        assert_eq!(hk.label(Action::Multiplayer), "SELECT + slot.");
+        assert_eq!(hk.label(Action::Multiplayer), "SELECT + D-Slot");
         assert_eq!(hk.label(Action::SunDown), "L3 or SELECT + L2");
     }
 

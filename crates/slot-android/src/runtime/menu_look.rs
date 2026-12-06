@@ -5,7 +5,7 @@ use super::*;
 use crate::controls::VISIBLE_ROWS;
 
 /// The paths over the menus' pages, drawn ahead (prepare_menu_look).
-const MENU_PATHS_AHEAD: [&str; 9] = ["slot.", "Menu", "Menu \u{203a} Library", "Menu \u{203a} Settings",
+const MENU_PATHS_AHEAD: [&str; 9] = ["D-Slot", "Menu", "Menu \u{203a} Library", "Menu \u{203a} Settings",
     "Settings \u{203a} Interface", "Settings \u{203a} Systems", "Settings \u{203a} Controls",
     "Menu \u{203a} Cart Studio", "Game Menu"];
 
@@ -317,7 +317,7 @@ impl Engine {
     pub(super) fn menu_path(&self, heading: usize) -> &'static str {
         let game = self.game.is_some();
         match heading {
-            0 => "slot.",
+            0 => "D-Slot",
             5 => "Menu",
             151 => "Menu \u{203a} Library",
             19 => "Paused",
@@ -469,7 +469,7 @@ impl Engine {
             // From Menu > Cart Studio's shelves, or X on a cart of the home.
             ShelfOverlay::CartStudio if self.studio.as_ref().is_some_and(|s| s.from_library) =>
                 "Menu \u{203a} Cart Studio",
-            ShelfOverlay::CartStudio => "slot.",
+            ShelfOverlay::CartStudio => "D-Slot",
             ShelfOverlay::Romm => "Menu \u{203a} Library",
             _ => "",
         }
@@ -546,7 +546,7 @@ mod render {
         let _surface = slot_gfx::TestEgl::new();
         let mut engine = Engine::new(1, Some(&entries())).unwrap();
         engine.open_cart_studio();
-        assert_eq!(engine.studio_page_path(), "slot.");
+        assert_eq!(engine.studio_page_path(), "D-Slot");
         let cart = engine.shelves[engine.active].carts[0].clone();
         engine.open_cart_studio_on(cart, None, true);
         assert_eq!(engine.studio_page_path(), "Menu \u{203a} Cart Studio");

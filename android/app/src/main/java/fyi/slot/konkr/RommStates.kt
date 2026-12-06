@@ -316,7 +316,7 @@ internal object RommStates {
                 // slot. last saw there; else the next launch asks.
                 val server = newest(Romm.states(context, romId), target)
                 if (server != null && (kept == null || server.updatedAt != kept.serverStamp)) {
-                    SlotLog.i(TAG, "RomM: the server's state of ${target.stem} changed while slot. couldn't " +
+                    SlotLog.i(TAG, "RomM: the server's state of ${target.stem} changed while D-Slot couldn't " +
                         "check it; not sent, the next launch asks")
                     return null
                 }
