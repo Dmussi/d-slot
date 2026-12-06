@@ -79,6 +79,21 @@ internal object RetroArchRemote {
         return DatagramPacket(bytes, bytes.size, LOCAL, PORT)
     }
 
+    /** True when some app holds the command port (a RetroArch with
+     *  Network Commands on): the port can't be taken while it is held.
+     *  Only asked once RetroArch has failed to answer. */
+    fun portHeld(): Boolean = try {
+        DatagramSocket(null).use { socket ->
+            socket.reuseAddress = false
+            socket.bind(java.net.InetSocketAddress(InetAddress.getByAddress(byteArrayOf(0, 0, 0, 0)), PORT))
+        }
+        false
+    } catch (_: java.net.BindException) {
+        true
+    } catch (_: Exception) {
+        false
+    }
+
     /** Sends one command; false when it could not even be sent. */
     fun send(command: String): Boolean = try {
         DatagramSocket().use { it.send(packet(command)) }

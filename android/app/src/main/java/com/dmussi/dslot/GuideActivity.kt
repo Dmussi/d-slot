@@ -478,6 +478,9 @@ class GuideActivity : Activity() {
         }
         val fixing = RetroArchLaunch.remoteFix(this)
         val last = RetroArchLaunch.remoteLast(this)
+        val build = try {
+            packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
+        } catch (_: Exception) { "" }
         controlsNote?.apply {
             visibility = if (link == Link.OFF) View.VISIBLE else View.GONE
             text = when {
@@ -485,9 +488,12 @@ class GuideActivity : Activity() {
                 last == null -> FIX_ON_NOTE
                 last.startsWith("!") -> "D-Slot couldn't make its settings file: ${last.drop(1)}. " +
                     "Turn on Settings > Network > Network Commands in RetroArch instead."
-                else -> "This game started with D-Slot's settings file ($last), but RetroArch hasn't " +
-                    "answered yet. D-Slot keeps trying. If RetroArch was already open, close it fully " +
-                    "(its own Quit) and start the game again."
+                portHeld -> "RetroArch is listening for commands but sent D-Slot no answer. The " +
+                    "buttons may still work: try Save state. (Started with $last, D-Slot " +
+                    "$build.)"
+                else -> "This game started with D-Slot's settings file ($last), but nothing is " +
+                    "listening for commands: RetroArch didn't turn them on from it. Close RetroArch " +
+                    "fully (its own Quit) and start the game again. (D-Slot $build.)"
             }
         }
         // Not answering: ask again in a while (a game still starting, or
@@ -500,10 +506,14 @@ class GuideActivity : Activity() {
         }
     }
 
+    /** While RetroArch isn't answering: whether anything holds its port. */
+    @Volatile private var portHeld = false
+
     private val recheck = Runnable {
         if (isDestroyed || tab != Tab.CONTROLS) return@Runnable
         background {
             val found = RetroArchRemote.version()
+            if (found == null) portHeld = RetroArchRemote.portHeld()
             main.post {
                 if (isDestroyed || tab != Tab.CONTROLS) return@post
                 if (found != null) showLink(Link.ON, "Connected to RetroArch $found")
