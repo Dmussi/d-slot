@@ -158,6 +158,9 @@ pub struct MosaicStyle {
     pub accent: u8,
     /// 0 Normal (a light ground), 1 Medium, 2 Dark.
     pub tone: u8,
+    /// The slot bar keeps its theme's colours under an accent (Bar Colour:
+    /// Theme); false, it takes the accent's.
+    pub theme_bar: bool,
 }
 
 /// The accents' names, hues (degrees) and how much colour they carry.
@@ -172,9 +175,11 @@ static STYLE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0
 impl MosaicStyle {
     pub fn bits(self) -> u32 {
         u32::from(self.drawing) | u32::from(self.accent) << 8 | u32::from(self.tone) << 16
+            | u32::from(self.theme_bar) << 24
     }
     pub fn from_bits(bits: u32) -> Self {
-        Self { drawing: bits as u8, accent: (bits >> 8) as u8, tone: (bits >> 16) as u8 }
+        Self { drawing: bits as u8, accent: (bits >> 8) as u8, tone: (bits >> 16) as u8,
+            theme_bar: bits >> 24 & 1 == 1 }
     }
 }
 
@@ -238,6 +243,56 @@ fn colours(shelf: usize, theme: MosaicTheme) -> Option<[[u8; 3]; 2]> {
             toned(hue, colour, style.tone)
         }
     })
+}
+
+/// The slot bar's plastic under a hue in a tone: the hue again, deeper
+/// than its ground so the bar stands off the wallpaper and holds the
+/// clock's ink.
+fn bar_toned(hue: f32, colour: f32, tone: u8) -> [u8; 3] {
+    match tone {
+        1 => hsl(hue, 0.40 * colour, 0.25),
+        2 => hsl(hue, 0.34 * colour, 0.24),
+        _ => hsl(hue, 0.46 * colour, 0.33),
+    }
+}
+
+/// The slot bar's colour under the style's accent, so the shelf reads as
+/// one colour scheme; None keeps the theme's bar (no accent, or Bar
+/// Colour: Theme).
+pub fn mosaic_bar() -> Option<[u8; 3]> {
+    let style = mosaic_style();
+    if style.accent == 0 || style.theme_bar { return None; }
+    let (_, hue, colour) = ACCENTS[(usize::from(style.accent) - 1).min(ACCENTS.len() - 1)];
+    Some(bar_toned(hue, colour, style.tone))
+}
+
+/// How far apart two colours are for reading (WCAG's contrast ratio).
+fn contrast(a: [u8; 3], b: [u8; 3]) -> f32 {
+    let light = |c: [u8; 3]| {
+        let [r, g, b] = c.map(|v| { let v = v as f32 / 255.0;
+            if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) } });
+        0.2126 * r + 0.7152 * g + 0.0722 * b
+    };
+    let (a, b) = (light(a), light(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+/// Whether the clock and the words on a bar of this colour are black
+/// (true) or white: whichever reads better.
+pub fn bar_takes_dark_ink(bar: [u8; 3]) -> bool {
+    contrast(bar, [0; 3]) > contrast(bar, [255; 3])
+}
+
+/// Draw::Ink's colours for a bar texture whose plastic is `body` bright
+/// (0..1), so that plastic comes out `bar` and its relief keeps its
+/// shading: paper is the bar's darkest, ink its brightest. A dark
+/// plastic's faint grain is not stretched past a mid one's.
+pub fn bar_ink_map(bar: [u8; 3], body: f32) -> ([f32; 3], [f32; 3]) {
+    let at = (body * 1.04).clamp(0.02, 1.0);
+    let bar = bar.map(|v| v as f32 / 255.0);
+    let slope = bar.map(|v| v / at.max(0.45));
+    let paper = [0, 1, 2].map(|i| (bar[i] - slope[i] * at).max(0.0));
+    (paper, [0, 1, 2].map(|i| paper[i] + slope[i]))
 }
 
 /// Shelf `shelf`'s ground colour in `theme`: the words over it turn dark
@@ -453,11 +508,47 @@ mod tests {
             assert!(luma(tones[0][0]) > luma(tones[1][0]) + 40 && luma(tones[1][0]) > luma(tones[2][0]) + 40);
             for [ground, line] in &tones { assert!(luma(*ground).abs_diff(luma(*line)) >= 25); }
         }
-        assert_eq!(MosaicStyle::from_bits(MosaicStyle { drawing: 3, accent: 6, tone: 2 }.bits()),
-            MosaicStyle { drawing: 3, accent: 6, tone: 2 });
+        for theme_bar in [false, true] {
+            let style = MosaicStyle { drawing: 3, accent: 6, tone: 2, theme_bar };
+            assert_eq!(MosaicStyle::from_bits(style.bits()), style);
+        }
         assert_eq!(MosaicStyle::from_bits(0), MosaicStyle::default());
         // A hue read back from a colour made of it.
         let (hue, colour) = hue_of(hsl(218.0, 0.78, 0.79));
         assert!((hue - 218.0).abs() < 3.0 && colour > 0.9, "{hue} {colour}");
+    }
+
+    #[test]
+    fn the_slot_bar_takes_the_accent_and_keeps_its_ink_readable() {
+        // The bar's colour is the accent's in every theme (Dark, Light,
+        // Original, OLED: toned() does not look at the theme), so nine
+        // accents by three tones is every case.
+        for (name, hue, colour) in ACCENTS {
+            for tone in 0..3 {
+                let bar = bar_toned(hue, colour, tone);
+                // The clock's ink as footer_ink has it: black or white.
+                let ink = if bar_takes_dark_ink(bar) { [0; 3] } else { [255; 3] };
+                assert!(contrast(bar, ink) >= 4.5, "{name} tone {tone}: {bar:?} {}", contrast(bar, ink));
+                // Apart from the wallpaper it sits on, and of its hue.
+                let [ground, _] = toned(hue, colour, tone);
+                assert!(contrast(bar, ground) >= 1.25, "{name} tone {tone}: {bar:?} on {ground:?}");
+                if colour > 0.5 {
+                    let turn = (hue_of(bar).0 - hue).rem_euclid(360.0);
+                    assert!(turn.min(360.0 - turn) < 4.0, "{name} tone {tone}");
+                }
+                // A bar's plastic, dark or light, comes out that colour;
+                // its shadows never brighter, its lights never darker.
+                for body in [0.12f32, 0.35, 0.6, 0.9] {
+                    let (paper, ink) = bar_ink_map(bar, body);
+                    for i in 0..3 {
+                        let at = paper[i] + (ink[i] - paper[i]) * body * 1.04;
+                        assert!((at * 255.0 - bar[i] as f32).abs() < 1.0, "{name} {body}");
+                        assert!(paper[i] >= 0.0 && paper[i] <= at + 1e-4 && ink[i] >= at - 1e-4);
+                    }
+                }
+            }
+        }
+        // No accent, or Bar Colour: Theme, keeps the theme's bar.
+        assert!(!MosaicStyle::default().theme_bar && contrast([0; 3], [255; 3]) > 20.9);
     }
 }

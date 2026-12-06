@@ -272,6 +272,19 @@ pub fn home_slot(family: usize, theme: usize) -> (&'static [u8], &'static [u8]) 
     (load(back, SLOT_W, SLOT_H, &B[t][i]), load(front, SLOT_W, SLOT_H, &F[t][i]))
 }
 
+/// How bright a console bar's plastic is (0..1, as Draw::Ink reads it):
+/// the middle value of its front. Read once per bar.
+pub fn home_slot_luma(family: usize, theme: usize) -> f32 {
+    static L: [[OnceLock<f32>; CONSOLE_SLOTS]; BAR_THEMES] = [const { [const { OnceLock::new() }; CONSOLE_SLOTS] }; BAR_THEMES];
+    let (t, i) = (theme.min(BAR_THEMES - 1), family.min(CONSOLE_SLOTS - 1));
+    *L[t][i].get_or_init(|| {
+        let mut lumas: Vec<u32> = home_slot(i, t).1.chunks_exact(4).filter(|p| p[3] == 255)
+            .map(|p| 299 * p[0] as u32 + 587 * p[1] as u32 + 114 * p[2] as u32).collect();
+        lumas.sort_unstable();
+        lumas.get(lumas.len() / 2).map_or(0.5, |l| *l as f32 / 255_000.0)
+    })
+}
+
 /// slot.'s own bar masters (back, front), dark or light, at 3x.
 pub fn slot_bar_png(light: bool) -> (&'static [u8], &'static [u8]) {
     if light { (SLOT_BACK_LIGHT_PNG, SLOT_FRONT_LIGHT_PNG) } else { (SLOT_BACK_DARK_PNG, SLOT_FRONT_DARK_PNG) }

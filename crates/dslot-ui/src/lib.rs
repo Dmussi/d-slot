@@ -11,7 +11,7 @@ pub use art::decode_png_bytes as decode_png;
 mod backdrop;
 pub mod mosaic;
 pub mod consoles;
-pub use mosaic::{blur_wallpaper, mosaic_ground, mosaic_native, mosaic_style, set_mosaic_style, MosaicLook, MosaicStyle, MosaicTheme, ACCENTS, MOSAIC_KEYS};
+pub use mosaic::{bar_ink_map, bar_takes_dark_ink, blur_wallpaper, mosaic_bar, mosaic_ground, mosaic_native, mosaic_style, set_mosaic_style, MosaicLook, MosaicStyle, MosaicTheme, ACCENTS, MOSAIC_KEYS};
 mod barcode;
 mod battery;
 mod board;
@@ -111,7 +111,7 @@ pub use net_switch::{
     NET_KNOB_Y, NET_SWITCH_H, NET_SWITCH_W,
 };
 pub use slot_chrome::{
-    draw_empty_slot, draw_empty_slot_closed, draw_empty_slot_with, draw_slot_name, draw_slot_title, draw_slot_title_scrolled, slot_title_travel, slot_title_top, draw_platform_name, ease, edge, housing, opening, recess,
+    bar_ink, set_bar_ink, draw_empty_slot, draw_empty_slot_closed, draw_empty_slot_with, draw_slot_name, draw_slot_title, draw_slot_title_scrolled, slot_title_travel, slot_title_top, draw_platform_name, ease, edge, housing, opening, recess,
     set_theme, CloserKind, SlotChrome, SlotCloser,
     ALERT_PX, LIP_H, MOUTH_H, MOUTH_W,
 };

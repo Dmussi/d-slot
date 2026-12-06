@@ -4,7 +4,8 @@ import android.content.Context
 
 /**
  * The Default wallpaper's style (Settings > Artwork): one drawing on every
- * shelf, a colour for it, and how dark it is. The native side draws it
+ * shelf, a colour for it, how dark it is, and whether the slot bar takes
+ * that colour too. The native side draws it
  * (dslot_ui::MosaicStyle); the choice is kept here.
  */
 internal object WallpaperStyle {
@@ -23,6 +24,9 @@ internal object WallpaperStyle {
 
     val TONES = listOf("Normal", "Medium", "Dark")
 
+    /** The slot bar under a wallpaper colour: that colour's, or its theme's own. */
+    val BARS = listOf("Wallpaper", "Theme")
+
     /** The Game Boy Color's drawing in its yellow, everywhere. */
     private const val DEFAULT_DRAWING = 3
     private const val DEFAULT_COLOUR = 1
@@ -32,11 +36,12 @@ internal object WallpaperStyle {
     fun drawing(context: Context) = prefs(context).getInt("drawing", DEFAULT_DRAWING).coerceIn(0, DRAWINGS.size - 1)
     fun colour(context: Context) = prefs(context).getInt("colour", DEFAULT_COLOUR).coerceIn(0, COLOURS.size - 1)
     fun tone(context: Context) = prefs(context).getInt("tone", 0).coerceIn(0, TONES.size - 1)
+    fun bar(context: Context) = prefs(context).getInt("bar", 0).coerceIn(0, BARS.size - 1)
 
     /** Hands the style to the native side: before its first frame, and
      *  (with `remake`) after a change. */
     fun apply(activity: MainActivity, remake: Boolean) {
-        activity.nativeSetWallpaperStyle(drawing(activity), colour(activity), tone(activity))
+        activity.nativeSetWallpaperStyle(drawing(activity), colour(activity), tone(activity), bar(activity))
         if (remake) activity.nativeReloadVisualAssets()
     }
 
