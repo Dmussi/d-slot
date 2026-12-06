@@ -2698,7 +2698,7 @@ class MainActivity : Activity() {
             if (isDestroyed || isFinishing) { ready.countDown(); return@runOnUiThread }
             try {
                 val dialog = SlotModalDialog(this, "SAVE FOLDER",
-                    "Your save folder has a different game save from where you left off in D-Slot",
+                    "Your save folder has a different game save from where you left off in D-Slot.",
                     onDismiss = { ready.countDown() })
                 dialog.addButton("USE THE FOLDER'S SAVE") {
                     selected.set(RetroArchStorage.FolderSaveChoice.USE_FOLDER)
@@ -4015,7 +4015,7 @@ class MainActivity : Activity() {
         if (isDestroyed || nativeIsPlaying()) return
         if (attempt >= 150) {
             SlotToast.makeText(this,
-                "Couldn't sign out. Restart D-Slot",
+                "Couldn't sign out. Restart D-Slot.",
                 Toast.LENGTH_LONG).show()
             return
         }
@@ -4828,7 +4828,7 @@ class MainActivity : Activity() {
                     append("Copied $moved file${if (moved == 1) "" else "s"} to the folder.")
                     if (result.replaced > 0) append(" The folder's old copies were kept as .before-transfer files.")
                     if (result.kept > 0) append(" The folder's ${noun}s were kept; D-Slot's are beside them as .slot files.")
-                    if (result.failed > 0) append(" ${result.failed} couldn't be copied and stay in D-Slot")
+                    if (result.failed > 0) append(" ${result.failed} couldn't be copied and stay in D-Slot.")
                 }
             }
             uiHandler.post { SlotToast.makeText(this, text, Toast.LENGTH_LONG).show() }
@@ -4847,7 +4847,7 @@ class MainActivity : Activity() {
             try {
                 val dialog = SlotModalDialog(this, "${noun.uppercase()} ALREADY IN THIS FOLDER",
                     "$games game${if (games == 1) " has" else "s have"} different $noun in this folder " +
-                        "than in D-Slot Which should the folder keep? The other copy is kept beside it.",
+                        "than in D-Slot. Which should the folder keep? The other copy is kept beside it.",
                     onDismiss = { ready.countDown() })
                 dialog.addButton("KEEP D-SLOT ${noun.uppercase()}") {
                     keepSlot.set(true)

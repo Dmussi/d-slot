@@ -252,7 +252,9 @@ class GuideActivity : Activity() {
             val intent = Intent(activity, GuideActivity::class.java)
                 .putExtra(EXTRA_GAME, game)
                 .putExtra(EXTRA_KEY, keyOf(game))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+                // One guide task, replaced by the next game's guide: a new task
+                // each time piled up a WebView per game played.
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
             val second = secondDisplay(activity)
             try {
                 if (second != null) {

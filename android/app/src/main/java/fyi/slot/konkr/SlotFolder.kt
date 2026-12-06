@@ -316,7 +316,7 @@ internal class SlotFolder(private val activity: MainActivity) {
             }
         }
         try {
-            SlotToast.makeText(activity, "Pick or create a folder named D-Slot",
+            SlotToast.makeText(activity, "Pick or create an empty folder, such as D-Slot.",
                 Toast.LENGTH_LONG).show()
             @Suppress("DEPRECATION")
             activity.startActivityForResult(intent, REQUEST)
@@ -393,7 +393,7 @@ internal class SlotFolder(private val activity: MainActivity) {
                 if (json.optInt("format", 1) > FORMAT) {
                     // Scenario A8: written by a newer slot.
                     clearPreparation()
-                    ui { activity.nativeExternalReturn(); toast("This D-Slot folder comes from a newer D-Slot Update D-Slot first.") }
+                    ui { activity.nativeExternalReturn(); toast("This D-Slot folder comes from a newer D-Slot. Update D-Slot first.") }
                     return
                 }
                 val ours = prefs.getString(ENV, null) == json.optString("env")

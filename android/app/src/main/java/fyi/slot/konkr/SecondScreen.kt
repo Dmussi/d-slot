@@ -69,7 +69,13 @@ internal class SecondScreen(
         val display = secondDisplay() ?: return
         panel = try {
             Panel(activity, display) { cart -> GuideActivity.open(activity, SecondScreenArt.gameName(cart.uri)) }
-                .also { it.show() }
+                .also { made ->
+                    // Android dismisses a presentation itself when its display
+                    // goes or changes: it is made again at the next poll, not
+                    // kept with its loader shut down.
+                    made.setOnDismissListener { if (panel === made) { panel = null; shown = null } }
+                    made.show()
+                }
         } catch (error: WindowManager.InvalidDisplayException) {
             SlotLog.e(TAG, "Second display went away", error); null
         } catch (error: Exception) {

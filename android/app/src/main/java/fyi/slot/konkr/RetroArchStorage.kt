@@ -1492,7 +1492,7 @@ internal object RetroArchStorage {
             val links = readLinks(context, target).filterKeys { it in present }.toMutableMap()
             val suffix = ManualStateLinks.slotFor(links, present) { s ->
                 dir.read(target.stem + s)?.let { ManualStateLinks.hash(it) } == links[s]?.hash
-            } ?: error("RetroArch's 10 manual slots hold states D-Slot did not make; Polaroid kept in D-Slot")
+            } ?: error("RetroArch's 10 manual slots hold states D-Slot did not make; Polaroid kept in D-Slot.")
             val name = target.stem + suffix
             dir.write(name, compressed)
             // RetroArch shows <state>.png as the slot's picture.

@@ -309,7 +309,8 @@ internal object AppStore {
     private const val INSTALLED = "Installed"
     private const val UPDATES = "Updates"
     private var listed: List<StoreApp> = emptyList()
-    private val found = HashMap<String, StoreRelease>()
+    /** Written by the worker's update check, read on the UI thread. */
+    private val found = java.util.concurrent.ConcurrentHashMap<String, StoreRelease>()
 
     /** Library > Get Apps. [onClose] when its last window closes. */
     fun openWindow(activity: Activity, onClose: () -> Unit) {
