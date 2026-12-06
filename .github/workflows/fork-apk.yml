@@ -1,7 +1,7 @@
-name: slot. fork APK (side by side)
+name: D-Slot APK
 
 # Dmussi fork: builds an installable ARM64 APK that sits beside the official
-# slot. (package fyi.slot.konkr.diag) without the original repo's signing
+# slot. as D-Slot (package com.dmussi.dslot) without the original repo's signing
 # key. It carries no built-in cores: like ES-DE, every system plays in the
 # player's RetroArch or a standalone emulator (Library > Emulators).
 #
@@ -105,6 +105,9 @@ jobs:
         run: |
           set -euo pipefail
           if [ -n "$FORK_KEYSTORE_BASE64" ]; then
+            # A pasted secret often brings a space or line break along.
+            FORK_KEYSTORE_PASSWORD="$(printf '%s' "$FORK_KEYSTORE_PASSWORD" | tr -d '[:space:]')"
+            FORK_KEY_ALIAS="$(printf '%s' "$FORK_KEY_ALIAS" | tr -d '[:space:]')"
             export SLOT_SIGNING_STORE_FILE="$RUNNER_TEMP/fork-signing.jks"
             (umask 077; printf '%s' "$FORK_KEYSTORE_BASE64" | base64 -d > "$SLOT_SIGNING_STORE_FILE")
             export SLOT_SIGNING_STORE_PASSWORD="$FORK_KEYSTORE_PASSWORD"
@@ -129,10 +132,10 @@ jobs:
             exit 1
           fi
           APK=android/app/build/outputs/apk/debug/app-debug.apk
-          "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='fyi.slot.konkr.diag'"
-          mv "$APK" "$RUNNER_TEMP/slot-fork-${VERSION_NAME}.apk"
+          "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='com.dmussi.dslot'"
+          mv "$APK" "$RUNNER_TEMP/D-Slot-${VERSION_NAME}.apk"
       - uses: actions/upload-artifact@v6
         with:
-          name: slot-fork-${{ env.VERSION_NAME }}-arm64
-          path: ${{ runner.temp }}/slot-fork-${{ env.VERSION_NAME }}.apk
+          name: D-Slot-${{ env.VERSION_NAME }}-arm64
+          path: ${{ runner.temp }}/D-Slot-${{ env.VERSION_NAME }}.apk
           if-no-files-found: error
