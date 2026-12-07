@@ -30,6 +30,8 @@ internal object RetroAchievements {
     private const val BASE = "https://retroachievements.org/API/"
     private const val PAGE = 500
     private const val MAX_PAGES = 6
+    /** A system's list of games with achievements is asked for again after this. */
+    private const val GAME_LIST_MS = 7L * 24 * 60 * 60 * 1000
 
     /** A game the account has unlocked something in (or only opened). */
     data class Game(val id: Int, val title: String, val console: Int, val earned: Int, val total: Int,
@@ -159,16 +161,77 @@ internal object RetroAchievements {
      *  Pokemon Emerald Version). Null when the account has nothing in it. */
     fun progressFor(snapshot: Snapshot, console: Int?, title: String): Game? {
         if (console == null) return null
+        return pick(snapshot.progress.filter { it.console == console }, title) { it.title }
+    }
+
+    /** The one of `games` that `title` names, by the rule above. */
+    fun <T> pick(games: List<T>, title: String, titleOf: (T) -> String): T? {
         val want = normal(title)
         if (want.length < 3) return null
-        val games = snapshot.progress.filter { it.console == console }
         // A set's title may name its games side by side: "A | B".
-        fun names(game: Game) = game.title.split('|').map { normal(it) }.filter { it.isNotEmpty() }
+        fun names(game: T) = titleOf(game).split('|').map { normal(it) }.filter { it.isNotEmpty() }
         games.firstOrNull { want in names(it) }?.let { return it }
         if (want.length < 6) return null
         val near = games.filter { game -> names(game).any { it.startsWith(want) || (it.length >= 6 && want.startsWith(it)) } }
         return near.singleOrNull()
     }
+
+    // -----------------------------------------------------------------
+    // One game's achievements, for the tracker beside a game (GuideActivity).
+
+    data class Achievement(val id: Int, val title: String, val description: String, val points: Int,
+                           val order: Int, val earned: Boolean, val hardcore: Boolean)
+
+    data class GameProgress(val id: Int, val title: String, val achievements: List<Achievement>) {
+        val earned get() = achievements.count { it.earned }
+        val points get() = achievements.filter { it.earned }.sumOf { it.points }
+        val allPoints get() = achievements.sumOf { it.points }
+        /** What is left first, each part in the set's own order. */
+        val listed get() = achievements.sortedWith(compareBy({ it.earned }, { it.order }, { it.id }))
+    }
+
+    /** API_GetGameInfoAndUserProgress's reply; null when it isn't a game's. */
+    fun parseGame(body: String): GameProgress? {
+        val json = try { JSONObject(body) } catch (_: Exception) { return null }
+        if (!json.has("ID") || json.optInt("ID") <= 0) return null
+        val list = ArrayList<Achievement>()
+        // By achievement id; an empty set comes as an empty array.
+        val byId = json.optJSONObject("Achievements")
+        if (byId != null) for (id in byId.keys()) {
+            val one = byId.optJSONObject(id) ?: continue
+            fun date(name: String) = if (one.isNull(name)) "" else one.optString(name)
+            val hardcore = date("DateEarnedHardcore").isNotBlank()
+            list.add(Achievement(one.optInt("ID"), one.optString("Title"), one.optString("Description"),
+                one.optInt("Points"), one.optInt("DisplayOrder"), hardcore || date("DateEarned").isNotBlank(), hardcore))
+        }
+        return GameProgress(json.optInt("ID"), json.optString("Title"), list)
+    }
+
+    /** API_GetGameList's reply: each game with achievements, id to title. */
+    fun parseGameList(body: String): List<Pair<Int, String>> {
+        val json = try { JSONArray(body) } catch (_: Exception) { return emptyList() }
+        return (0 until json.length()).mapNotNull { json.optJSONObject(it) }
+            .filter { it.optInt("ID") > 0 && it.optInt("NumAchievements", 1) > 0 }
+            .map { it.optInt("ID") to it.optString("Title") }
+    }
+
+    fun encodeGameList(games: List<Pair<Int, String>>, fetched: Long): String {
+        val list = JSONArray()
+        for ((id, title) in games) list.put(JSONObject().put("id", id).put("title", title))
+        return JSONObject().put("fetched", fetched).put("games", list).toString()
+    }
+
+    fun decodeGameList(text: String): Pair<Long, List<Pair<Int, String>>>? {
+        val json = try { JSONObject(text) } catch (_: Exception) { return null }
+        val list = json.optJSONArray("games") ?: return null
+        return json.optLong("fetched") to (0 until list.length()).mapNotNull { list.optJSONObject(it) }
+            .map { it.optInt("id") to it.optString("title") }
+    }
+
+    /** "12 of 45 unlocked · 120 of 400 points". */
+    fun summary(game: GameProgress): String =
+        if (game.achievements.isEmpty()) "No achievements for this game yet."
+        else "${game.earned} of ${game.achievements.size} unlocked \u00b7 ${game.points} of ${game.allPoints} points"
 
     /** "Achievements: 12 of 45", with its award when there is one. */
     fun line(game: Game): String {
@@ -229,6 +292,57 @@ internal object RetroAchievements {
         }
     } catch (_: Exception) {
         Answer.Refused("Couldn't reach RetroAchievements.")
+    }
+
+    /** What the tracker shows for a game. */
+    sealed class Tracked {
+        object NoAccount : Tracked()
+        /** RetroAchievements has no set under this game's name and system. */
+        object NoGame : Tracked()
+        data class Failed(val why: String) : Tracked()
+        data class Ok(val game: GameProgress) : Tracked()
+    }
+
+    /** RetroAchievements' id of a library game: from the account's own
+     *  progress when it has played it, else from the system's list of games
+     *  with achievements (kept a week in ra-games-<console>.json). */
+    private fun gameId(dir: File, user: String, key: String, console: Int, title: String, now: Long): Int? {
+        cached(dir)?.let { progressFor(it, console, title) }?.let { return it.id }
+        val file = File(dir, "ra-games-$console.json")
+        val kept = try { if (file.isFile) decodeGameList(file.readText(Charsets.UTF_8)) else null } catch (_: Exception) { null }
+        val games = if (kept != null && now - kept.first in 0..GAME_LIST_MS) kept.second else {
+            val (code, body) = get("API_GetGameList.php", user, key, "&i=$console&f=1")
+            if (code != 200) throw java.io.IOException("HTTP $code")
+            parseGameList(body).also { list ->
+                if (list.isNotEmpty()) try {
+                    val temp = File(dir, "${file.name}.tmp")
+                    temp.writeText(encodeGameList(list, now), Charsets.UTF_8)
+                    if (!temp.renameTo(file)) temp.delete()
+                } catch (_: Exception) { }
+            }
+        }
+        return pick(games, title) { it.second }?.first
+    }
+
+    /** The game's achievements and which the account has (network: never
+     *  on the UI thread). */
+    fun track(context: Context, platform: String, title: String): Tracked {
+        val (user, key) = login(context) ?: return Tracked.NoAccount
+        val console = Systems.retroAchievementsId(platform) ?: return Tracked.NoGame
+        return try {
+            val id = gameId(context.filesDir, user, key, console, title, System.currentTimeMillis())
+                ?: return Tracked.NoGame
+            val (code, body) = get("API_GetGameInfoAndUserProgress.php", user, key, "&g=$id")
+            val game = if (code == 200) parseGame(body) else null
+            when {
+                code == 401 || code == 403 -> Tracked.Failed("RetroAchievements refused the account. Check it in Edit Profile.")
+                code == 429 -> Tracked.Failed("RetroAchievements is busy. Trying again shortly.")
+                game == null -> Tracked.Failed("RetroAchievements answered HTTP $code.")
+                else -> Tracked.Ok(game)
+            }
+        } catch (_: Exception) {
+            Tracked.Failed("Couldn't reach RetroAchievements.")
+        }
     }
 
     // -----------------------------------------------------------------

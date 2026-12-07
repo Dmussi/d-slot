@@ -101,9 +101,9 @@ class GuideActivity : Activity() {
     private var onSecondScreen = false
     /** Opened with a game sent to an emulator (closed when D-Slot is back). */
     private var besideGame = false
-    /** Beside a game: the tabs over the guide (Guide, Game, and Controls
-     *  for a game in RetroArch), and the game they are about. */
-    private enum class Tab { GUIDE, GAME, CONTROLS }
+    /** Beside a game: the tabs over the guide (Guide, Game, Achievements,
+     *  and Controls for a game in RetroArch), and the game they are about. */
+    private enum class Tab { GUIDE, GAME, CONTROLS, ACHIEVEMENTS }
     private var tab = Tab.GUIDE
     private var gameUri = ""
     private var gamePlatform = ""
@@ -113,6 +113,7 @@ class GuideActivity : Activity() {
     private var guidePane: View? = null
     private var gamePane: View? = null
     private var controlsPane: View? = null
+    private var achievementsPane: View? = null
     private var controlsStatus: TextView? = null
     private val tabButtons = HashMap<Tab, TextView>()
     private var pad = 0
@@ -214,6 +215,7 @@ class GuideActivity : Activity() {
                     ViewGroup.LayoutParams.WRAP_CONTENT))
                 panes.addView(guide, fill())
                 makeGamePane().also { gamePane = it; panes.addView(it, fill()) }
+                makeAchievementsPane().also { achievementsPane = it; panes.addView(it, fill()) }
                 if (inRetroArch) makeControlsPane().also { controlsPane = it; panes.addView(it, fill()) }
                 addView(panes, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
             } else {
@@ -267,10 +269,12 @@ class GuideActivity : Activity() {
             setPadding(inset, inset, inset, inset)
         }
         val tabs = listOfNotNull(Tab.GAME to "Game", Tab.GUIDE to "Guide",
-            (Tab.CONTROLS to "Controls").takeIf { inRetroArch })
+            Tab.ACHIEVEMENTS to "Achievements", (Tab.CONTROLS to "Controls").takeIf { inRetroArch })
         for ((which, label) in tabs) {
-            val view = text(15f, DSlotUi.muted).apply {
+            // Four tabs share the strip: a little smaller, on one line.
+            val view = text(if (tabs.size > 3) 13.5f else 15f, DSlotUi.muted).apply {
                 text = label
+                maxLines = 1
                 gravity = Gravity.CENTER
                 minHeight = DSlotUi.dp(this@GuideActivity, 42)
                 setOnClickListener { showTab(which) }
@@ -290,6 +294,7 @@ class GuideActivity : Activity() {
         guidePane?.visibility = if (next == Tab.GUIDE) View.VISIBLE else View.GONE
         gamePane?.visibility = if (next == Tab.GAME) View.VISIBLE else View.GONE
         controlsPane?.visibility = if (next == Tab.CONTROLS) View.VISIBLE else View.GONE
+        achievementsPane?.visibility = if (next == Tab.ACHIEVEMENTS) View.VISIBLE else View.GONE
         for ((which, view) in tabButtons) {
             view.setTextColor(if (which == next) DSlotUi.accent else DSlotUi.muted)
             view.background = if (which == next) rounded(RAISED, 12) else null
@@ -299,6 +304,132 @@ class GuideActivity : Activity() {
             Tab.GUIDE -> startGuide()
             Tab.GAME -> fillGame()
             Tab.CONTROLS -> checkRetroArch()
+            Tab.ACHIEVEMENTS -> loadAchievements()
+        }
+    }
+
+    private var achievementsSummary: TextView? = null
+    private var achievementsNote: TextView? = null
+    private var achievementsList: LinearLayout? = null
+    @Volatile private var achievementsAsking = false
+
+    /** The Achievements tab: the game's RetroAchievements set and which of
+     *  it the player's account has, asked again every minute while the tab
+     *  is up, so an unlock in the game shows here (RetroAchievements.track). */
+    private fun makeAchievementsPane(): View {
+        val summary = text(16f, DSlotUi.ink).apply { text = "Looking…" }
+        val note = text(12.5f, DSlotUi.muted).apply {
+            setLineSpacing(0f, 1.15f)
+            setPadding(0, pad, 0, 0)
+            visibility = View.GONE
+        }
+        achievementsSummary = summary
+        achievementsNote = note
+        val status = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(DSlotUi.surface, 16)
+            setPadding(pad * 3, pad * 2, pad * 3, pad * 2)
+            addView(summary)
+            addView(note)
+        }
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        achievementsList = list
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad * 2, pad, pad * 2, pad * 2)
+            addView(status)
+            addView(list)
+        }
+        return ScrollView(this).apply { addView(column); visibility = View.GONE }
+    }
+
+    private val achievementsAgain = Runnable { if (!isDestroyed && tab == Tab.ACHIEVEMENTS) loadAchievements() }
+
+    private fun loadAchievements() {
+        main.removeCallbacks(achievementsAgain)
+        if (achievementsAsking) return
+        achievementsAsking = true
+        val app = applicationContext
+        val platform = gamePlatform
+        val title = game
+        Thread({
+            val tracked = try { RetroAchievements.track(app, platform, title) }
+                catch (_: Exception) { RetroAchievements.Tracked.Failed("Couldn't reach RetroAchievements.") }
+            achievementsAsking = false
+            main.post {
+                if (isDestroyed) return@post
+                showAchievements(tracked)
+                // With an account and a game there is something to follow.
+                if (tab == Tab.ACHIEVEMENTS && (tracked is RetroAchievements.Tracked.Ok ||
+                        tracked is RetroAchievements.Tracked.Failed)) {
+                    main.postDelayed(achievementsAgain, 60_000L)
+                }
+            }
+        }, "slot-achievements").start()
+    }
+
+    private fun showAchievements(tracked: RetroAchievements.Tracked) {
+        val summary = achievementsSummary ?: return
+        val note = achievementsNote ?: return
+        val list = achievementsList ?: return
+        fun say(headline: String, more: String) {
+            summary.text = headline
+            note.text = more
+            note.visibility = if (more.isBlank()) View.GONE else View.VISIBLE
+        }
+        when (tracked) {
+            is RetroAchievements.Tracked.NoAccount -> {
+                list.removeAllViews()
+                say("No RetroAchievements account yet", "Add yours in D-Slot: the systems page, PROFILE, " +
+                    "EDIT PROFILE. Achievements are still earned in the emulator, signed in there too.")
+            }
+            is RetroAchievements.Tracked.NoGame -> {
+                list.removeAllViews()
+                say("No achievements found for this game", "RetroAchievements has no set under this " +
+                    "game's name and system, or the names are too different to match.")
+            }
+            // What was shown stays: the next look may get through.
+            is RetroAchievements.Tracked.Failed -> say(
+                if (list.childCount == 0) "RetroAchievements didn't answer" else summary.text.toString(), tracked.why)
+            is RetroAchievements.Tracked.Ok -> {
+                say(RetroAchievements.summary(tracked.game), "")
+                list.removeAllViews()
+                for (one in tracked.game.listed) list.addView(achievementRow(one),
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = pad })
+            }
+        }
+    }
+
+    /** One achievement: a mark, its name and what it asks, its points. */
+    private fun achievementRow(one: RetroAchievements.Achievement): View {
+        val ink = if (one.earned) DSlotUi.muted else DSlotUi.ink
+        val mark = text(15f, if (one.earned) DSlotUi.accent else DSlotUi.rule).apply {
+            text = if (one.earned) "✓" else "○"
+            gravity = Gravity.CENTER
+        }
+        val words = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(text(14f, ink).apply { text = one.title })
+            if (one.description.isNotBlank()) addView(text(12f, DSlotUi.muted).apply {
+                text = one.description
+                setLineSpacing(0f, 1.1f)
+            })
+        }
+        val points = text(13f, if (one.earned) DSlotUi.accent else DSlotUi.muted).apply {
+            text = one.points.toString()
+            gravity = Gravity.CENTER
+        }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = rounded(DSlotUi.surface, 14)
+            setPadding(pad * 2, pad * 2, pad * 3, pad * 2)
+            val side = DSlotUi.dp(this@GuideActivity, 28)
+            addView(mark, LinearLayout.LayoutParams(side, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = pad })
+            addView(words, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(points, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = pad * 2 })
         }
     }
 
@@ -1115,6 +1246,7 @@ class GuideActivity : Activity() {
 
     override fun onDestroy() {
         if (current?.get() === this) current = null
+        main.removeCallbacks(achievementsAgain)
         ++opening
         job = null
         if (::store.isInitialized) {

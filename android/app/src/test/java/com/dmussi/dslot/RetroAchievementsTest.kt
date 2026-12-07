@@ -82,6 +82,38 @@ class RetroAchievementsTest {
         assertNull(RetroAchievements.progressFor(account, 1, "Streets of Rage"))
     }
 
+    @Test fun aGamesAchievementsListWhatIsLeftFirst() {
+        val game = RetroAchievements.parseGame("""{"ID":1,"Title":"Sonic the Hedgehog","NumAchievements":3,
+            "Achievements":{
+              "9":{"ID":9,"Title":"That Was Easy","Description":"Complete the first act","Points":3,
+                   "DisplayOrder":1,"DateEarned":"2016-03-12 17:47:29","DateEarnedHardcore":"2016-03-12 17:47:29"},
+              "10":{"ID":10,"Title":"Ring Hog","Description":"Collect 100 rings","Points":5,"DisplayOrder":2},
+              "11":{"ID":11,"Title":"Soft","Description":"x","Points":10,"DisplayOrder":3,
+                   "DateEarned":"2020-01-01 00:00:00","DateEarnedHardcore":null}}}""")!!
+        assert(game.id == 1 && game.achievements.size == 3)
+        assertEquals(listOf("Ring Hog", "That Was Easy", "Soft"), game.listed.map { it.title })
+        assertEquals(listOf(false, true, true), game.listed.map { it.earned })
+        assertEquals(listOf(false, true, false), game.listed.map { it.hardcore })
+        assertEquals("2 of 3 unlocked \u00b7 13 of 18 points", RetroAchievements.summary(game))
+        // A game without a set yet, and a reply that isn't a game.
+        val none = RetroAchievements.parseGame("""{"ID":7,"Title":"New","Achievements":[]}""")!!
+        assertEquals("No achievements for this game yet.", RetroAchievements.summary(none))
+        assertNull(RetroAchievements.parseGame("""{"message":"Unauthenticated."}"""))
+    }
+
+    @Test fun aSystemsGameListFindsAGameNeverPlayed() {
+        val games = RetroAchievements.parseGameList("""[
+            {"Title":"Advanced Busterhawk: Gley Lancer","ID":3684,"ConsoleID":1,"NumAchievements":44},
+            {"Title":"Valkyrie Profile","ID":11255,"ConsoleID":12,"NumAchievements":90},
+            {"Title":"Empty","ID":5,"ConsoleID":12,"NumAchievements":0}]""")
+        assertEquals(listOf(3684 to "Advanced Busterhawk: Gley Lancer", 11255 to "Valkyrie Profile"), games)
+        assertEquals(11255, RetroAchievements.pick(games, "Valkyrie Profile (USA) (Disc 1)") { it.second }?.first)
+        assertNull(RetroAchievements.pick(games, "Star Ocean") { it.second })
+        // Kept for a week with its date.
+        assertEquals(42L to games, RetroAchievements.decodeGameList(RetroAchievements.encodeGameList(games, 42L)))
+        assertEquals(emptyList<Pair<Int, String>>(), RetroAchievements.parseGameList("{}"))
+    }
+
     @Test fun theLineSaysHowFar() {
         assertEquals("Achievements: 36 of 36 (mastered)",
             RetroAchievements.line(RetroAchievements.Game(1, "Sonic", 1, 36, 36, "mastered")))
