@@ -181,6 +181,21 @@ impl Settings {
             tone, theme_bar: self.theme_bar,
         }
     }
+    /// Every shelf shows Theme's wallpaper again: the shelves' own, and
+    /// their looks, are let go. True when there were any.
+    pub fn clear_shelf_wallpapers(&mut self) -> bool {
+        let any = !self.wallpaper_shelves.is_empty() || !self.wallpaper_shelf_looks.is_empty();
+        self.wallpaper_shelves.clear();
+        self.wallpaper_shelf_looks.clear();
+        any
+    }
+    /// Once, on the first start with the Theme page: see
+    /// `theme_wallpaper_everywhere`.
+    pub fn follow_theme_wallpaper_once(&mut self) {
+        if self.theme_wallpaper_everywhere { return; }
+        self.theme_wallpaper_everywhere = true;
+        self.clear_shelf_wallpapers();
+    }
     /// Android's choice from before the Theme page (WallpaperStyle.kt),
     /// taken over once: its Medium tone becomes the Medium mode.
     pub fn adopt_android_style(&mut self, style: dslot_ui::MosaicStyle) -> bool {
@@ -911,6 +926,11 @@ pub struct Settings {
     /// The slot bar keeps its theme's colours under an accent.
     #[serde(default)]
     pub theme_bar: bool,
+    /// The shelves' own wallpapers from before the Theme page were let go
+    /// once, so every shelf shows Theme's (Dmussi 2026-12-06: the GBA, GB
+    /// and GBC shelves kept old ones and ignored it).
+    #[serde(default)]
+    pub theme_wallpaper_everywhere: bool,
     /// Interface > 3.0 Test Shelf (3.0.0-cartes1): the 3.0 systems' carts
     /// on a shelf of their own, to put in and take out without a game.
     #[serde(default)]
@@ -1140,6 +1160,7 @@ impl Default for Settings {
             wallpaper_tint: WallpaperTint::Off, appearance: Appearance::Dark,
             show_recents: false, show_titles: false, shelves_grid: false, shelves_off: false, shelves_row: true, shelf_view: ShelfView::Carousel,
             style_set: false, mosaic_accent: 0, mosaic_drawing: 0, theme_medium: false, theme_bar: false,
+            theme_wallpaper_everywhere: true,
             test_shelf: false, touchscreen: true, home_bezel_three_two: false,
             pokemini_lcd_filter: 0,
             no_sprite_limit_sms: false, no_sprite_limit_gg: false, ngp_language: 0,
@@ -2896,6 +2917,14 @@ mod tests {
         s.mosaic_accent = 5;
         assert!(!s.adopt_android_style(android));
         assert_eq!(s.mosaic_accent, 5);
+        // Shelves' own wallpapers from before the page are let go once;
+        // one chosen since (Wallpaper Options) stays.
+        let mut old: Settings = serde_json::from_str(r#"{"wallpaper_shelves":{"GBA":"none","GBC":"slot"}}"#).unwrap();
+        old.follow_theme_wallpaper_once();
+        assert!(old.wallpaper_shelves.is_empty() && old.theme_wallpaper_everywhere);
+        old.wallpaper_shelves.insert("GB".into(), WallpaperPick::Slot);
+        old.follow_theme_wallpaper_once();
+        assert_eq!(old.wallpaper_shelves.len(), 1);
         // It survives a save, and settings from before it read as not chosen.
         let back: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
         assert!(back.style_set && back.mosaic_accent == 5 && back.theme_medium);

@@ -1436,6 +1436,7 @@ impl Engine {
         settings.bezels_3_2_by_room(size);
         settings.bezels_3_2_2_by_room(size);
         crate::settings::CoreExtras::store(&settings);
+        settings.follow_theme_wallpaper_once();
         // Theme's wallpaper style before the first wallpapers are made:
         // the one kept, or Android's from before the Theme page (taken
         // over for good on the first frame, adopt_android_style).
@@ -3835,10 +3836,16 @@ impl Engine {
                 self.settings.step_theme_mode(right);
                 self.apply_appearance();
             }
-            // General's wallpaper; a shelf's own is in Wallpaper Options.
+            // The wallpaper of every shelf: one a shelf had of its own
+            // (Wallpaper Options) is let go, or the shelf would ignore it.
             Some(83) => {
                 self.wallpaper_edit = None;
+                let had = self.settings.clear_shelf_wallpapers();
                 self.cycle_edited_wallpaper(right);
+                if had {
+                    let root = Self::recents_root();
+                    self.reload_shelf_wallpapers(root.as_deref());
+                }
             }
             Some(ACCENT_ROW) => {
                 let n = dslot_ui::ACCENTS.len() as u8 + 1;
