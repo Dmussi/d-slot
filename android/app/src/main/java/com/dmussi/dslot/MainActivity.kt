@@ -1081,13 +1081,15 @@ class MainActivity : Activity() {
             // Its portable name, for its backlog status; its RetroAchievements line.
             val gameName = try { GameKeys.name(uri) } catch (error: Exception) { null }
             val achievements = try { RetroAchievements.lineFor(filesDir, platform, title) } catch (error: Exception) { null }
+            // The discs of a game on several, found beside the cart's.
+            val discs = try { Discs.siblings(this, Uri.parse(uri)).map { it.first } } catch (error: Exception) { emptyList() }
             runOnUiThread {
                 if (isDestroyed || isFinishing || key == null) {
                     nativeExternalReturn()
                     return@runOnUiThread
                 }
                 try {
-                    RetroArchLaunch.openLaunchWith(this@MainActivity, platform, title, key, gameName, achievements, onScrape = {
+                    RetroArchLaunch.openLaunchWith(this@MainActivity, platform, title, key, gameName, achievements, discs, onScrape = {
                         try {
                             GameScrape.open(this@MainActivity, uri, platform, title, { scraped ->
                                 autoLabelUpdates.add(scraped)
@@ -1784,10 +1786,13 @@ class MainActivity : Activity() {
                 val system = RetroArchLaunch.SYSTEM_NAMES.firstOrNull { it.first == platform }?.second.orEmpty()
                 val sent = java.util.concurrent.CountDownLatch(1)
                 var problem: String? = null
+                // A game on several discs: the disc LAUNCH WITH chose.
+                val (discSource, discName) = try { Discs.toLaunch(this@MainActivity, source, name, launchKey) }
+                    catch (_: Exception) { source to name }
                 runOnUiThread {
                     if (guideBeside) GuideActivity.open(this@MainActivity, game, system, besideGame = true,
                         uri = rawUri, platform = platform, retroArch = inRetroArch, tab = besideTab)
-                    problem = RetroArchLaunch.launch(this@MainActivity, source, name, platform, core, launchKey)
+                    problem = RetroArchLaunch.launch(this@MainActivity, discSource, discName, platform, core, launchKey)
                     // The cart stays in while the game plays elsewhere,
                     // and ejects on the shelf when D-Slot comes back.
                     if (problem == null) {

@@ -215,8 +215,19 @@ class SystemsTest {
         assertEquals(setOf("FF7 (USA).m3u", "FF7 2 (USA).chd", "Other.cue"),
             Systems.withoutPlaylistDiscs(listOf("FF7 (USA).m3u", "FF7 (USA) (Disc 1).chd", "FF7 (USA) (Disc 2).CHD",
                 "FF7 2 (USA).chd", "Other.cue")))
-        assertEquals(setOf("A (Disc 1).cue", "A (Disc 2).cue"),
+        // Without a playlist a game on several discs is its first disc
+        // alone; another form of it, or another game, is its own cart.
+        assertEquals(setOf("A (Disc 1).cue"),
             Systems.withoutPlaylistDiscs(listOf("A (Disc 1).cue", "A (Disc 2).cue")))
+        assertEquals(setOf("Valkyrie Profile (USA) (Disc 1).chd", "Valkyrie Profile (USA) (Disc 1).cue",
+            "Valkyrie Profile 2 (USA).chd", "B (Europe) (Disc 2 of 3).chd", "Solo [Disk 3].chd"),
+            Systems.withoutPlaylistDiscs(listOf("Valkyrie Profile (USA) (Disc 2).chd",
+                "Valkyrie Profile (USA) (Disc 1).chd", "Valkyrie Profile (USA) (Disc 1).cue",
+                "Valkyrie Profile 2 (USA).chd", "B (Europe) (Disc 3 of 3).chd", "B (Europe) (Disc 2 of 3).chd",
+                "Solo [Disk 3].chd")))
+        assertEquals("valkyrie profile (usa).chd" to 2, Systems.discOf("Valkyrie Profile (USA) (Disc 2).CHD"))
+        assertEquals("game (usa) (rev 1).cue" to 1, Systems.discOf("Game (USA) (CD1) (Rev 1).cue"))
+        assertEquals(null, Systems.discOf("Disc Station (Japan).chd"))
     }
 
     @Test fun ourOwnFoldersAreNeverSkippedByTheScan() {

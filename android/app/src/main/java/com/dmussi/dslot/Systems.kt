@@ -167,20 +167,38 @@ internal object Systems {
 
     private val DISC_TAG = Regex("^\\s*[(\\[]\\s*(disc|disk|cd)\\s*\\d", RegexOption.IGNORE_CASE)
 
-    /** The files of one folder without the discs a playlist there stands
-     *  for: "Game (USA) (Disc 2).chd" beside "Game (USA).m3u". */
+    private val DISC_PART = Regex("\\s*[(\\[]\\s*(?:disc|disk|cd)\\s*(\\d+)[^)\\]]*[)\\]]", RegexOption.IGNORE_CASE)
+
+    /** A numbered disc's game and number: "Game (USA) (Disc 2).chd" is
+     *  ("game (usa).chd", 2), the same game for each of its discs in that
+     *  form; null for a file that isn't one. */
+    fun discOf(name: String): Pair<String, Int>? {
+        val stem = name.substringBeforeLast('.')
+        val part = DISC_PART.find(stem) ?: return null
+        val number = part.groupValues[1].toIntOrNull() ?: return null
+        val rest = (stem.substring(0, part.range.first) + stem.substring(part.range.last + 1)).trim()
+        return (rest + "." + name.substringAfterLast('.', "")).lowercase(Locale.ROOT) to number
+    }
+
+    /** The files of one folder that are carts: without the discs a
+     *  playlist there stands for ("Game (USA) (Disc 2).chd" beside
+     *  "Game (USA).m3u"), and, of a game on several discs with no
+     *  playlist, its first disc alone (D-Slot: one cart a game; LAUNCH
+     *  WITH's DISC row starts another, Discs.kt). */
     fun withoutPlaylistDiscs(names: List<String>): Set<String> {
         val playlists = names.filter { it.endsWith(".m3u", ignoreCase = true) }
             .map { Systems.titleOf(it).lowercase(Locale.ROOT) }
-        if (playlists.isEmpty()) return names.toSet()
-        return names.filter { name ->
+        val kept = names.filter { name ->
             if (name.endsWith(".m3u", ignoreCase = true)) return@filter true
             val title = Systems.titleOf(name).lowercase(Locale.ROOT)
             playlists.none { stem ->
                 title.length > stem.length && title.startsWith(stem) &&
                     DISC_TAG.containsMatchIn(title.substring(stem.length))
             }
-        }.toSet()
+        }
+        val first = HashMap<String, Int>()
+        for (name in kept) discOf(name)?.let { (game, number) -> first[game] = minOf(first[game] ?: number, number) }
+        return kept.filter { name -> discOf(name)?.let { (game, number) -> first[game] == number } ?: true }.toSet()
     }
 
     /** The disc system whose board names this core (the native side picks

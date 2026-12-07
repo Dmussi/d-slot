@@ -580,7 +580,7 @@ internal object RetroArchLaunch {
      * by its portable key, so it survives rescans and other handhelds.
      */
     fun openLaunchWith(activity: Activity, platform: String, title: String, key: String,
-                       gameName: String? = null, note: String? = null,
+                       gameName: String? = null, note: String? = null, discs: List<Int> = emptyList(),
                        onScrape: (() -> Unit)? = null, onClose: () -> Unit) {
         val system = SYSTEM_NAMES.firstOrNull { it.first == platform }?.second ?: platform
         val options = options(activity, platform)
@@ -611,6 +611,14 @@ internal object RetroArchLaunch {
             pickApp(activity, "LAUNCH WITH", title, onClose) { packageName ->
                 rememberCustom(activity, platform, packageName)
                 setGameChoice(activity, key, customId(packageName))
+            }
+        }
+        // A game on several discs is one cart: the disc it starts (Discs).
+        if (discs.size > 1) {
+            val at = discs.indexOf(Discs.chosen(activity, key)).coerceAtLeast(0)
+            dialog.addChoice("DISC", discs.map { "Disc $it" }, at) { chosen ->
+                // The first disc is the cart's own: no choice kept for it.
+                Discs.setChosen(activity, key, if (chosen == 0) 0 else discs[chosen])
             }
         }
         // Where the game stands for its player (Backlog), counted on the
