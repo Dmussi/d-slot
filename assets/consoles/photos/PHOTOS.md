@@ -24,3 +24,4 @@ The consoles' names and designs are their makers'.
 - `NGP.webp`: [Neo-Geo-Pocket-Color-Blue-Left.png](https://commons.wikimedia.org/wiki/File:Neo-Geo-Pocket-Color-Blue-Left.png) by Evan Amos, cc0.
 - `WS.webp`: [WonderSwan-Color-Blue-Left.png](https://commons.wikimedia.org/wiki/File:WonderSwan-Color-Blue-Left.png) by Evan Amos, cc0.
 - `LYNX.webp`: [Atari-Lynx-I-Handheld.png](https://commons.wikimedia.org/wiki/File:Atari-Lynx-I-Handheld.png) by Evan Amos, public domain.
+- `SWITCH.webp`: [Nintendo-Switch-wJoyCons-BlRd-Standing-FL.png](https://commons.wikimedia.org/wiki/File:Nintendo-Switch-wJoyCons-BlRd-Standing-FL.png) by Evan Amos, public domain.

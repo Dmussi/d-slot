@@ -38,6 +38,8 @@ WS: File:WonderSwan-Color-Blue-Left.png
     saved 640x439
 LYNX: File:Atari-Lynx-I-Handheld.png
     saved 640x368
+SWITCH: File:Nintendo-Switch-wJoyCons-BlRd-Standing-FL.png
+    saved 640x346
 POKEMINI: NOTHING
     found: File:Pokémon mini system.jpg | CC BY-SA 3.0 | Sesu Prime | not taken
     found: File:Pokemon mini logo.svg | Public domain | Nintendo | not taken
