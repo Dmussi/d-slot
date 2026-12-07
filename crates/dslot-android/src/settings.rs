@@ -144,6 +144,56 @@ pub enum Appearance { #[default] Dark, Light, Original, Oled }
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ShelfView { #[default] Carousel, Grid }
+/// Interface > Theme > Mode's choices, in the order Right walks them.
+pub const THEME_MODES: usize = 5;
+
+impl Settings {
+    /// Mode: 0 Light, 1 Medium, 2 Dark, 3 OLED, 4 Original (each console's
+    /// own colours).
+    pub fn theme_mode(&self) -> usize {
+        match self.appearance {
+            Appearance::Light => 0,
+            Appearance::Dark => if self.theme_medium { 1 } else { 2 },
+            Appearance::Oled => 3,
+            Appearance::Original => 4,
+        }
+    }
+    pub fn set_theme_mode(&mut self, mode: usize) {
+        self.appearance = match mode % THEME_MODES {
+            0 => Appearance::Light, 1 | 2 => Appearance::Dark, 3 => Appearance::Oled, _ => Appearance::Original,
+        };
+        self.theme_medium = mode % THEME_MODES == 1;
+    }
+    pub fn step_theme_mode(&mut self, right: bool) {
+        let at = self.theme_mode();
+        self.set_theme_mode(if right { at + 1 } else { at + THEME_MODES - 1 });
+    }
+    /// The Default wallpaper's style for the theme chosen: the accent and
+    /// drawing as kept, the tone the mode's. Without an accent a shelf
+    /// keeps its theme's own colours, but Medium's.
+    pub fn mosaic_style(&self) -> dslot_ui::MosaicStyle {
+        let tone = if self.theme_mode() == 1 { 1 }
+            else if self.mosaic_accent == 0 { 0 }
+            else { match self.appearance { Appearance::Dark | Appearance::Oled => 2, _ => 0 } };
+        dslot_ui::MosaicStyle {
+            drawing: self.mosaic_drawing.min(dslot_ui::MOSAIC_KEYS.len() as u8),
+            accent: self.mosaic_accent.min(dslot_ui::ACCENTS.len() as u8),
+            tone, theme_bar: self.theme_bar,
+        }
+    }
+    /// Android's choice from before the Theme page (WallpaperStyle.kt),
+    /// taken over once: its Medium tone becomes the Medium mode.
+    pub fn adopt_android_style(&mut self, style: dslot_ui::MosaicStyle) -> bool {
+        if self.style_set { return false; }
+        self.style_set = true;
+        self.mosaic_accent = style.accent;
+        self.mosaic_drawing = style.drawing;
+        self.theme_bar = style.theme_bar;
+        self.theme_medium = style.tone == 1 && self.appearance == Appearance::Dark;
+        true
+    }
+}
+
 impl Appearance {
     /// Dark, OLED, Light, then Original: the dark interface with every console
     /// bar in its console's own colours (Siham 2026-11-03).
@@ -843,6 +893,24 @@ pub struct Settings {
     /// Interface > Shelf View: Carousel or Grid.
     #[serde(default)]
     pub shelf_view: ShelfView,
+    /// Interface > Theme (D-Slot, Dmussi 2026-12-06): the wallpaper's
+    /// colour and drawing, once Android's own choice (Settings > Artwork)
+    /// and now kept here. `style_set` false: not chosen here yet, and
+    /// Android's is taken over the first time it is given.
+    #[serde(default)]
+    pub style_set: bool,
+    /// 0: each shelf's own colour; n: dslot_ui::ACCENTS[n - 1].
+    #[serde(default)]
+    pub mosaic_accent: u8,
+    /// 0: each shelf's own drawing; n: dslot_ui::MOSAIC_KEYS[n - 1]'s.
+    #[serde(default)]
+    pub mosaic_drawing: u8,
+    /// Mode MEDIUM: the dark interface over a wallpaper between light and dark.
+    #[serde(default)]
+    pub theme_medium: bool,
+    /// The slot bar keeps its theme's colours under an accent.
+    #[serde(default)]
+    pub theme_bar: bool,
     /// Interface > 3.0 Test Shelf (3.0.0-cartes1): the 3.0 systems' carts
     /// on a shelf of their own, to put in and take out without a game.
     #[serde(default)]
@@ -1070,7 +1138,9 @@ impl Default for Settings {
             wallpaper_look: WallpaperLook::default(),
             wallpaper_shelf_looks: Default::default(),
             wallpaper_tint: WallpaperTint::Off, appearance: Appearance::Dark,
-            show_recents: false, show_titles: false, shelves_grid: false, shelves_off: false, shelves_row: true, shelf_view: ShelfView::Carousel, test_shelf: false, touchscreen: true, home_bezel_three_two: false,
+            show_recents: false, show_titles: false, shelves_grid: false, shelves_off: false, shelves_row: true, shelf_view: ShelfView::Carousel,
+            style_set: false, mosaic_accent: 0, mosaic_drawing: 0, theme_medium: false, theme_bar: false,
+            test_shelf: false, touchscreen: true, home_bezel_three_two: false,
             pokemini_lcd_filter: 0,
             no_sprite_limit_sms: false, no_sprite_limit_gg: false, ngp_language: 0,
             ws_palette: 0, pokemini_palette: 0, pokemini_lcd_mode: 0,
@@ -2792,6 +2862,45 @@ mod tests {
         assert_eq!(Appearance::Original.step(false),Appearance::Light);
         assert_eq!(Appearance::Light.step(false),Appearance::Oled);
         assert_eq!(Appearance::Oled.step(false),Appearance::Dark);
+    }
+
+    #[test]
+    fn theme_mode_walks_light_medium_dark_oled_original() {
+        let mut s = Settings::default();
+        assert_eq!((s.appearance, s.theme_mode()), (Appearance::Dark, 2));
+        let mut seen = Vec::new();
+        for _ in 0..THEME_MODES { s.step_theme_mode(true); seen.push((s.theme_mode(), s.appearance, s.theme_medium)); }
+        assert_eq!(seen, [(3, Appearance::Oled, false), (4, Appearance::Original, false),
+            (0, Appearance::Light, false), (1, Appearance::Dark, true), (2, Appearance::Dark, false)]);
+        s.step_theme_mode(false);
+        assert_eq!(s.theme_mode(), 1);
+        // The wallpaper's tone is the mode's: a shelf's own colours unless
+        // Medium; an accent light on Light and Original, dark on Dark and OLED.
+        let tone = |mode: usize, accent: u8| {
+            let mut s = Settings { mosaic_accent: accent, ..Settings::default() };
+            s.set_theme_mode(mode);
+            s.mosaic_style().tone
+        };
+        assert_eq!([tone(0, 0), tone(1, 0), tone(2, 0), tone(3, 0), tone(4, 0)], [0, 1, 0, 0, 0]);
+        assert_eq!([tone(0, 1), tone(1, 1), tone(2, 1), tone(3, 1), tone(4, 1)], [0, 1, 2, 2, 0]);
+    }
+
+    #[test]
+    fn androids_wallpaper_style_is_taken_over_once() {
+        let android = dslot_ui::MosaicStyle { drawing: 3, accent: 1, tone: 1, theme_bar: true };
+        let mut s = Settings::default();
+        assert!(s.adopt_android_style(android));
+        assert_eq!((s.mosaic_drawing, s.mosaic_accent, s.theme_bar, s.theme_mode()), (3, 1, true, 1));
+        assert_eq!(s.mosaic_style(), android);
+        // Chosen here since: Android's old choice no longer counts.
+        s.mosaic_accent = 5;
+        assert!(!s.adopt_android_style(android));
+        assert_eq!(s.mosaic_accent, 5);
+        // It survives a save, and settings from before it read as not chosen.
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert!(back.style_set && back.mosaic_accent == 5 && back.theme_medium);
+        let old: Settings = serde_json::from_str(r#"{"appearance":"light"}"#).unwrap();
+        assert!(!old.style_set && old.theme_mode() == 0);
     }
 
     #[test]

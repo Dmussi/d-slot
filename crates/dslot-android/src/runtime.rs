@@ -139,6 +139,10 @@ static LABEL_PICK_REQUEST: Mutex<Option<String>> = Mutex::new(None);
 /// or the current shelf's <shelf>.png while the Shelf wallpaper is picked.
 pub(crate) static WALLPAPER_TARGET: Mutex<Option<String>> = Mutex::new(None);
 static UI_ACTION: Mutex<VecDeque<i32>> = Mutex::new(VecDeque::new());
+/// The wallpaper style Android kept before Interface > Theme
+/// (nativeSetWallpaperStyle): MosaicStyle's bits with the top one set,
+/// 0 once taken.
+static ANDROID_STYLE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 /// The display's landscape size in pixels, set by Android before the first
 /// surface. 0 keeps the KONKR's 960x640.
 static PANEL_SIZE: AtomicU64 = AtomicU64::new(0);
@@ -295,7 +299,9 @@ enum ShelfOverlay {
     RotateSettings { row: usize },
     /// Settings > Interface.
     GeneralSettings { row: usize },
-    /// Settings > Interface > Wallpaper: General's, or a shelf's own.
+    /// Settings > Interface > Theme: Mode, Wallpaper, Accent Color.
+    ThemeSettings { row: usize },
+    /// Theme > Wallpaper Options: General's, or a shelf's own.
     WallpaperSettings { row: usize },
     /// Settings > Controls, and its Port 1 / Port 2 pages.
     ControlsSettings { row: usize },
@@ -310,7 +316,7 @@ enum ShelfOverlay {
     Romm,
 }
 
-const MENU_TEXT: [&str; 195] = [
+const MENU_TEXT: [&str; 201] = [
     "MENU",                             // 0
     "Library",                          // 1
     "Cart Studio",                      // 2
@@ -461,7 +467,7 @@ const MENU_TEXT: [&str; 195] = [
     "Game Info",                          // 145, Playing's title / time (Siham 2026-11-15)
     "Handheld",                           // 146, Settings: this console's own page (Siham 2026-11-14)
     "HANDHELD \u{b7} RG ROTATE",            // 147
-    "WALLPAPER",                          // 148, Interface > Wallpaper
+    "WALLPAPER OPTIONS",                  // 148, Interface > Theme > Wallpaper Options
     // 149-152: Library in 2.5 (Siham 2026-11-16)
     "D-Slot Folder",                       // 149, its place at right (Siham 2026-11-19)
     "Saves & States",                     // 150, Library's page
@@ -493,7 +499,7 @@ const MENU_TEXT: [&str; 195] = [
     "Sync States with RomM",              // 174, Library > Saves & States (3.0, beta)
     "Hide Side Bars",                     // 175, NES: left and right (Siham 2026-11-23)
     "Audio Filter",                       // 176, NES + WonderSwan optional analogue audio
-    "Shelves",                            // 177, Interface: Scroll or Grid (3.0.1-beta12)
+    "Systems Page",                       // 177, Interface: Scroll, Grid or Carousel (Shelves until D-Slot)
     "Companion",                          // 178, Game Menu: PokeDaisy's companion (X)
     "Quick Menu",                         // 179, Game Menu: PokeDaisy's quick menu (L3)
     "PICO-8",                             // 180, Systems
@@ -511,6 +517,14 @@ const MENU_TEXT: [&str; 195] = [
     "Search",                             // 192, the main menu's first row (D-Slot)
     "Setup Wizard",                       // 193, Settings: the first-run setup again (D-Slot)
     "Shelf View",                         // 194, Interface: Carousel or Grid (D-Slot)
+    // 195-200: Interface > Theme (D-Slot, Dmussi 2026-12-06): the mode,
+    // the wallpaper and its colour on one page.
+    "THEME",                              // 195
+    "Mode",                               // 196
+    "Accent Color",                       // 197
+    "Wallpaper Options",                  // 198, each shelf's own, blur, import
+    "Drawing",                            // 199, Wallpaper Options: whose doodles
+    "Bar Color",                          // 200, Wallpaper Options: the slot bar under an accent
 ];
 
 /// The main menu, top to bottom: Search (D-Slot), Library, Cart Studio,
@@ -544,7 +558,7 @@ fn test_carts() -> Vec<dslot_store::Cart> {
 /// SETTING_VALUE_NAMES' "OFF".
 const OFF_VALUE: usize = 5;
 /// Every Settings value face, by index: setting_face gives these indices.
-const SETTING_VALUE_NAMES: [&str; 239] = ["2×", "3×", "4×", "6×", "ON", "OFF",
+const SETTING_VALUE_NAMES: [&str; 253] = ["2×", "3×", "4×", "6×", "ON", "OFF",
                               "LCD3x", "Grid", "Dot", "Simpletex",
                               "STANDARD", "RESPONSIVE", "1 FRAME", "2 FRAMES",
                               "DISPLAY SYNC", "TURBO A/B", "A/B",
@@ -631,6 +645,12 @@ const SETTING_VALUE_NAMES: [&str; 239] = ["2×", "3×", "4×", "6×", "ON", "OFF
                                // PICO8_BEZEL_VALUES: PICO-8's Palette overlay
                                // (Pocket and Color are the Game Boy's names).
                                "PALETTE",
+                               // THEME_VALUES: Interface > Theme. Accent Color's
+                               // SYSTEM (each shelf's own) and dslot_ui::ACCENTS;
+                               // the Default wallpaper's name; Bar Color's two;
+                               // Drawing's each system's own.
+                               "SYSTEM", "YELLOW", "ORANGE", "RED", "PINK", "PURPLE", "BLUE", "TEAL",
+                               "GREEN", "GREY", "DOODLES", "WALLPAPER", "THEME", "EACH SYSTEM",
                                // SHELF_VIEW_VALUE: Interface > Shelf View's
                                // Carousel (its Grid is Shelves' GRID).
                                "CAROUSEL",
@@ -653,6 +673,13 @@ const ROTATE_VALUES: usize = SETTING_VALUE_NAMES.len() - 21;
 /// Interface > Shelf View's Carousel in SETTING_VALUE_NAMES, just before
 /// the RG Rotate's values.
 const SHELF_VIEW_VALUE: usize = ROTATE_VALUES - 1;
+/// Interface > Theme's values, just before it: SYSTEM and the nine accents,
+/// DOODLES, Bar Color's WALLPAPER and THEME, Drawing's EACH SYSTEM.
+const THEME_VALUES: usize = SHELF_VIEW_VALUE - 14;
+const DOODLES_VALUE: usize = THEME_VALUES + 10;
+const BAR_VALUES: usize = THEME_VALUES + 11;
+const EACH_SYSTEM_VALUE: usize = THEME_VALUES + 13;
+const _: () = assert!(dslot_ui::ACCENTS.len() == 9);
 /// Library's values (2.5): where the slot. folder is, and RomM's sync
 /// before RomM is connected.
 const LIBRARY_VALUE_NAMES: [&str; 3] = ["INTERNAL STORAGE", "SD CARD", "NEEDS ROMM"];
@@ -822,7 +849,7 @@ fn setting_face(key: usize, settings: &Settings) -> Option<usize> {
             crate::settings::WallpaperPick::None => 17,
             crate::settings::WallpaperPick::Random => 18,
             crate::settings::WallpaperPick::Shelf => 65,
-            crate::settings::WallpaperPick::Default => 19,
+            crate::settings::WallpaperPick::Default => DOODLES_VALUE,
             crate::settings::WallpaperPick::Blur => 20,
             crate::settings::WallpaperPick::Halo => HALO_WALLPAPER_VALUE,
             crate::settings::WallpaperPick::Slot => SLOT_WALLPAPER_VALUE,
@@ -843,6 +870,12 @@ fn setting_face(key: usize, settings: &Settings) -> Option<usize> {
         },
         19 => if settings.show_recents {4}else{5},
         20 => if settings.show_titles {4}else{5},
+        // Theme: Light, Medium, Dark, OLED, Original.
+        THEME_MODE_KEY => [22, 24, 21, 120, 76][settings.theme_mode()],
+        ACCENT_KEY => THEME_VALUES + usize::from(settings.mosaic_accent).min(dslot_ui::ACCENTS.len()),
+        BAR_COLOUR_KEY => BAR_VALUES + usize::from(settings.theme_bar),
+        // A system's drawing shows its shelf's name (value_face).
+        DRAWING_KEY => EACH_SYSTEM_VALUE,
         SHELVES_LAYOUT_KEY if settings.shelves_off => OFF_VALUE,
         SHELVES_LAYOUT_KEY if settings.shelves_row => SHELF_VIEW_VALUE,
         SHELVES_LAYOUT_KEY => SHELVES_LAYOUT_VALUES + usize::from(settings.shelves_grid),
@@ -965,16 +998,33 @@ fn settings_row(label: usize) -> usize {
 /// or Grid), Recents, Game Titles, Shelves (Scroll, Grid or Off), Status
 /// Bar (its page).
 /// 3.0 Test Shelf (156) left it in 3.0.0-lynxmini1: no test cart is left.
-const INTERFACE_PAGE_ROWS: [usize; 7] = [85, 83, SHELF_VIEW_ROW, 86, 87, 177, 58];
-const INTERFACE_PAGE_KEYS: [usize; 7] = [18, usize::MAX, SHELF_VIEW_KEY, 19, 20, SHELVES_LAYOUT_KEY, usize::MAX];
+const INTERFACE_PAGE_ROWS: [usize; 6] = [85, SHELF_VIEW_ROW, 86, 87, 177, 58];
+const INTERFACE_PAGE_KEYS: [usize; 6] = [usize::MAX, SHELF_VIEW_KEY, 19, 20, SHELVES_LAYOUT_KEY, usize::MAX];
+/// Interface > Theme (D-Slot, Dmussi 2026-12-06): Mode, Wallpaper (General's),
+/// Accent Color, and Wallpaper Options for the rest (each shelf's own,
+/// Blur, Halo, Drawing, Bar Color, Import, Delete).
+const THEME_HEADING: usize = 195;
+const THEME_MODE_ROW: usize = 196;
+const ACCENT_ROW: usize = 197;
+const WALLPAPER_OPTIONS_ROW: usize = 198;
+const DRAWING_ROW: usize = 199;
+const BAR_COLOUR_ROW: usize = 200;
+const THEME_MODE_KEY: usize = 180;
+const ACCENT_KEY: usize = 181;
+const DRAWING_KEY: usize = 182;
+const BAR_COLOUR_KEY: usize = 183;
+const THEME_ROWS: [usize; 4] = [THEME_MODE_ROW, 83, ACCENT_ROW, WALLPAPER_OPTIONS_ROW];
+const THEME_KEYS: [usize; 4] = [THEME_MODE_KEY, 16, ACCENT_KEY, usize::MAX];
+/// Wallpaper Options' row on Theme, where its B comes back.
+const THEME_OPTIONS_ROW: usize = 3;
 /// Interface > Shelf View: its row's label and its value's key.
 const SHELF_VIEW_ROW: usize = 194;
 const SHELF_VIEW_KEY: usize = 190;
 /// Interface > Shelves' value.
 /// (161 is PokeDaisy's Intro, 162 the Neo Geo BIOS, settings::NEOGEO_BIOS_KEY.)
 const SHELVES_LAYOUT_KEY: usize = 160;
-const INTERFACE_WALLPAPER_ROW: usize = 1;
-const INTERFACE_STATUS_ROW: usize = 6;
+const INTERFACE_THEME_ROW: usize = 0;
+const INTERFACE_STATUS_ROW: usize = 5;
 /// Settings > Interface > Wallpaper (Engine::wallpaper_rows): Shelf
 /// (General or a shelf), its Wallpaper, Blur, then Halo with Default or
 /// Tint (idle but for an image), Import, Delete.
@@ -1386,6 +1436,15 @@ impl Engine {
         settings.bezels_3_2_by_room(size);
         settings.bezels_3_2_2_by_room(size);
         crate::settings::CoreExtras::store(&settings);
+        // Theme's wallpaper style before the first wallpapers are made:
+        // the one kept, or Android's from before the Theme page (taken
+        // over for good on the first frame, adopt_android_style).
+        {
+            let pending = ANDROID_STYLE.load(Ordering::Acquire);
+            let mut styled = settings.clone();
+            if pending != 0 { styled.adopt_android_style(dslot_ui::MosaicStyle::from_bits(pending & 0x7fff_ffff)); }
+            if styled.style_set { dslot_ui::set_mosaic_style(styled.mosaic_style()); }
+        }
         // General's wallpaper too (a blur takes a moment): Default's mosaic
         // follows the shelf on screen, not known yet, and is made once the
         // engine is (with_shelf_wallpapers).
@@ -2658,9 +2717,18 @@ impl Engine {
                                 108 | 109 => self.close_menu(),
                                 _ => {}
                             },
+                            ShelfOverlay::ThemeSettings { row } => match code {
+                                19 | 20 | 102 | 103 => self.overlay = ShelfOverlay::ThemeSettings {
+                                    row: move_menu_row(row, code, THEME_ROWS.len(), self.menu_repeat_dispatch),
+                                },
+                                21 | 22 | 96 => self.cycle_theme_row(row, code != 21, code == 96),
+                                97 => self.overlay = ShelfOverlay::GeneralSettings { row: INTERFACE_THEME_ROW },
+                                108 | 109 => self.close_menu(),
+                                _ => {}
+                            },
                             ShelfOverlay::WallpaperSettings { row } => {
-                                // Six rows; a row past the end (an older
-                                // page) comes back onto it.
+                                // A row past the end (an older page) comes
+                                // back onto it.
                                 let count = self.wallpaper_rows().0.len();
                                 let row = row.min(count - 1);
                                 match code {
@@ -2668,7 +2736,7 @@ impl Engine {
                                         row: move_menu_row(row, code, count, self.menu_repeat_dispatch),
                                     },
                                     21 | 22 | 96 => self.cycle_wallpaper_row(row, code != 21, code == 96),
-                                    97 => self.overlay = ShelfOverlay::GeneralSettings { row: INTERFACE_WALLPAPER_ROW },
+                                    97 => self.overlay = ShelfOverlay::ThemeSettings { row: THEME_OPTIONS_ROW },
                                     108 | 109 => self.close_menu(),
                                     _ => {}
                                 }
@@ -3654,8 +3722,8 @@ impl Engine {
     fn wallpaper_rows(&self) -> (Vec<usize>, Vec<usize>) {
         let (third, key) = if self.edited_wallpaper().is_mosaic() { (HALO_ROW, HALO_KEY) }
             else { (DARKEN_ROW, DARKEN_KEY) };
-        (vec![133, 83, BLUR_ROW, third, 43, 45],
-         vec![SHELF_PICK_KEY, WALLPAPER_PICK_KEY, BLUR_KEY, key, usize::MAX, usize::MAX])
+        (vec![133, 83, BLUR_ROW, third, DRAWING_ROW, BAR_COLOUR_ROW, 43, 45],
+         vec![SHELF_PICK_KEY, WALLPAPER_PICK_KEY, BLUR_KEY, key, DRAWING_KEY, BAR_COLOUR_KEY, usize::MAX, usize::MAX])
     }
     /// Blur, Halo or Tint one step, on General or the page's shelf; a new
     /// Blur or Halo remakes the wallpapers it shows on.
@@ -3721,11 +3789,7 @@ impl Engine {
     fn cycle_general_row(&mut self, row: usize, right: bool, confirm: bool) {
         let Some(which)=self.general_rows().get(row).copied() else {return};
         match which {
-            85 => self.cycle_appearance(right),
-            83 if confirm => {
-                self.wallpaper_edit = None;
-                self.overlay = ShelfOverlay::WallpaperSettings { row: 0 };
-            }
+            85 if confirm => self.overlay = ShelfOverlay::ThemeSettings { row: 0 },
             86 => {
                 self.settings.show_recents=!self.settings.show_recents;
                 self.rebuild_recents();
@@ -3764,11 +3828,66 @@ impl Engine {
             _ => {}
         }
     }
+    /// Interface > Theme's rows.
+    fn cycle_theme_row(&mut self, row: usize, right: bool, confirm: bool) {
+        match THEME_ROWS.get(row).copied() {
+            Some(THEME_MODE_ROW) => {
+                self.settings.step_theme_mode(right);
+                self.apply_appearance();
+            }
+            // General's wallpaper; a shelf's own is in Wallpaper Options.
+            Some(83) => {
+                self.wallpaper_edit = None;
+                self.cycle_edited_wallpaper(right);
+            }
+            Some(ACCENT_ROW) => {
+                let n = dslot_ui::ACCENTS.len() as u8 + 1;
+                let at = self.settings.mosaic_accent.min(n - 1);
+                self.settings.mosaic_accent = if right { (at + 1) % n } else { (at + n - 1) % n };
+                self.apply_mosaic_style();
+            }
+            Some(WALLPAPER_OPTIONS_ROW) if confirm => {
+                self.wallpaper_edit = None;
+                self.overlay = ShelfOverlay::WallpaperSettings { row: 0 };
+            }
+            _ => {}
+        }
+    }
+    /// The Theme page's colour, drawing or bar changed: the Default
+    /// wallpapers are made again in it, and it is kept.
+    fn apply_mosaic_style(&mut self) {
+        self.settings.style_set = true;
+        dslot_ui::set_mosaic_style(self.settings.mosaic_style());
+        let root = PATHS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|(root, _)| root.clone());
+        self.reload_wallpaper(root.as_deref());
+        self.reload_shelf_wallpapers(root.as_deref());
+        self.recolour_footer_text();
+        self.persist_settings();
+    }
+    /// Android's choice from before the Theme page, taken over once
+    /// (nativeSetWallpaperStyle gives it before the first frame).
+    fn adopt_android_style(&mut self) {
+        let bits = ANDROID_STYLE.swap(0, Ordering::AcqRel);
+        if bits == 0 { return; }
+        if self.settings.adopt_android_style(dslot_ui::MosaicStyle::from_bits(bits & 0x7fff_ffff)) {
+            self.apply_mosaic_style();
+        }
+    }
     fn cycle_wallpaper_row(&mut self, row: usize, right: bool, confirm: bool) {
         let Some(which)=self.wallpaper_rows().0.get(row).copied() else {return};
         match which {
             133 => self.cycle_wallpaper_shelf(right),
             83 => self.cycle_edited_wallpaper(right),
+            DRAWING_ROW => {
+                let n = dslot_ui::MOSAIC_KEYS.len() as u8 + 1;
+                let at = self.settings.mosaic_drawing.min(n - 1);
+                self.settings.mosaic_drawing = if right { (at + 1) % n } else { (at + n - 1) % n };
+                self.apply_mosaic_style();
+            }
+            BAR_COLOUR_ROW => {
+                self.settings.theme_bar = !self.settings.theme_bar;
+                self.apply_mosaic_style();
+            }
             BLUR_ROW | HALO_ROW | DARKEN_ROW if !confirm && !self.wallpaper_look_idle(which) =>
                 self.cycle_wallpaper_look(which, right),
             43 if confirm => {
@@ -4086,8 +4205,17 @@ impl Engine {
         self.settings.show_titles || self.settings.shelf_view == crate::settings::ShelfView::Grid
     }
 
+    /// Dark, OLED, Light, Original, as before Theme's Mode (the tests' way round).
+    #[cfg(test)]
     fn cycle_appearance(&mut self, right: bool) {
         self.settings.appearance=self.settings.appearance.step(right);
+        self.settings.theme_medium = false;
+        self.apply_appearance();
+    }
+    /// The mode changed: the bars, the menus' ink and the Default
+    /// wallpapers follow it.
+    fn apply_appearance(&mut self) {
+        if self.settings.style_set { dslot_ui::set_mosaic_style(self.settings.mosaic_style()); }
         menu_style::set_oled(self.settings.appearance == crate::settings::Appearance::Oled);
         self.home_slot_faces=self.home_slot_themes[self.settings.appearance.bar_theme()];
         let custom_colours = PATHS.lock().unwrap_or_else(|e| e.into_inner())
@@ -4233,7 +4361,12 @@ impl Engine {
     fn value_face(&self, key: usize) -> Option<(dslot_gfx::TexId, u32, u32)> {
         // Only action rows (usize::MAX) have no value: setting_face
         // answers every other key, so a new key can't go blank.
-        Some(if key == SHELF_PICK_KEY {
+        Some(if key == DRAWING_KEY {
+                    match usize::from(self.settings.mosaic_drawing).checked_sub(1) {
+                        Some(shelf) => *self.shelf_name_faces.get(shelf)?,
+                        None => self.setting_values[EACH_SYSTEM_VALUE],
+                    }
+                } else if key == SHELF_PICK_KEY {
                     match self.wallpaper_edit {
                         Some(shelf) => *self.shelf_name_faces.get(shelf)?,
                         None => self.setting_values[GENERAL_VALUE],
@@ -4251,7 +4384,7 @@ impl Engine {
                         Some(WallpaperPick::Halo) => self.setting_values[HALO_WALLPAPER_VALUE],
                         Some(WallpaperPick::Slot) => self.setting_values[SLOT_WALLPAPER_VALUE],
                         Some(WallpaperPick::SlotBlur) => self.setting_values[SLOT_BLUR_WALLPAPER_VALUE],
-                        Some(_) => self.setting_values[19],
+                        Some(_) => self.setting_values[DOODLES_VALUE],
                     }
                 } else if matches!(key, BLUR_KEY | HALO_KEY | DARKEN_KEY) {
                     let look = self.edited_look();
@@ -4657,6 +4790,9 @@ impl Engine {
             ShelfOverlay::GeneralSettings { row } => {
                 self.draw_settings_menu(82, &INTERFACE_PAGE_ROWS, row, &INTERFACE_PAGE_KEYS, out);
             }
+            ShelfOverlay::ThemeSettings { row } => {
+                self.draw_settings_menu(THEME_HEADING, &THEME_ROWS, row.min(THEME_ROWS.len() - 1), &THEME_KEYS, out);
+            }
             ShelfOverlay::WallpaperSettings { row } => {
                 let (rows, keys) = self.wallpaper_rows();
                 self.draw_settings_menu(148, &rows, row.min(rows.len() - 1), &keys, out);
@@ -4873,6 +5009,7 @@ impl Engine {
             ShelfOverlay::InterfaceSettings { row } => (10u8, row, interface_rows().0.len()),
             ShelfOverlay::RotateSettings { row } => (18u8, row, ROTATE_ROWS.len()),
             ShelfOverlay::WallpaperSettings { row } => (19u8, row, self.wallpaper_rows().0.len()),
+            ShelfOverlay::ThemeSettings { row } => (20u8, row, THEME_ROWS.len()),
             ShelfOverlay::CartStudio => (30u8, 0, 0),
             ShelfOverlay::CartLibrary => (31u8, 0, 0),
             ShelfOverlay::Romm => (32u8, 0, 0),
@@ -4919,6 +5056,7 @@ impl Engine {
         let upload_at = Instant::now();
         self.relabel_one();
         self.prepare_visible();
+        self.adopt_android_style();
         self.prepare_shelves_grid();
         crate::frame_watch::part(crate::frame_watch::PART_UPLOAD, upload_at.elapsed());
         let selected = self.selected_export();

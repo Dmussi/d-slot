@@ -3,10 +3,11 @@ package com.dmussi.dslot
 import android.content.Context
 
 /**
- * The Default wallpaper's style (Settings > Artwork): one drawing on every
- * shelf, a colour for it, how dark it is, and whether the slot bar takes
- * that colour too. The native side draws it
- * (dslot_ui::MosaicStyle); the choice is kept here.
+ * The Default wallpaper's style as Settings > Artwork kept it: one drawing
+ * on every shelf, a colour for it, how dark it is, and whether the slot
+ * bar takes that colour too. Interface > Theme (the native menus) chooses
+ * and keeps it now; what is here is only handed over once, at start, so a
+ * choice made before that page carries on (Engine::adopt_android_style).
  */
 internal object WallpaperStyle {
     private const val PREFS = "dslot_wallpaper_style"
@@ -45,8 +46,4 @@ internal object WallpaperStyle {
         if (remake) activity.nativeReloadVisualAssets()
     }
 
-    fun set(activity: MainActivity, key: String, value: Int) {
-        prefs(activity).edit().putInt(key, value).apply()
-        apply(activity, remake = true)
-    }
 }

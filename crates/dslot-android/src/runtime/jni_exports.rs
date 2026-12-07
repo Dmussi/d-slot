@@ -856,12 +856,16 @@ pub extern "system" fn Java_com_dmussi_dslot_MainActivity_nativeSetTaskPill(
 pub extern "system" fn Java_com_dmussi_dslot_MainActivity_nativeSetWallpaperStyle(
     _env: *mut c_void, _this: *mut c_void, drawing: i32, accent: i32, tone: i32, bar: i32,
 ) {
-    dslot_ui::set_mosaic_style(dslot_ui::MosaicStyle {
+    // Interface > Theme keeps the style now (Settings): this is the
+    // choice made in Android's Artwork window before it, which the
+    // engine takes over once (Engine::adopt_android_style).
+    let style = dslot_ui::MosaicStyle {
         drawing: drawing.clamp(0, dslot_ui::MOSAIC_KEYS.len() as i32) as u8,
         accent: accent.clamp(0, dslot_ui::ACCENTS.len() as i32) as u8,
         tone: tone.clamp(0, 2) as u8,
         theme_bar: bar == 1,
-    });
+    };
+    ANDROID_STYLE.store(style.bits() | 0x8000_0000, Ordering::Release);
 }
 
 /// Sync Saves with RomM: 0 RomM not connected, 1 off, 2 on.

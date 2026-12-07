@@ -286,7 +286,8 @@ impl Engine {
             5 => "Menu",
             151 => "Menu \u{203a} Library",
             26 => "Menu",
-            59 | 148 => "Settings \u{203a} Interface",
+            59 | 195 => "Settings \u{203a} Interface",
+            148 => "Interface \u{203a} Theme",
             82 | 147 => "Menu \u{203a} Settings",
             _ => "",
         }
@@ -309,8 +310,9 @@ impl Engine {
             0 | 26 => true,
             // Library's Saves & States and RomM Server.
             5 => matches!(item, 135 | 150),
-            // Interface's Wallpaper and Status Bar.
-            82 => matches!(item, 83 | 58),
+            // Interface's Theme and Status Bar; Theme's Wallpaper Options.
+            82 => matches!(item, 85 | 58),
+            195 => item == 198,
             _ => false,
         }
     }
@@ -323,6 +325,7 @@ impl Engine {
             ShelfOverlay::InterfaceSettings { .. } => self.menu_path(59),
             ShelfOverlay::RotateSettings { .. } => self.menu_path(147),
             ShelfOverlay::WallpaperSettings { .. } => self.menu_path(148),
+            ShelfOverlay::ThemeSettings { .. } => self.menu_path(195),
             ShelfOverlay::ControlsSettings { .. } | ShelfOverlay::ControlsPort { .. }
             | ShelfOverlay::Hotkeys { .. } => self.controls_path(),
             ShelfOverlay::Menu { .. } => self.menu_path(0),
@@ -505,6 +508,51 @@ mod render {
         glyphs
     }
 
+    /// Interface > Theme: Mode, Wallpaper and Accent Color on one page,
+    /// the rest behind Wallpaper Options; B goes back up a page at a time.
+    #[test]
+    fn the_theme_page_changes_the_mode_and_the_accent() {
+        let _surface = dslot_gfx::TestEgl::new();
+        menu_style::set_palette(None);
+        menu_style::set_oled(false);
+        let mut engine = Engine::new(1, Some(&entries())).unwrap();
+        let mut press = |engine: &mut Engine, key: i32| {
+            engine.handle(Input::Key(key, true));
+            engine.handle(Input::Key(key, false));
+        };
+        engine.overlay = ShelfOverlay::GeneralSettings { row: INTERFACE_THEME_ROW };
+        press(&mut engine, 96);
+        assert!(matches!(engine.overlay, ShelfOverlay::ThemeSettings { row: 0 }));
+        // Mode: Dark, then OLED to the right, back to Dark to the left.
+        assert_eq!(engine.settings.theme_mode(), 2);
+        press(&mut engine, 22);
+        assert_eq!(engine.settings.appearance, crate::settings::Appearance::Oled);
+        press(&mut engine, 21);
+        press(&mut engine, 21);
+        assert_eq!((engine.settings.theme_mode(), engine.settings.theme_medium), (1, true));
+        press(&mut engine, 22);
+        assert_eq!(engine.settings.theme_mode(), 2);
+        // Accent Color, two rows down: Yellow, then the systems' own again.
+        press(&mut engine, 20);
+        press(&mut engine, 20);
+        assert!(matches!(engine.overlay, ShelfOverlay::ThemeSettings { row: 2 }));
+        assert_eq!(SETTING_VALUE_NAMES[setting_face(ACCENT_KEY, &engine.settings).unwrap()], "SYSTEM");
+        press(&mut engine, 22);
+        assert!(engine.settings.style_set && engine.settings.mosaic_accent == 1);
+        assert_eq!(SETTING_VALUE_NAMES[setting_face(ACCENT_KEY, &engine.settings).unwrap()], "YELLOW");
+        press(&mut engine, 21);
+        assert_eq!(engine.settings.mosaic_accent, 0);
+        // Wallpaper Options, and B back to its row, then to Theme's.
+        press(&mut engine, 20);
+        press(&mut engine, 96);
+        assert!(matches!(engine.overlay, ShelfOverlay::WallpaperSettings { row: 0 }));
+        press(&mut engine, 97);
+        assert!(matches!(engine.overlay, ShelfOverlay::ThemeSettings { row: THEME_OPTIONS_ROW }));
+        press(&mut engine, 97);
+        assert!(matches!(engine.overlay, ShelfOverlay::GeneralSettings { row: INTERFACE_THEME_ROW }));
+        dslot_ui::set_mosaic_style(dslot_ui::MosaicStyle::default());
+    }
+
     #[test]
     fn setting_arrows_are_centred_on_their_value() {
         let _surface = dslot_gfx::TestEgl::new();
@@ -514,11 +562,12 @@ mod render {
         menu_style::set_palette(None);
         menu_style::set_oled(false);
         let mut engine = Engine::new(1, Some(&entries())).unwrap();
-        engine.overlay = ShelfOverlay::GeneralSettings { row: 0 };
+        // Theme's Mode: a value with its arrows.
+        engine.overlay = ShelfOverlay::ThemeSettings { row: 0 };
         let (_, h) = panel_size();
         let k = h as f32 / OUT_H as f32;
         // The selected row's band, in panel pixels.
-        let top = engine.menu_rows_top(6);
+        let top = engine.menu_rows_top(THEME_ROWS.len());
         let band = ((top * k) as usize, ((top + QUICK_PITCH) * k) as usize);
         let glyphs = glyphs_in_row(&mut engine, band);
         let mid = |g: &(usize, usize, usize, usize)| (g.2 + g.3) as f32 / 2.0;
@@ -767,6 +816,7 @@ mod render {
             ("08_interface", ShelfOverlay::GeneralSettings { row: 2 }),
             ("09_status_bar", ShelfOverlay::InterfaceSettings { row: 0 }),
             ("09_wallpaper", ShelfOverlay::WallpaperSettings { row: 0 }),
+            ("09_theme", ShelfOverlay::ThemeSettings { row: 0 }),
             ("10_about", ShelfOverlay::About { row: 0 }),
             ("11_controls", ShelfOverlay::ControlsSettings { row: 0 }),
             ("12_hotkeys", ShelfOverlay::Hotkeys { row: 5 }),

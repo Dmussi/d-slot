@@ -22,6 +22,7 @@ fn menu_pages() -> Vec<ShelfOverlay> {
         ShelfOverlay::Settings { row: 1 },
         ShelfOverlay::GeneralSettings { row: 2 },
         ShelfOverlay::WallpaperSettings { row: 0 },
+        ShelfOverlay::ThemeSettings { row: 0 },
         ShelfOverlay::InterfaceSettings { row: 0 },
         ShelfOverlay::RotateSettings { row: 0 },
         ShelfOverlay::About { row: 0 },

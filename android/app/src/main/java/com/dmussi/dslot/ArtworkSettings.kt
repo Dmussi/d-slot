@@ -68,21 +68,7 @@ internal object ArtworkSettings {
                 SecondScreen.setEnabled(activity, it == 1)
             }
         }
-        // The Default wallpaper's style, drawn by the native side.
-        (activity as? MainActivity)?.let { main ->
-            dialog.addChoice("WALLPAPER", WallpaperStyle.DRAWINGS, WallpaperStyle.drawing(main)) {
-                WallpaperStyle.set(main, "drawing", it)
-            }
-            dialog.addChoice("WALLPAPER COLOUR", WallpaperStyle.COLOURS, WallpaperStyle.colour(main)) {
-                WallpaperStyle.set(main, "colour", it)
-            }
-            dialog.addChoice("WALLPAPER TONE", WallpaperStyle.TONES, WallpaperStyle.tone(main)) {
-                WallpaperStyle.set(main, "tone", it)
-            }
-            dialog.addChoice("BAR COLOUR", WallpaperStyle.BARS, WallpaperStyle.bar(main)) {
-                WallpaperStyle.set(main, "bar", it)
-            }
-        }
+        // The wallpaper's drawing, colour and bar are Interface > Theme's now.
         dialog.addButton("DONE") { dialog.dismiss() }
         dialog.show()
         dialog.focusFirst()

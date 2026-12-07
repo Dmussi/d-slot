@@ -251,5 +251,6 @@ fn the_carousel_is_unchanged_with_carousel_chosen() {
     engine.settings.shelf_view = ShelfView::Grid;
     assert_eq!(SETTING_VALUE_NAMES[setting_face(SHELF_VIEW_KEY, &engine.settings).unwrap()], "GRID");
     assert_eq!(INTERFACE_PAGE_ROWS[INTERFACE_STATUS_ROW], 58, "Status Bar's B comes back to its row");
-    assert_eq!(INTERFACE_PAGE_ROWS[INTERFACE_WALLPAPER_ROW], 83, "Wallpaper's B comes back to its row");
+    assert_eq!(INTERFACE_PAGE_ROWS[INTERFACE_THEME_ROW], 85, "Theme's B comes back to its row");
+    assert_eq!(THEME_ROWS[THEME_OPTIONS_ROW], WALLPAPER_OPTIONS_ROW, "Wallpaper Options' B comes back to its row");
 }
