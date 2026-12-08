@@ -170,6 +170,8 @@ internal object RomLibrary {
                     // A disc image is a game only in its system's folder (psx...);
                     // there a .bin is a .cue's track, never a cart of its own.
                     if (!Systems.discFile(extension, dir.disc)) continue
+                    // A Switch game's update or add-on content is no cart of its own.
+                    if (Systems.switchExtra(name)) continue
                     // neogeo.zip / aes.zip next to the games: the Neo Geo's
                     // BIOS, no cart (its emulator reads it there).
                     if (Systems.isNeoGeoBios(name)) continue

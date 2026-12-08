@@ -167,6 +167,26 @@ internal object Systems {
 
     private val DISC_TAG = Regex("^\\s*[(\\[]\\s*(disc|disk|cd)\\s*\\d", RegexOption.IGNORE_CASE)
 
+    private val SWITCH_ID = Regex("\\[(0[0-9a-f]{15})]", RegexOption.IGNORE_CASE)
+    private val SWITCH_VERSION = Regex("\\[v(\\d+)]", RegexOption.IGNORE_CASE)
+    private val SWITCH_EXTRA = Regex("[(\\[]\\s*(upd|update|dlc|patch)\\b[^)\\]]*[)\\]]", RegexOption.IGNORE_CASE)
+
+    /** A Switch file that is no game of its own (D-Slot, Dmussi 2026-12-07:
+     *  a game showed twice, once for its update): an update or add-on
+     *  content, by its dump's name. "Game [0100…800][v65536].nsp" is an
+     *  update (a title id ending 800), any id not ending 000 is add-on
+     *  content, and so is a file marked (UPD), [DLC]… or, with no id, one
+     *  of a version past v0. */
+    fun switchExtra(name: String): Boolean {
+        if (name.substringAfterLast('.', "").lowercase(Locale.ROOT) !in setOf("nsp", "nsz", "xci", "xcz")) return false
+        if (SWITCH_EXTRA.containsMatchIn(name)) return true
+        val id = SWITCH_ID.find(name)?.groupValues?.get(1)
+        if (id != null) return !id.endsWith("000")
+        // A card's dump (.xci) holds the game whatever its version.
+        if (name.endsWith(".xci", ignoreCase = true) || name.endsWith(".xcz", ignoreCase = true)) return false
+        return (SWITCH_VERSION.find(name)?.groupValues?.get(1)?.toLongOrNull() ?: 0L) > 0L
+    }
+
     private val DISC_PART = Regex("\\s*[(\\[]\\s*(?:disc|disk|cd)\\s*(\\d+)[^)\\]]*[)\\]]", RegexOption.IGNORE_CASE)
 
     /** A numbered disc's game and number: "Game (USA) (Disc 2).chd" is

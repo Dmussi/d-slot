@@ -525,6 +525,16 @@ internal object HomeCartLabels {
                 cut = Bitmap.createBitmap(image, lx, ly, lw, lh)
                 image = cut
             }
+            // A Switch card's scan is the whole card; the shell is the card
+            // already, so its label alone is kept (LabelCrop).
+            if (shell(rom) == "switch" && media.type == "support-texture") {
+                val pixels = IntArray(image.width * image.height)
+                image.getPixels(pixels, 0, image.width, 0, 0, image.width, image.height)
+                LabelCrop.sticker(pixels, image.width, image.height)?.let { (x, y, w, h) ->
+                    cut = Bitmap.createBitmap(image, x, y, w, h)
+                    image = cut!!
+                }
+            }
             val k = minOf(1f, LABEL_MAX.toFloat() / maxOf(image.width, image.height))
             if (k < 1f) {
                 scaled = Bitmap.createScaledBitmap(image, (image.width * k).toInt().coerceAtLeast(1),
@@ -811,19 +821,25 @@ internal object HomeCartLabels {
      *  the discs' own pictures, fetched again by the pass that follows. */
     /** Once: the UMDs' labels, cut for the shell's old label panel, are
      *  fetched again for the disc in its window. */
-    private fun retireUmdLabels(context: Context) {
-        val marker = File(File(context.filesDir, "Labels"), ".umd-v2")
+    private fun retireUmdLabels(context: Context) = retireLabels(context, "psp", ".umd-v2")
+
+    /** Once: the Switch cards' labels, kept as scans of the whole card,
+     *  are fetched again and cut to the label (LabelCrop). */
+    private fun retireSwitchLabels(context: Context) = retireLabels(context, "switch", ".switch-v2")
+
+    private fun retireLabels(context: Context, shell: String, mark: String) {
+        val marker = File(File(context.filesDir, "Labels"), mark)
         if (marker.exists()) return
         try {
             val games = games(context)
             if (games.isEmpty()) return  // no library yet: next time
             for (rom in games) {
-                if (shell(rom) == "psp") CartLabelPaths.file(context.filesDir, rom.uri).delete()
+                if (shell(rom) == shell) CartLabelPaths.file(context.filesDir, rom.uri).delete()
             }
             marker.parentFile?.mkdirs()
             marker.writeText("1")
         } catch (error: Exception) {
-            Log.w(TAG, "UMD labels not retired", error)
+            Log.w(TAG, "$shell labels not retired", error)
         }
     }
 
@@ -848,6 +864,7 @@ internal object HomeCartLabels {
         loadShells(context)
         retireCaseCovers(context)
         retireUmdLabels(context)
+        retireSwitchLabels(context)
         account = ScreenScraperAccount.login(context)
         val creds = credentials()
         val now = android.os.SystemClock.elapsedRealtime()

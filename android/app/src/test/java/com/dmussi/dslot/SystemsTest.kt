@@ -230,6 +230,22 @@ class SystemsTest {
         assertEquals(null, Systems.discOf("Disc Station (Japan).chd"))
     }
 
+    @Test fun aSwitchGamesUpdatesAndAddOnsAreNoCarts() {
+        val game = "Super Mario 3D World + Bowser's Fury [010028600EBDA000][v0].nsp"
+        assertFalse(Systems.switchExtra(game))
+        assertTrue(Systems.switchExtra("Super Mario 3D World + Bowser's Fury [010028600EBDA800][v65536].nsp"))
+        assertTrue(Systems.switchExtra("Some Game [0100ABCD12345001][v0] (DLC).nsp"))
+        assertTrue(Systems.switchExtra("Some Game [0100ABCD12346001].nsz"))
+        assertTrue(Systems.switchExtra("Some Game (UPD) [v131072].nsp"))
+        assertTrue(Systems.switchExtra("Some Game [Update 1.0.2].nsp"))
+        assertTrue(Systems.switchExtra("Some Game [v196608].nsp"))
+        // A card's dump, a plain name, and other systems' files are games.
+        assertFalse(Systems.switchExtra("Some Game [v196608].xci"))
+        assertFalse(Systems.switchExtra("Paper Mario - The Thousand-Year Door.nsp"))
+        assertFalse(Systems.switchExtra("Updated Classics (USA).nsp"))
+        assertFalse(Systems.switchExtra("Game (Update) (USA).gba"))
+    }
+
     @Test fun ourOwnFoldersAreNeverSkippedByTheScan() {
         // RomLibrary skips ES-DE folders of systems slot. does not run
         // (gamegear, ngp, wonderswan...): a system joining the table must
