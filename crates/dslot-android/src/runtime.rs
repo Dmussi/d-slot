@@ -558,7 +558,7 @@ fn test_carts() -> Vec<dslot_store::Cart> {
 /// SETTING_VALUE_NAMES' "OFF".
 const OFF_VALUE: usize = 5;
 /// Every Settings value face, by index: setting_face gives these indices.
-const SETTING_VALUE_NAMES: [&str; 253] = ["2×", "3×", "4×", "6×", "ON", "OFF",
+const SETTING_VALUE_NAMES: [&str; 254] = ["2×", "3×", "4×", "6×", "ON", "OFF",
                               "LCD3x", "Grid", "Dot", "Simpletex",
                               "STANDARD", "RESPONSIVE", "1 FRAME", "2 FRAMES",
                               "DISPLAY SYNC", "TURBO A/B", "A/B",
@@ -651,6 +651,8 @@ const SETTING_VALUE_NAMES: [&str; 253] = ["2×", "3×", "4×", "6×", "ON", "OFF
                                // Drawing's each system's own.
                                "SYSTEM", "YELLOW", "ORANGE", "RED", "PINK", "PURPLE", "BLUE", "TEAL",
                                "GREEN", "GREY", "DOODLES", "WALLPAPER", "THEME", "EACH SYSTEM",
+                               // LIST_VALUE: Shelf View's List.
+                               "LIST",
                                // SHELF_VIEW_VALUE: Interface > Shelf View's
                                // Carousel (its Grid is Shelves' GRID).
                                "CAROUSEL",
@@ -675,7 +677,8 @@ const ROTATE_VALUES: usize = SETTING_VALUE_NAMES.len() - 21;
 const SHELF_VIEW_VALUE: usize = ROTATE_VALUES - 1;
 /// Interface > Theme's values, just before it: SYSTEM and the nine accents,
 /// DOODLES, Bar Color's WALLPAPER and THEME, Drawing's EACH SYSTEM.
-const THEME_VALUES: usize = SHELF_VIEW_VALUE - 14;
+const THEME_VALUES: usize = SHELF_VIEW_VALUE - 15;
+const LIST_VALUE: usize = SHELF_VIEW_VALUE - 1;
 const DOODLES_VALUE: usize = THEME_VALUES + 10;
 const BAR_VALUES: usize = THEME_VALUES + 11;
 const EACH_SYSTEM_VALUE: usize = THEME_VALUES + 13;
@@ -882,6 +885,7 @@ fn setting_face(key: usize, settings: &Settings) -> Option<usize> {
         SHELF_VIEW_KEY => match settings.shelf_view {
             crate::settings::ShelfView::Carousel => SHELF_VIEW_VALUE,
             crate::settings::ShelfView::Grid => SHELVES_LAYOUT_VALUES + 1,
+            crate::settings::ShelfView::List => LIST_VALUE,
         },
         28 => if settings.time_format==crate::settings::TimeFormat::TwelveHour
             {35}else{36},
@@ -1161,6 +1165,7 @@ struct Engine {
     shelf_badge: shelf_badge::State,
     /// The shelf drawn as a grid (Interface > Shelf View).
     shelf_grid: shelf_grid::ShelfGrid,
+    shelf_list: shelf_list::ShelfList,
     /// The cart flying between the shelf and Cart Studio (cart_studio.rs).
     studio_flight: Option<cart_studio::StudioFlight>,
     /// A long press on a side cart: Cart Studio once it reaches the middle.
@@ -1761,6 +1766,7 @@ impl Engine {
             profile_page: Default::default(),
             shelf_badge: Default::default(),
             shelf_grid: Default::default(),
+            shelf_list: Default::default(),
             menu_origin: None,
             studio_flight: None,
             studio_when_settled: false,
@@ -2804,6 +2810,7 @@ impl Engine {
                         self.cycle_shelf_view();
                         set_message(match self.settings.shelf_view {
                             crate::settings::ShelfView::Grid => "Shelf View: Grid",
+                            crate::settings::ShelfView::List => "Shelf View: List",
                             crate::settings::ShelfView::Carousel => "Shelf View: Carousel",
                         }.into());
                     }
@@ -2812,6 +2819,8 @@ impl Engine {
                 // The grid's own keys: the D-pad in two dimensions, L2 / R2
                 // a letter (runtime/shelf_grid.rs).
                 if self.shelf_grid_on() && self.shelf_grid_key(code, pressed) { return; }
+                // The list's: Up / Down a game, Left / Right a page (runtime/shelf_list.rs).
+                if self.shelf_list_on() && self.shelf_list_key(code, pressed) { return; }
                 // L2 / R2 on the carousel: a tap shows the GBA Video shelf,
                 // both held delete the game (Siham 2026-11-10).
                 if matches!(code, 104 | 105) {
@@ -4208,6 +4217,7 @@ impl Engine {
     }
 
     /// Game Titles on, or the grid, which always names its chosen cart.
+    /// (The list names every game itself.)
     fn titles_shown(&self) -> bool {
         self.settings.show_titles || self.settings.shelf_view == crate::settings::ShelfView::Grid
     }
@@ -4980,6 +4990,7 @@ impl Engine {
         self.touch_tick();
         self.shelves_glide();
         self.tick_shelf_grid(dt);
+        self.tick_shelf_list(dt);
         let menus_at = Instant::now();
         {
             use crate::frame_watch::{span, SPAN_MENU_CONTROLS, SPAN_MENU_LIBRARY, SPAN_MENU_LOOK, SPAN_MENU_ROMM, SPAN_MENU_STUDIO};
@@ -5096,9 +5107,14 @@ impl Engine {
         // Shelf View's Grid, when it shows: read before the shelf's borrow.
         let grid_look = self.shelf_grid_on().then(|| self.shelf_grid_look(press_lift > 0.0 || flight_hides,
             self.refusal.map_or(0.0, |r| r.offset(ms))));
+        // Shelf View's List: its rows, and the slot moved to the cart's side.
+        let list_look = self.shelf_list_active().then(|| self.shelf_list_look());
+        let list_shift = list_look.as_ref().map_or(0.0, |look| look.layout.shift);
+        dslot_ui::set_slot_shift(list_shift);
         // A title too long for a narrow screen scrolls (#119).
         let (title_shift, _) = self.title_scroll();
-        let lifted = self.shelves[self.active].selected_rect().map(|(x, y, w, h)| self.lifted([x, y, w, h]));
+        let lifted = if self.shelf_list_active() { self.shelf_list_cart_rect() }
+            else { self.shelves[self.active].selected_rect() }.map(|(x, y, w, h)| self.lifted([x, y, w, h]));
         let mut studio_return = Vec::new();
         self.draw_studio_return(&mut studio_return);
         // The grey of carts whose card is out (beta39), read before the
@@ -5161,7 +5177,27 @@ impl Engine {
             // In colour, then grey over it as the card goes (a crossfade
             // while it changes; one row only otherwise).
             let grey = missing_mix;
-            if let Some(look) = grid_look.as_ref() {
+            if let Some(look) = list_look.as_ref() {
+                // Shelf View's List: the names, and the chosen cart at the
+                // slot's side, coming in as it is chosen; grey as the card goes.
+                shelf_list::draw_shelf_list(look, 1.0, &mut commands);
+                if hidden.is_none() {
+                    if let Some((x, y, w, h)) = shelf_list::list_cart_rect(shelf, list_shift) {
+                        let arrive = look.arrive;
+                        let (x, y) = (x + shake, y + 10.0 * (1.0 - arrive));
+                        let a = 0.35 + 0.65 * arrive;
+                        if grey < 1.0 { shelf.draw_selected_at(x, y, w, h, a, &mut commands); }
+                        if grey > 0.0 {
+                            commands.push(Draw::Ink(Some(missing_ink)));
+                            shelf.draw_selected_at(x, y, w, h, a * grey, &mut commands);
+                            commands.push(Draw::Ink(None));
+                        }
+                    }
+                }
+                if let Some([x, y, w, h]) = lifted.filter(|_| press_lift > 0.0 && !flight_hides) {
+                    shelf.draw_selected_at(x, y, w, h, 1.0, &mut commands);
+                }
+            } else if let Some(look) = grid_look.as_ref() {
                 // Shelf View's Grid, in colour, then grey over it as the
                 // card goes, as the carousel.
                 if grey < 1.0 { shelf_grid::draw_shelf_grid(shelf, look, 1.0, &mut commands); }
@@ -5176,7 +5212,7 @@ impl Engine {
                     shelf.draw_selected_at(x, y, w, h, 1.0, &mut commands);
                 }
             }
-            if grey > 0.0 && grid_look.is_none() {
+            if grey > 0.0 && grid_look.is_none() && list_look.is_none() {
                 commands.push(Draw::Ink(Some(missing_ink)));
                 shelf.draw_row(hidden, shake, 0.0, grey, &mut commands);
                 if let Some([x, y, w, h]) = lifted.filter(|_| press_lift > 0.0 && !flight_hides) {
@@ -5231,21 +5267,31 @@ impl Engine {
             }
             // HOLD TO DELETE takes the title's place while L2 + R2 are held.
             // The grid always names its chosen cart.
-            if (self.settings.show_titles || grid_look.is_some())
+            if (self.settings.show_titles || grid_look.is_some()) && list_look.is_none()
                 && self.triggers.hold.is_none() && self.triggers.ejecting.is_none() {
                 let alpha=name.map_or(1.0,|(_,elapsed,_)|slot_title_alpha(elapsed));
                 dslot_ui::draw_slot_title_scrolled(self.selected_title_face,alpha,title_shift,&mut commands);
             }
             if shelf_ink.is_some() { commands.push(Draw::Ink(None)); }
             // The chosen game's RetroAchievements badge comes and goes as its title.
+            let badge_from = commands.len();
             self.draw_shelf_badge(name.map_or(1.0,|(_,elapsed,_)|slot_title_alpha(elapsed)), grid_look.as_ref(), &mut commands);
+            // On the list it sits over the moved slot, under its cart.
+            if list_shift != 0.0 { shelf_list::shift_draws(&mut commands[badge_from..], list_shift); }
             commands.append(&mut studio_return);
         } else {
             let cart = &shelf.carts[shelf.index];
-            let (rest, scale) = shelf.selected_at();
-            // Identical 450ms recede/return as upstream slot. v1.7.
-            // Use the existing seat progress; never alter the ROM or game timing.
-            shelf.draw_row(Some(cart.stem.as_str()), 0.0, self.progress, 1.0, &mut commands);
+            // On the list the cart goes straight down from its side into the
+            // moved slot, the names staying, a little dimmed.
+            let (rest, scale) = if let Some(look) = list_look.as_ref() {
+                shelf_list::draw_shelf_list(look, 1.0 - 0.35 * self.progress.clamp(0.0, 1.0), &mut commands);
+                shelf_list::list_cart_at(shelf, list_shift)
+            } else {
+                // Identical 450ms recede/return as upstream slot. v1.7.
+                // Use the existing seat progress; never alter the ROM or game timing.
+                shelf.draw_row(Some(cart.stem.as_str()), 0.0, self.progress, 1.0, &mut commands);
+                shelf.selected_at()
+            };
             SlotChrome {
                 cart,
                 face: shelf.face(shelf.index),
@@ -5783,6 +5829,7 @@ mod shelves_grid;
 mod profile_page;
 mod shelf_badge;
 mod shelf_grid;
+mod shelf_list;
 use carousel_delete::VIDEO_RACK;
 #[cfg(all(test, target_os = "linux"))]
 

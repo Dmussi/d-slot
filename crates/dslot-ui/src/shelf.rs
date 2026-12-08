@@ -542,6 +542,21 @@ impl Shelf {
         (self.centre(0) - w * scale / 2.0, scale)
     }
 
+    /// Where the selected cart stands once the shelf is still: x, y, w, h
+    /// (D-Slot's List view shows it there, moved to its side).
+    pub fn rest_rect(&self) -> Option<(f32, f32, f32, f32)> {
+        let cart = self.carts.get(self.index)?;
+        let (cw, ch) = shelf_box_for(cart);
+        let (w, h) = (cw * fit(), ch * fit());
+        let body = self.shells.get(self.index).copied().unwrap_or_else(|| body_of(cart));
+        Some((out_w() as f32 / 2.0 - w / 2.0, body_foot_y(body) - h, w, h))
+    }
+
+    /// rest_rect's left edge and scale, as selected_at gives the carousel's.
+    pub fn rest_at(&self) -> (f32, f32) {
+        self.rest_rect().map_or((out_w() as f32 / 2.0, fit()), |(x, _, _, _)| (x, fit()))
+    }
+
     /// Where the selected cart is drawn now: x, y, w, h.
     pub fn selected_rect(&self) -> Option<(f32, f32, f32, f32)> {
         let cart = self.carts.get(self.index)?;

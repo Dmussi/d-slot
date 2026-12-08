@@ -109,8 +109,8 @@ impl Engine {
     /// The carousel alone is on screen, waiting for a cart.
     fn touch_ready(&self) -> bool {
         self.settings.touchscreen
-            // Shelf View's Grid is played with the buttons.
-            && self.settings.shelf_view != crate::settings::ShelfView::Grid
+            // Shelf View's Grid and List are played with the buttons.
+            && self.settings.shelf_view == crate::settings::ShelfView::Carousel
             && !self.inserted
             && self.progress <= 0.0
             && matches!(self.overlay, ShelfOverlay::None)

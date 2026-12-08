@@ -20,13 +20,13 @@ const SLOT_NAME_Y: f32 = OUT_H as f32 - MOUTH_H - HINT_H as f32 - SLOT_NAME_GAP;
 
 pub const MOUTH_W: f32 = SEATED_W as f32 + 14.0;
 const SLIT_H: f32 = 9.0;
-fn mouth_x() -> f32 { (out_w() as f32 - MOUTH_W) / 2.0 }
+fn mouth_x() -> f32 { (out_w() as f32 - MOUTH_W) / 2.0 + slot_shift() }
 const SLIT_Y: f32 = BAY_Y + 5.0;
 
 pub const LIP_H: f32 = 2.0;
 
 const BAY_W: f32 = MOUTH_W + 18.0;
-fn bay_x() -> f32 { (out_w() as f32 - BAY_W) / 2.0 }
+fn bay_x() -> f32 { (out_w() as f32 - BAY_W) / 2.0 + slot_shift() }
 const BAY_Y: f32 = BAND_Y + LIP_H;
 const SCOOP_W: f32 = MOUTH_W * 0.88;
 const SCOOP_D: f32 = RECESS_H - (SCOOP_Y - BAY_Y);
@@ -34,7 +34,7 @@ const SCOOP_Y: f32 = SLIT_Y + SLIT_H;
 
 const RECESS_H: f32 = 42.0;
 const RIM_W: f32 = 2.0;
-fn cx() -> f32 { out_w() as f32 / 2.0 }
+fn cx() -> f32 { out_w() as f32 / 2.0 + slot_shift() }
 const SCOOP_FLAT: f32 = 4.0;
 
 // A user-imported theme can replace the default without restarting Android.
@@ -70,14 +70,41 @@ pub fn bar_ink() -> Option<dslot_gfx::InkMap> {
         .unwrap_or_else(|| *BAR_INK.read().unwrap_or_else(|e| e.into_inner()))
 }
 
+thread_local! {
+    static SLOT_SHIFT: std::cell::Cell<f32> = const { std::cell::Cell::new(0.0) };
+}
+
+/// The slot's way from the screen's middle (D-Slot's List view, Dmussi
+/// 2026-12-08: the names on the left, the cart and its slot on the right).
+/// The bar, its mouth, the cart going in and the names over the slot all
+/// move with it. Set each frame on the thread that draws.
+pub fn set_slot_shift(dx: f32) {
+    SLOT_SHIFT.with(|shift| shift.set(dx));
+}
+
+pub fn slot_shift() -> f32 {
+    SLOT_SHIFT.with(|shift| shift.get())
+}
+
 /// A bar texture, in the accent's ink when one is set.
 fn push_bar(tex: TexId, alpha: f32, out: &mut Vec<Draw>) {
     let ink = bar_ink();
     if ink.is_some() { out.push(Draw::Ink(ink)); }
-    out.push(Draw::Tex {
-        x: 0.0, y: BAND_Y, w: out_w() as f32, h: MOUTH_H,
-        tex, alpha,
-    });
+    // Moved with the slot, the side it leaves is the bar where it was,
+    // cut off before its mouth and its edge melting into the moved one's
+    // plain plastic (their ends, side by side, showed a seam).
+    let (shift, w) = (slot_shift(), out_w() as f32);
+    out.push(Draw::Tex { x: shift, y: BAND_Y, w, h: MOUTH_H, tex, alpha });
+    if shift.abs() > 0.5 {
+        const REACH: f32 = 22.0;
+        const FEATHER: f32 = 10.0;
+        let (left, right) = if shift > 0.0 { (-10_000.0, shift + REACH) } else { (w + shift - REACH, 10_000.0) };
+        out.push(Draw::Span(Some(dslot_gfx::Span { left, right,
+            feather_left: if shift > 0.0 { 0.01 } else { FEATHER },
+            feather_right: if shift > 0.0 { FEATHER } else { 0.01 } })));
+        out.push(Draw::Tex { x: 0.0, y: BAND_Y, w, h: MOUTH_H, tex, alpha });
+        out.push(Draw::Span(None));
+    }
     if ink.is_some() { out.push(Draw::Ink(None)); }
 }
 
@@ -178,7 +205,7 @@ impl SlotCloser {
             return;
         }
         let (hx0, hy0, hx1, hy1) = self.hole();
-        let (x, y) = (out_w() as f32 / 2.0 + hx0 - 360.0, BAND_Y + hy0);
+        let (x, y) = (cx() + hx0 - 360.0, BAND_Y + hy0);
         let (w, h) = (hx1 - hx0, hy1 - hy0);
         let mut tex = |i: usize, x: f32, y: f32, w: f32, h: f32| {
             if let Some(tex) = self.tex[i] {

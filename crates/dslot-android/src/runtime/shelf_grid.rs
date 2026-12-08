@@ -169,7 +169,8 @@ impl Engine {
         use crate::settings::ShelfView;
         self.settings.shelf_view = match self.settings.shelf_view {
             ShelfView::Carousel => ShelfView::Grid,
-            ShelfView::Grid => ShelfView::Carousel,
+            ShelfView::Grid => ShelfView::List,
+            ShelfView::List => ShelfView::Carousel,
         };
         for shelf in &mut self.shelves {
             shelf.release_hold();
@@ -177,6 +178,7 @@ impl Engine {
             if index < shelf.carts.len() { shelf.select(index); }
         }
         self.shelf_grid.forget();
+        self.shelf_list.forget();
         self.selected_title_name.clear();
         self.persist_settings();
     }
@@ -299,8 +301,10 @@ impl Engine {
         first.min(n)..end.min(n)
     }
 
-    /// Where the chosen cart is drawn: on the grid, its cell's cart.
+    /// Where the chosen cart is drawn: on the grid, its cell's cart; on
+    /// the list, at the slot's side.
     pub(super) fn selected_cart_rect(&self) -> Option<(f32, f32, f32, f32)> {
+        if self.shelf_list_active() { return self.shelf_list_cart_rect(); }
         let shelf = self.shelves.get(self.active)?;
         if !self.shelf_grid_shown() { return shelf.selected_rect(); }
         let g = grid_layout(out_w() as f32);

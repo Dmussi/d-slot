@@ -139,11 +139,12 @@ const THEME_WALLPAPER_KEY: &str = "wallpaper_theme";
 pub enum Appearance { #[default] Dark, Light, Original, Oled }
 
 /// Settings > Interface > Shelf View: the shelf as slot.'s carousel (the
-/// default) or as a grid of carts (runtime/shelf_grid.rs). A value this
+/// default), as a grid of carts (runtime/shelf_grid.rs) or as a list of
+/// names with the cart and its slot at the side (runtime/shelf_list.rs). A value this
 /// version doesn't know reads as Carousel (Settings::lenient).
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum ShelfView { #[default] Carousel, Grid }
+pub enum ShelfView { #[default] Carousel, Grid, List }
 /// Interface > Theme > Mode's choices, in the order Right walks them.
 pub const THEME_MODES: usize = 5;
 
@@ -3255,9 +3256,14 @@ mod tests {
         assert!(json.contains(r#""shelf_view": "grid""#), "{json}");
         let back = Settings::load(dir.path());
         assert_eq!((back.shelf_view, back.show_titles), (ShelfView::Grid, true));
+        // The list (D-Slot) is kept as "list".
+        let listed = json.replace(r#""shelf_view": "grid""#, r#""shelf_view": "list""#);
+        std::fs::write(dir.path().join(NAME), &listed).unwrap();
+        assert_eq!(Settings::load(dir.path()).shelf_view, ShelfView::List);
+        std::fs::write(dir.path().join(NAME), &json).unwrap();
         // A view this version doesn't know (a newer one's, or a typo): the
         // carousel, the rest of the file as it was.
-        for unknown in [r#""list""#, "3", "null"] {
+        for unknown in [r#""shelves""#, "3", "null"] {
             let edited = json.replace(r#""shelf_view": "grid""#, &format!(r#""shelf_view": {unknown}"#));
             assert_ne!(edited, json);
             std::fs::write(dir.path().join(NAME), &edited).unwrap();
