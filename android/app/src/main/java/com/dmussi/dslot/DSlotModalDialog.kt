@@ -419,6 +419,53 @@ internal class DSlotModalDialog(
         if (!visible && dialog.currentFocus == field) focusTargets().firstOrNull()?.requestFocus()
     }
 
+    /** Tabs across the top, under the heading (D-Slot, Get Apps, Dmussi
+     *  2026-12-07): the one in front in the selected row's pill. A tap
+     *  picks one; L1 and R1 step through them, round the ends. */
+    fun setTabs(names: List<String>, selected: Int, onPick: (Int) -> Unit) {
+        if (names.size < 2) return
+        val strip = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        var front: View? = null
+        for ((index, name) in names.withIndex()) {
+            val chosen = index == selected
+            val tab = DSlotUi.label(activity, name, 14f, if (chosen) DSlotUi.menuInk else DSlotUi.menuMuted).apply {
+                gravity = Gravity.CENTER
+                maxLines = 1
+                setPadding(DSlotUi.menuPixel(activity, 14), 0, DSlotUi.menuPixel(activity, 14), 0)
+                background = DSlotUi.rowBackground(activity, chosen)
+                contentDescription = name
+                // Touch only: the D-pad stays on the rows, the shoulders on the tabs.
+                isFocusable = false
+                isClickable = true
+                setOnClickListener { if (!busy && !chosen) onPick(index) }
+            }
+            if (chosen) front = tab
+            strip.addView(tab, LinearLayout.LayoutParams(-2, DSlotUi.menuPixel(activity, 32)).apply {
+                if (index > 0) leftMargin = DSlotUi.menuPixel(activity, 4)
+            })
+        }
+        // More tabs than fit: the strip slides, the one in front in view.
+        val slide = android.widget.HorizontalScrollView(activity).apply {
+            isHorizontalScrollBarEnabled = false
+            isFocusable = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(strip, android.widget.FrameLayout.LayoutParams(-2, -1))
+        }
+        // Under the heading and its gap, over the rows.
+        root.addView(slide, 2.coerceAtMost(root.childCount), LinearLayout.LayoutParams(-1, -2).apply {
+            bottomMargin = DSlotUi.menuPixel(activity, 10)
+        })
+        front?.let { tab ->
+            slide.post { slide.scrollTo((tab.left - (slide.width - tab.width) / 2).coerceAtLeast(0), 0) }
+        }
+        val count = names.size
+        setShoulders("PREV", "NEXT",
+            { onPick((selected - 1 + count) % count) }, { onPick((selected + 1) % count) })
+    }
+
     /** L1 and R1 switch a form's modes; the legend names them in place of
      *  A, an obvious key, so it still fits narrow screens. */
     fun setShoulders(left: String, right: String, onLeft: () -> Unit, onRight: () -> Unit) {

@@ -417,8 +417,9 @@ internal object AppStore {
             else -> listed.filter { category in it.categories }
         }
         var replaced = false
-        val message = "${category.uppercase(Locale.ROOT)}: ${shown.size} apps from " +
-            "${sources(activity).size} list(s).$note"
+        val lists = sources(activity).size
+        val message = "${shown.size} ${if (shown.size == 1) "app" else "apps"} from " +
+            "$lists ${if (lists == 1) "list" else "lists"}.$note"
         val dialog = DSlotModalDialog(activity, "GET APPS", message,
             onDismiss = { if (!replaced) onClose() })
         fun swap(to: String) {
@@ -466,10 +467,8 @@ internal object AppStore {
             dialog.dismiss()
             showSources(activity) { showList(activity, category, "", onClose) }
         }
-        dialog.setShoulders(cats[(at - 1 + cats.size) % cats.size].uppercase(Locale.ROOT),
-            cats[(at + 1) % cats.size].uppercase(Locale.ROOT),
-            { swap(cats[(at - 1 + cats.size) % cats.size]) },
-            { swap(cats[(at + 1) % cats.size]) })
+        // The lists as tabs across the top; L1 and R1 step through them.
+        dialog.setTabs(cats, at) { swap(cats[it]) }
         dialog.show()
         dialog.focusFirst()
     }
