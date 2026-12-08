@@ -807,7 +807,7 @@ fn label_frame(m: HomeMould, x: f32, y: f32, w: f32, h: f32) -> f32 {
         // its corners ARCH lower than its middle; the DS card's has its
         // bottom-left corner cut; the 3DS card's is a round-cornered box.
         HomeMould::N64 => {
-            const ARCH: f32 = 7.6;
+            const ARCH: f32 = 9.5;
             let u = 2.0 * x / w - 1.0;
             let yy = if y < h / 2.0 { y - ARCH * u * u } else { y };
             (0.5 - yy).clamp(0.0, 1.0).max(round_box(x, yy.max(0.0), w, h, 10.7))

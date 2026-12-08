@@ -315,7 +315,7 @@ static ARTS: [MouldArt; 36] = [
     // The Nintendo 64's cartridge from a photo of the real one
     // (tools/photo-mould, then tools/disc-mould): its outline, relief and
     // label well.
-    art!("n64", 206, (74, 21, 163, 170),
+    art!("n64", 206, (75, 21, 162, 170),
         [(40.0, 128.0, 104.0, 52.0), (168.0, 128.0, 104.0, 52.0)],
         (100.0, 74.0, 112.0, 31.0), [128, 128, 132], None),
     // The UMD from a photo of the real one (tools/photo-mould, then

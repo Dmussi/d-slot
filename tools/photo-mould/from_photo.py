@@ -25,7 +25,7 @@ W, K, SS = 312, 3, 3
 # top corners sit under the top's middle, and the cut bottom-left corner).
 MOULDS = {
     "n64": dict(h=206, out="disc-mould", box=(83, 46, 1452, 916), dark=95,
-                label=(407, 133, 1123, 852), r=47, arch=32, cut=0),
+                label=(410, 133, 1122, 852), r=47, arch=40, cut=0),
     # The DS card is as dark as the backdrop in places, so its outline is
     # drawn: its box, each corner's radius (top left, top right, bottom
     # right, bottom left) and the notch in its right side.
