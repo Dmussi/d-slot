@@ -5,6 +5,11 @@
 //! carousel, straight down into the moved slot, and it comes back up there.
 //! The selection is the carousel's own (Shelf::index), so changing view
 //! keeps the game.
+//!
+//! Touch (Dmussi 2026-12-08): a finger drags the names up and down and,
+//! let go quickly, they coast on; a tap on a name chooses it, and on the
+//! chosen one, or on its cart, puts the cart in. Pulling the cart down puts
+//! it in too, pushing it up asks how its game launches (LAUNCH WITH).
 use super::*;
 
 /// The list's card: under the status line, over the console's bar.
@@ -86,15 +91,79 @@ pub(super) struct ShelfList {
     chosen: Option<(usize, usize)>,
     chosen_at: Option<Instant>,
     corners: Option<[dslot_gfx::TexId; 4]>,
+    /// A finger on the screen, and the list let free of the chosen game
+    /// (dragged there; the D-pad brings it back), coasting at `coast`
+    /// rows a second.
+    finger: Option<ListFinger>,
+    free: bool,
+    coast: f32,
     /// Each name's face, by its words; the textures are kept and redrawn.
     faces: Vec<(String, Face)>,
     spare: Vec<dslot_gfx::TexId>,
+}
+
+/// One finger on the list.
+struct ListFinger {
+    start: (f32, f32),
+    start_ms: i64,
+    /// Where the list was when it went down, and whether it was coasting.
+    scroll: f32,
+    caught: bool,
+    dragging: bool,
+    /// The last positions: (time in ms, y), oldest first.
+    samples: std::collections::VecDeque<(i64, f32)>,
+}
+
+impl ListFinger {
+    /// The finger's speed at its end, canvas pixels a second (down positive).
+    fn speed(&self, now: i64) -> f32 {
+        let Some(&(last_ms, last_y)) = self.samples.back() else { return 0.0 };
+        if now - last_ms > 60 { return 0.0; }
+        let Some(&(first_ms, first_y)) = self.samples.iter().find(|(t, _)| last_ms - t <= 80) else { return 0.0 };
+        if last_ms <= first_ms { return 0.0; }
+        (last_y - first_y) * 1000.0 / (last_ms - first_ms) as f32
+    }
+}
+
+/// Where a touch lands on the list's view.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum ListHit {
+    /// A name: its game.
+    Row(usize),
+    /// The chosen cart, on the slot's side.
+    Cart,
+    Nothing,
+}
+
+/// What is under (x, y) with the list scrolled `scroll` rows, `n` games, the
+/// chosen cart at `cart`.
+pub(super) fn list_hit(g: &ListLayout, scroll: f32, n: usize, cart: Option<(f32, f32, f32, f32)>,
+                       x: f32, y: f32) -> ListHit {
+    let [cx, cy, cw, ch] = g.card;
+    let (top, bottom) = (cy + INSET, cy + ch - INSET);
+    if x >= cx && x <= cx + cw && y >= top && y < bottom {
+        let row = ((y - top) / PITCH + scroll).floor();
+        return if row >= 0.0 && (row as usize) < n { ListHit::Row(row as usize) } else { ListHit::Nothing };
+    }
+    if let Some((x0, y0, w, h)) = cart {
+        // A little past its edges: a cart is a big target.
+        if x >= x0 - 12.0 && x <= x0 + w + 12.0 && y >= y0 - 12.0 && y <= y0 + h + 12.0 { return ListHit::Cart; }
+    }
+    ListHit::Nothing
+}
+
+/// The list's furthest scroll: its last row at the bottom.
+fn last_scroll(n: usize, rows: usize) -> f32 {
+    n.saturating_sub(rows) as f32
 }
 
 impl ShelfList {
     pub(super) fn forget(&mut self) {
         self.placed = None;
         self.held = None;
+        self.finger = None;
+        self.free = false;
+        self.coast = 0.0;
     }
 
     fn face(&self, text: &str) -> Option<Face> {
@@ -152,6 +221,7 @@ impl Engine {
                 true
             }
             (104 | 105, true) => {
+                self.shelf_list_follow();
                 let shelf = &mut self.shelves[self.active];
                 let before = shelf.index;
                 if code == 105 { shelf.jump_next_letter(); } else { shelf.jump_prev_letter(); }
@@ -168,7 +238,102 @@ impl Engine {
         }
     }
 
+    /// The list follows the chosen game again, from where it was dragged.
+    fn shelf_list_follow(&mut self) {
+        let state = &mut self.shelf_list;
+        if state.free {
+            state.free = false;
+            state.coast = 0.0;
+            state.first_row = state.scroll.round().max(0.0) as usize;
+        }
+    }
+
+    /// A finger on the list's view (Android's DOWN, MOVE and UP).
+    pub(super) fn shelf_list_touch(&mut self, action: u8, x: f32, y: f32, ms: i64) {
+        use super::touch::{DOWN, MOVE, UP, TAP_SLOP, TAP_MS, PUSH_DOWN};
+        let ready = self.settings.touchscreen && self.shelf_list_on()
+            && self.controls_listen.is_none()
+            && self.triggers.hold.is_none() && self.triggers.ejecting.is_none();
+        if action == DOWN {
+            self.shelf_list.finger = None;
+            if !ready { return; }
+            let state = &mut self.shelf_list;
+            let caught = state.coast.abs() > 0.5;
+            state.coast = 0.0;
+            state.held = None;
+            let mut samples = std::collections::VecDeque::new();
+            samples.push_back((ms, y));
+            state.finger = Some(ListFinger { start: (x, y), start_ms: ms, scroll: state.scroll, caught,
+                dragging: false, samples });
+            return;
+        }
+        let Some(mut finger) = self.shelf_list.finger.take() else { return };
+        if !ready { return; }
+        let g = list_layout(out_w() as f32);
+        let n = self.shelves[self.active].carts.len();
+        let [cx, _, cw, _] = g.card;
+        let on_list = finger.start.0 <= cx + cw;
+        finger.samples.push_back((ms, y));
+        while finger.samples.len() > 16 { finger.samples.pop_front(); }
+        match action {
+            MOVE => {
+                let (dx, dy) = (x - finger.start.0, y - finger.start.1);
+                if !finger.dragging && on_list && dy.abs() > TAP_SLOP && dy.abs() > dx.abs() {
+                    finger.dragging = true;
+                    self.shelf_list.free = true;
+                }
+                if finger.dragging {
+                    // The names stay under the finger; past the ends, they give a little.
+                    let want = finger.scroll - dy / PITCH;
+                    let end = last_scroll(n, g.rows);
+                    let state = &mut self.shelf_list;
+                    state.scroll = if want < 0.0 { want * 0.3 } else if want > end { end + (want - end) * 0.3 } else { want };
+                    self.last_cart_navigation = Instant::now();
+                }
+                self.shelf_list.finger = Some(finger);
+            }
+            UP => {
+                let (dx, dy) = (x - finger.start.0, y - finger.start.1);
+                if finger.dragging {
+                    self.shelf_list.coast = -finger.speed(ms) / PITCH;
+                    self.last_cart_navigation = Instant::now();
+                    return;
+                }
+                let cart = self.shelf_list_cart_rect();
+                let hit = list_hit(&g, self.shelf_list.scroll, n, cart, finger.start.0, finger.start.1);
+                if hit == ListHit::Cart && dx.abs() < dy.abs() && dy.abs() >= PUSH_DOWN {
+                    // Down into the console, or up: how it launches.
+                    if dy > 0.0 { self.shelf_list_insert(); } else { self.open_launch_with(); }
+                    return;
+                }
+                if finger.caught || dx.hypot(dy) > TAP_SLOP || ms - finger.start_ms > TAP_MS { return; }
+                match hit {
+                    ListHit::Cart => self.shelf_list_insert(),
+                    ListHit::Row(i) if i == self.shelves[self.active].index => self.shelf_list_insert(),
+                    ListHit::Row(i) => {
+                        // The list stays where it is: the chosen name is on screen.
+                        let state = &mut self.shelf_list;
+                        state.free = false;
+                        state.coast = 0.0;
+                        state.first_row = state.scroll.round().max(0.0) as usize;
+                        self.shelves[self.active].select(i);
+                        self.last_cart_navigation = Instant::now();
+                    }
+                    ListHit::Nothing => {}
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Exactly A: pressed and let go at once.
+    fn shelf_list_insert(&mut self) {
+        self.handle(Input::Key(96, true));
+        self.handle(Input::Key(96, false));
+    }
+
     fn shelf_list_step(&mut self, code: i32) {
+        self.shelf_list_follow();
         let rows = list_layout(out_w() as f32).rows;
         let shelf = &mut self.shelves[self.active];
         let next = list_move(shelf.index, shelf.carts.len(), rows, code);
@@ -206,6 +371,21 @@ impl Engine {
             state.scroll = state.first_row as f32;
             state.chosen = Some((rack, index));
             state.chosen_at = None;
+        } else if state.free {
+            // Dragged free: a finger holds it, or it coasts and slows, and
+            // past an end it springs back.
+            if state.finger.as_ref().is_none_or(|f| !f.dragging) {
+                let end = last_scroll(n, g.rows);
+                state.scroll += state.coast * dt;
+                state.coast *= (-dt * 3.2).exp();
+                if state.coast.abs() < 0.3 { state.coast = 0.0; }
+                let inside = state.scroll.clamp(0.0, end);
+                if inside != state.scroll {
+                    state.coast = 0.0;
+                    state.scroll += (inside - state.scroll) * (1.0 - (-dt * 16.0).exp());
+                    if (inside - state.scroll).abs() < 0.002 { state.scroll = inside; }
+                }
+            }
         } else {
             state.first_row = super::shelf_grid::grid_first_row(state.first_row, index, n, g.rows);
             let goal = state.first_row as f32;
@@ -444,6 +624,85 @@ mod tests {
             engine.inserted = false;
             engine.progress = 0.0;
         }
+    }
+
+    #[test]
+    fn a_touch_finds_its_name_or_the_cart() {
+        let g = list_layout(853.0);
+        let [cx, cy, cw, _] = g.card;
+        let row_y = |row: f32| cy + INSET + row * PITCH + PITCH / 2.0;
+        assert_eq!(list_hit(&g, 0.0, 30, None, cx + 40.0, row_y(0.0)), ListHit::Row(0));
+        assert_eq!(list_hit(&g, 0.0, 30, None, cx + cw - 2.0, row_y(3.0)), ListHit::Row(3));
+        // Scrolled 5.5 rows: the half row on top is the sixth game.
+        assert_eq!(list_hit(&g, 5.5, 30, None, cx + 40.0, row_y(0.0) - PITCH / 4.0), ListHit::Row(5));
+        assert_eq!(list_hit(&g, 5.5, 30, None, cx + 40.0, row_y(0.0) + PITCH / 4.0), ListHit::Row(6));
+        // Under the last game, and the card's margins, are nothing.
+        assert_eq!(list_hit(&g, 0.0, 2, None, cx + 40.0, row_y(4.0)), ListHit::Nothing);
+        assert_eq!(list_hit(&g, 0.0, 30, None, cx + 40.0, cy + 2.0), ListHit::Nothing);
+        // The cart, a little past its edges; beside it, nothing.
+        let cart = Some((600.0, 150.0, 200.0, 140.0));
+        assert_eq!(list_hit(&g, 0.0, 30, cart, 700.0, 200.0), ListHit::Cart);
+        assert_eq!(list_hit(&g, 0.0, 30, cart, 595.0, 145.0), ListHit::Cart);
+        assert_eq!(list_hit(&g, 0.0, 30, cart, 700.0, 330.0), ListHit::Nothing);
+        assert_eq!(last_scroll(30, g.rows), (30 - g.rows) as f32);
+        assert_eq!(last_scroll(3, g.rows), 0.0);
+    }
+
+    #[test]
+    fn a_flick_has_its_speed_and_a_rest_has_none() {
+        let finger = |points: &[(i64, f32)]| ListFinger { start: (0.0, 0.0), start_ms: 0, scroll: 0.0,
+            caught: false, dragging: true, samples: points.iter().copied().collect() };
+        let f = finger(&[(0, 0.0), (16, -20.0), (32, -40.0), (48, -60.0)]);
+        assert!((f.speed(48) + 1250.0).abs() < 1.0, "{}", f.speed(48));
+        assert_eq!(f.speed(200), 0.0);
+    }
+
+    /// The list played by touch on an engine: a tap chooses a name, a tap
+    /// on the chosen one puts its cart in, a drag scrolls without choosing.
+    #[test]
+    fn touch_chooses_scrolls_and_puts_the_cart_in() {
+        use super::super::touch::{DOWN, MOVE, UP};
+        let _surface = dslot_gfx::TestEgl::new();
+        let titles: Vec<String> = (0..30).map(|i| format!("Game {i:02}")).collect();
+        let json: Vec<String> = titles.iter().enumerate().map(|(i, t)| format!(
+            r#"{{"title":"{t}","filename":"{t}.gba","platform":"GBA","uri":"content://roms/{i}.gba"}}"#)).collect();
+        let entries: Vec<crate::library::RomEntry> = serde_json::from_str(&format!("[{}]", json.join(","))).unwrap();
+        let mut engine = Engine::new(1, Some(&entries)).unwrap();
+        engine.settings.touchscreen = true;
+        engine.settings.shelf_view = crate::settings::ShelfView::List;
+        engine.active = Platform::Gba as usize;
+        engine.shelves[engine.active].select(0);
+        for _ in 0..3 { engine.tick_shelf_list(1.0 / 60.0); }
+        let g = list_layout(out_w() as f32);
+        let [cx, cy, _, _] = g.card;
+        let at = |row: f32| (cx + 40.0, cy + INSET + row * PITCH + PITCH / 2.0);
+        let tap = |engine: &mut Engine, (x, y): (f32, f32), ms: i64| {
+            engine.shelf_list_touch(DOWN, x, y, ms);
+            engine.shelf_list_touch(UP, x, y, ms + 60);
+        };
+        // A tap on the fourth name chooses it.
+        tap(&mut engine, at(3.0), 0);
+        assert_eq!(engine.shelves[engine.active].index, 3);
+        assert!(!engine.inserted);
+        // A drag up by four rows scrolls; the chosen game stays.
+        let (x, y) = at(6.0);
+        engine.shelf_list_touch(DOWN, x, y, 1000);
+        for k in 1..=8 { engine.shelf_list_touch(MOVE, x, y - k as f32 * PITCH / 2.0, 1000 + k * 16); }
+        assert!((engine.shelf_list.scroll - 4.0).abs() < 0.01, "{}", engine.shelf_list.scroll);
+        engine.shelf_list_touch(UP, x, y - 4.0 * PITCH, 1400);
+        assert_eq!(engine.shelves[engine.active].index, 3);
+        for _ in 0..30 { engine.tick_shelf_list(1.0 / 60.0); }
+        assert!(engine.shelf_list.free && engine.shelf_list.scroll >= 4.0 - 0.01);
+        // Down, the D-pad: the list follows the chosen game again.
+        engine.shelf_list_key(20, true);
+        engine.shelf_list_key(20, false);
+        assert!(!engine.shelf_list.free);
+        assert_eq!(engine.shelves[engine.active].index, 4);
+        // A tap on the chosen name puts its cart in.
+        for _ in 0..60 { engine.tick_shelf_list(1.0 / 60.0); }
+        let row = 4.0 - engine.shelf_list.scroll;
+        tap(&mut engine, at(row), 3000);
+        assert!(engine.inserted, "the chosen name's tap is A");
     }
 
     #[test]

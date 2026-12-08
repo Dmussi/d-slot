@@ -14,12 +14,12 @@ use super::*;
 
 /// How far, in canvas pixels (the canvas is 480 high), a finger may move
 /// and still tap.
-const TAP_SLOP: f32 = 10.0;
+pub(super) const TAP_SLOP: f32 = 10.0;
 /// A finger pulled down this far (canvas pixels) from the middle cart
 /// pushes it into the console (ljn35XX's idea, Siham 2026-11-16).
-const PUSH_DOWN: f32 = 40.0;
+pub(super) const PUSH_DOWN: f32 = 40.0;
 /// A touch held longer than this is not a tap (kept for a long press).
-const TAP_MS: i64 = 600;
+pub(super) const TAP_MS: i64 = 600;
 /// A finger held still this long on a cart opens Cart Studio.
 const LONG_PRESS_S: f32 = 0.5;
 /// The held cart starts rising after this (a tap never shows it).
@@ -109,7 +109,7 @@ impl Engine {
     /// The carousel alone is on screen, waiting for a cart.
     fn touch_ready(&self) -> bool {
         self.settings.touchscreen
-            // Shelf View's Grid and List are played with the buttons.
+            // Shelf View's Grid is played with the buttons; List has its own.
             && self.settings.shelf_view == crate::settings::ShelfView::Carousel
             && !self.inserted
             && self.progress <= 0.0
@@ -128,6 +128,12 @@ impl Engine {
         let (x, y) = (x * out_w() as f32, y * OUT_H as f32);
         if matches!(self.overlay, ShelfOverlay::Shelves { .. }) {
             if self.settings.touchscreen { self.shelves_touch(action, x, y, ms); }
+            return;
+        }
+        // Shelf View's List has its own (runtime/shelf_list.rs).
+        if self.settings.shelf_view == crate::settings::ShelfView::List && self.shelf_list_active() {
+            self.touch = None;
+            self.shelf_list_touch(action, x, y, ms);
             return;
         }
         if action == DOWN {
