@@ -972,6 +972,10 @@ class MainActivity : Activity() {
                     DSlotLog.e(TAG, "Cannot open Profile", error)
                 }
                 151 -> RetroAchievements.refresh(this@MainActivity)
+                // COMMUNITY's GotX picks: download them, open the post, the Discord.
+                152 -> Community.refresh(this@MainActivity)
+                153 -> Community.open(this@MainActivity, discord = false)
+                154 -> Community.open(this@MainActivity, discord = true)
                 SEARCH_ACTION -> openSearch()
                 SETUP_WIZARD_ACTION -> openSetupWizard()
                 90 -> try {

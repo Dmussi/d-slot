@@ -75,8 +75,8 @@ impl Engine {
     pub(super) fn shelves_trigger(&mut self, code: i32, pressed: bool) {
         self.triggers.down[usize::from(code == 105)] = pressed;
         self.cancel_shelves_triggers();
-        // L2 the systems, R2 the profile (runtime/profile_page.rs).
-        if pressed { self.show_profile_tab(code == 105); }
+        // L2 and R2: the tab to the left or right (runtime/profile_page.rs).
+        if pressed { self.step_shelf_tab(code == 105); }
     }
 
     /// L2 (104) or R2 (105) on the carousel.

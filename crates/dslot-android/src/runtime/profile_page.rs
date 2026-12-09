@@ -20,14 +20,30 @@ const PROFILE_ACTION: i32 = 150;
 /// Android asks RetroAchievements again, quietly, when its copy is old.
 const PROFILE_REFRESH_ACTION: i32 = 151;
 
-/// The tabs: two pills in the middle of the top margin, canvas pixels.
-const TAB_W: f32 = 96.0;
+/// The tabs (Dmussi 2026-12-09: icons, three of them): a track in the middle
+/// of the top margin, L2 and R2 at its ends, each tab its icon and the one
+/// in front its name too, in a pill. Canvas pixels.
 const TAB_H: f32 = 22.0;
-const TAB_GAP: f32 = 6.0;
 const TAB_Y: f32 = 7.0;
+const TAB_ICON: f32 = 15.0;
+const TAB_TEXT: f32 = 15.0;
+/// A tab behind, only its icon; the room round the one in front's name.
+const TAB_SHUT: f32 = 34.0;
+const TAB_PAD: f32 = 11.0;
+const TAB_GAP: f32 = 4.0;
+const CHIP_W: f32 = 26.0;
 /// The room the tabs take over a page whose tiles start at the top.
 pub(super) const TABS_ROOM: f32 = 22.0;
-const TAB_NAMES: [&str; 2] = ["SYSTEMS", "PROFILE"];
+pub(super) const SYSTEMS_TAB: usize = 0;
+pub(super) const PROFILE_TAB: usize = 1;
+pub(super) const COMMUNITY_TAB: usize = 2;
+const TAB_NAMES: [&str; 3] = ["SYSTEMS", "PROFILE", "COMMUNITY"];
+/// Drawn by tools/tab-icons/make.py: white on clear, tinted when drawn.
+const TAB_ICONS: [&[u8]; 3] = [
+    include_bytes!("../../../../assets/tabs/systems.png"),
+    include_bytes!("../../../../assets/tabs/profile.png"),
+    include_bytes!("../../../../assets/tabs/community.png"),
+];
 const SIDE: f32 = 22.0;
 /// EDIT PROFILE's words: A while it is the chosen item, X otherwise.
 const EDIT: [&str; 2] = ["A   EDIT PROFILE", "X   EDIT PROFILE"];
@@ -101,7 +117,7 @@ fn rect(out: &mut Vec<Draw>, [x, y, w, h]: [f32; 4], colour: [f32; 4]) {
     out.push(Draw::Rect { x, y, w, h, colour });
 }
 
-fn inside([left, top, w, h]: [f32; 4], x: f32, y: f32, slack: f32) -> bool {
+pub(super) fn inside([left, top, w, h]: [f32; 4], x: f32, y: f32, slack: f32) -> bool {
     x >= left - slack && x <= left + w + slack && y >= top - slack && y <= top + h + slack
 }
 
@@ -147,8 +163,10 @@ fn backlog_rows(page: &crate::profile::Page, width: f32) -> Vec<[f32; 4]> {
 
 #[derive(Default)]
 pub(super) struct State {
-    /// PROFILE is the tab in front.
-    pub open: bool,
+    /// The tab in front: SYSTEMS_TAB, PROFILE_TAB or COMMUNITY_TAB.
+    pub tab: usize,
+    /// The tabs' icons, once made.
+    icons: Option<[Face; 3]>,
     page: Option<crate::profile::Page>,
     /// The files the page was made from, and the library's titles for them.
     files: crate::profile::Files,
@@ -164,8 +182,12 @@ pub(super) struct State {
 }
 
 impl State {
+    pub(super) fn profile_open(&self) -> bool {
+        self.tab == PROFILE_TAB
+    }
+
     pub(super) fn reset(&mut self) {
-        self.open = false;
+        self.tab = SYSTEMS_TAB;
         self.looked = None;
         self.chosen = 0;
         self.list = None;
@@ -181,16 +203,39 @@ impl State {
     }
 }
 
-/// The two tabs' places on a page `width` wide.
-fn tab_rects(width: f32) -> [[f32; 4]; 2] {
-    let left = (width - 2.0 * TAB_W - TAB_GAP) / 2.0;
-    [[left, TAB_Y, TAB_W, TAB_H], [left + TAB_W + TAB_GAP, TAB_Y, TAB_W, TAB_H]]
+/// The tabs on a page `width` wide, `front` in front with its name
+/// `name_w` wide: the track, each tab, and the L2 and R2 chips.
+struct TabLayout {
+    track: [f32; 4],
+    tabs: [[f32; 4]; 3],
+    chips: [[f32; 4]; 2],
+}
+
+fn tab_layout(width: f32, front: usize, name_w: f32) -> TabLayout {
+    let wide = TAB_PAD + TAB_ICON + 6.0 + name_w + TAB_PAD;
+    let widths: [f32; 3] = std::array::from_fn(|t| if t == front { wide } else { TAB_SHUT });
+    let inner = widths.iter().sum::<f32>() + 2.0 * TAB_GAP;
+    let total = 3.0 + CHIP_W + TAB_GAP + inner + TAB_GAP + CHIP_W + 3.0;
+    let left = (width - total) / 2.0;
+    let mut x = left + 3.0 + CHIP_W + TAB_GAP;
+    let tabs = std::array::from_fn(|t| {
+        let tab = [x, TAB_Y, widths[t], TAB_H];
+        x += widths[t] + TAB_GAP;
+        tab
+    });
+    let chip_h = 16.0;
+    let chip_y = TAB_Y + (TAB_H - chip_h) / 2.0;
+    TabLayout {
+        track: [left, TAB_Y - 3.0, total, TAB_H + 6.0],
+        tabs,
+        chips: [[left + 3.0, chip_y, CHIP_W, chip_h], [left + total - 3.0 - CHIP_W, chip_y, CHIP_W, chip_h]],
+    }
 }
 
 /// The tab at a touch, a little past its edges.
-fn tab_at(width: f32, x: f32, y: f32) -> Option<usize> {
-    tab_rects(width).iter().position(|&[left, top, w, h]|
-        x >= left - 3.0 && x <= left + w + 3.0 && y >= top - 7.0 && y <= top + h + 8.0)
+fn tab_at(layout: &TabLayout, x: f32, y: f32) -> Option<usize> {
+    layout.tabs.iter().position(|&[left, top, w, h]|
+        x >= left - TAB_GAP / 2.0 && x <= left + w + TAB_GAP / 2.0 && y >= top - 7.0 && y <= top + h + 8.0)
 }
 
 /// EDIT PROFILE's place, top right of the page.
@@ -210,7 +255,7 @@ const PAD: f32 = dslot_ui::MENU_PAD as f32 / 40.0;
 
 /// Words in a line `h` tall, their ink from `x` and their middle at `mid`;
 /// `right` ends them at `x`. How wide the ink is.
-fn words(out: &mut Vec<Draw>, face: Face, x: f32, mid: f32, h: f32, right: bool, alpha: f32) -> f32 {
+pub(super) fn words(out: &mut Vec<Draw>, face: Face, x: f32, mid: f32, h: f32, right: bool, alpha: f32) -> f32 {
     let (tex, fw, fh) = face;
     let w = fw as f32 * h / fh.max(1) as f32;
     let pad = PAD * h;
@@ -219,23 +264,38 @@ fn words(out: &mut Vec<Draw>, face: Face, x: f32, mid: f32, h: f32, right: bool,
 }
 
 /// How wide a face's ink is in a line `h` tall.
-fn width_of(face: Face, h: f32) -> f32 {
+pub(super) fn width_of(face: Face, h: f32) -> f32 {
     face.1 as f32 * h / face.2.max(1) as f32 - 2.0 * PAD * h
 }
 
 impl Engine {
-    /// L2 / R2 or a tapped tab: the other page.
-    pub(super) fn show_profile_tab(&mut self, profile: bool) {
-        if !matches!(self.overlay, ShelfOverlay::Shelves { .. }) || self.profile_page.open == profile { return; }
-        self.profile_page.open = profile;
+    /// L2 / R2 or a tapped tab: that tab's page.
+    pub(super) fn show_shelf_tab(&mut self, tab: usize) {
+        if !matches!(self.overlay, ShelfOverlay::Shelves { .. }) || tab >= TAB_NAMES.len()
+            || self.profile_page.tab == tab { return; }
+        self.profile_page.tab = tab;
         self.profile_page.looked = None;
         self.profile_page.chosen = 0;
         self.profile_page.list = None;
         self.shelves_grid.stop_moving();
         self.menu_held = None;
-        if profile {
+        if tab == PROFILE_TAB {
             UI_ACTION.lock().unwrap_or_else(|e| e.into_inner()).push_back(PROFILE_REFRESH_ACTION);
         }
+        if tab == COMMUNITY_TAB { self.community_opened(); }
+    }
+
+    /// PROFILE, or back to SYSTEMS (the tests' way round).
+    #[cfg(test)]
+    pub(super) fn show_profile_tab(&mut self, profile: bool) {
+        self.show_shelf_tab(if profile { PROFILE_TAB } else { SYSTEMS_TAB });
+    }
+
+    /// L2 and R2: the tab to the left or right, stopping at the ends.
+    pub(super) fn step_shelf_tab(&mut self, right: bool) {
+        let tab = self.profile_page.tab;
+        let next = if right { (tab + 1).min(TAB_NAMES.len() - 1) } else { tab.saturating_sub(1) };
+        self.show_shelf_tab(next);
     }
 
     fn edit_profile(&mut self) {
@@ -246,7 +306,7 @@ impl Engine {
 
     /// PROFILE's keys; false while SYSTEMS is in front.
     pub(super) fn profile_key(&mut self, key: i32) -> bool {
-        if !self.profile_page.open { return false; }
+        if !self.profile_page.profile_open() { return false; }
         let ShelfOverlay::Shelves { rack } = self.overlay else { return false };
         if self.profile_page.list.is_some() {
             self.list_key(key, rack);
@@ -262,8 +322,10 @@ impl Engine {
             // Up and down: EDIT PROFILE, then the backlog's rows.
             19 => self.profile_page.chosen = chosen.saturating_sub(1),
             20 => self.profile_page.chosen = (chosen + 1).min(rows),
-            // Left and the left shoulder go back to the systems.
-            21 | 102 => self.show_profile_tab(false),
+            // Left and the left shoulder go back to the systems; right and
+            // the right one on to COMMUNITY.
+            21 | 102 => self.show_shelf_tab(SYSTEMS_TAB),
+            22 | 103 => self.show_shelf_tab(COMMUNITY_TAB),
             _ => {}
         }
         true
@@ -341,12 +403,12 @@ impl Engine {
     pub(super) fn profile_touch(&mut self, action: u8, x: f32, y: f32) -> bool {
         let width = out_w() as f32;
         if action == 0 {
-            if let Some(tab) = tab_at(width, x, y) {
-                self.show_profile_tab(tab == 1);
+            if let Some(tab) = tab_at(&self.tab_layout(), x, y) {
+                self.show_shelf_tab(tab);
                 return true;
             }
         }
-        if !self.profile_page.open { return false; }
+        if !self.profile_page.profile_open() { return false; }
         if self.profile_page.list.is_some() {
             self.list_touch(action, x, y);
             return true;
@@ -407,9 +469,17 @@ impl Engine {
     /// they changed.
     pub(super) fn prepare_profile_page(&mut self) {
         if !matches!(self.overlay, ShelfOverlay::Shelves { .. }) { return; }
+        if self.profile_page.icons.is_none() {
+            let gpu = &mut self.gpu;
+            self.profile_page.icons = Some(TAB_ICONS.map(|bytes| {
+                let (rgba, w, h) = dslot_ui::decode_png(bytes).unwrap_or((vec![0; 4], 1, 1));
+                let face = dslot_ui::UndoFace { rgba, w, h };
+                (gpu.create_face(&face), w, h)
+            }));
+        }
         let mut wanted: Vec<String> = TAB_NAMES.iter().map(|s| s.to_string())
             .chain(["L2", "R2", EDIT[0], EDIT[1], OPEN].map(String::from)).collect();
-        if self.profile_page.open {
+        if self.profile_page.profile_open() {
             let due = self.profile_page.looked.is_none_or(|at| at.elapsed().as_millis() >= 1000);
             if due {
                 self.profile_page.looked = Some(Instant::now());
@@ -422,7 +492,7 @@ impl Engine {
                 }
             }
         }
-        if let Some(list) = self.profile_page.list.as_ref().filter(|_| self.profile_page.open) {
+        if let Some(list) = self.profile_page.list.as_ref().filter(|_| self.profile_page.profile_open()) {
             wanted.extend([BACK, CHANGE, NO_GAMES].map(String::from));
             wanted.push(crate::profile::STATUSES[list.status].1.to_uppercase());
             wanted.push(count_words(list.games.len()));
@@ -508,33 +578,52 @@ impl Engine {
         (page, titles)
     }
 
-    /// SYSTEMS and PROFILE over the page, the one in front in a pill.
+    /// The tabs as they lie now: the one in front as wide as its name.
+    fn tab_layout(&self) -> TabLayout {
+        let front = self.profile_page.tab.min(TAB_NAMES.len() - 1);
+        let name_w = self.profile_page.face(TAB_NAMES[front]).map_or(60.0, |face| width_of(face, TAB_TEXT));
+        tab_layout(out_w() as f32, front, name_w)
+    }
+
+    /// SYSTEMS, PROFILE and COMMUNITY over the page: their icons on a
+    /// track, the one in front named in a pill, L2 and R2 at the ends.
     pub(super) fn draw_shelf_tabs(&self, alpha: f32, out: &mut Vec<Draw>) {
         let Some(corners) = self.shelves_grid.round_corners() else { return };
         let light = self.showcase_on_light();
         let ink = if light { super::shelves_grid::SHOWCASE_DARK_INK } else { [1.0, 1.0, 1.0] };
         let paper = if light { [1.0, 1.0, 1.0] } else { [0.11, 0.11, 0.125] };
-        let width = out_w() as f32;
-        let rects = tab_rects(width);
-        for (tab, [x, y, w, h]) in rects.into_iter().enumerate() {
-            let front = (tab == 1) == self.profile_page.open;
-            let Some(face) = self.profile_page.face(TAB_NAMES[tab]) else { continue };
-            let colour = if front {
+        let tint = |c: [f32; 3]| Draw::Ink(Some(dslot_gfx::InkMap { paper: c, ink: c }));
+        let layout = self.tab_layout();
+        let front = self.profile_page.tab;
+        let track = if light { [1.0, 1.0, 1.0, 0.62 * alpha] } else { [0.0, 0.0, 0.0, 0.42 * alpha] };
+        panel(out, corners, layout.track, layout.track[3] / 2.0, track, None);
+        for (tab, [x, y, w, h]) in layout.tabs.into_iter().enumerate() {
+            let in_front = tab == front;
+            let colour = if in_front {
                 panel(out, corners, [x, y, w, h], h / 2.0, [ink[0], ink[1], ink[2], alpha], None);
                 paper
             } else {
-                panel(out, corners, [x, y, w, h], h / 2.0, [ink[0], ink[1], ink[2], 0.10 * alpha], None);
                 ink
             };
-            out.push(Draw::Ink(Some(dslot_gfx::InkMap { paper: colour, ink: colour })));
-            let th = 17.0;
-            words(out, face, x + (w - width_of(face, th)) / 2.0, y + h / 2.0, th, false, alpha * if front { 1.0 } else { 0.8 });
+            let a = alpha * if in_front { 1.0 } else { 0.72 };
+            out.push(tint(colour));
+            let icon_x = if in_front { x + TAB_PAD } else { x + (w - TAB_ICON) / 2.0 };
+            if let Some((tex, _, _)) = self.profile_page.icons.map(|icons| icons[tab]) {
+                out.push(Draw::Tex { x: icon_x, y: y + (h - TAB_ICON) / 2.0, w: TAB_ICON, h: TAB_ICON, tex, alpha: a });
+            }
+            if in_front {
+                if let Some(face) = self.profile_page.face(TAB_NAMES[tab]) {
+                    words(out, face, icon_x + TAB_ICON + 6.0, y + h / 2.0, TAB_TEXT, false, a);
+                }
+            }
         }
-        // The shoulders that go between them, at each side.
-        out.push(Draw::Ink(Some(dslot_gfx::InkMap { paper: ink, ink })));
-        for (name, x, right) in [("L2", rects[0][0] - 8.0, true), ("R2", rects[1][0] + TAB_W + 8.0, false)] {
+        // L2 and R2 in their chips.
+        for (chip, name) in layout.chips.into_iter().zip(["L2", "R2"]) {
+            panel(out, corners, chip, chip[3] / 2.0, [ink[0], ink[1], ink[2], 0.16 * alpha], None);
             if let Some(face) = self.profile_page.face(name) {
-                words(out, face, x, TAB_Y + TAB_H / 2.0, 15.0, right, alpha * 0.5);
+                out.push(tint(ink));
+                let th = 13.0;
+                words(out, face, chip[0] + (chip[2] - width_of(face, th)) / 2.0, chip[1] + chip[3] / 2.0, th, false, alpha * 0.75);
             }
         }
         out.push(Draw::Ink(None));
@@ -722,15 +811,25 @@ mod tests {
 
     #[test]
     fn the_tabs_sit_in_the_middle_and_take_a_tap() {
-        let [systems, profile] = tab_rects(720.0);
-        assert!((systems[0] + TAB_W + TAB_GAP / 2.0 - 360.0).abs() < 0.01);
-        assert_eq!(tab_at(720.0, systems[0] + 10.0, 18.0), Some(0));
-        assert_eq!(tab_at(720.0, profile[0] + 10.0, 2.0), Some(1));
-        // Below the strip, or beside it, is the page's.
-        assert_eq!(tab_at(720.0, 360.0, 60.0), None);
-        assert_eq!(tab_at(720.0, 40.0, 18.0), None);
-        // The tabs fit over a page whose tiles start under them.
-        assert!(TAB_Y + TAB_H <= 16.0 + TABS_ROOM);
+        for front in 0..3 {
+            let layout = tab_layout(720.0, front, 70.0);
+            let [x, _, w, _] = layout.track;
+            assert!((x + w / 2.0 - 360.0).abs() < 0.01, "centred");
+            // The one in front has room for its icon and name; the others their icon.
+            for (t, tab) in layout.tabs.iter().enumerate() {
+                assert!(if t == front { tab[2] >= TAB_ICON + 70.0 } else { tab[2] == TAB_SHUT });
+                assert!(tab[0] >= x && tab[0] + tab[2] <= x + w);
+                assert_eq!(tab_at(&layout, tab[0] + tab[2] / 2.0, 18.0), Some(t));
+                assert_eq!(tab_at(&layout, tab[0] + 4.0, 2.0), Some(t));
+            }
+            // The chips at the ends are not tabs; below the strip is the page's.
+            assert_eq!(tab_at(&layout, layout.chips[0][0] + 5.0, 18.0), None);
+            assert_eq!(tab_at(&layout, 360.0, 60.0), None);
+            assert!(layout.tabs[0][0] > layout.chips[0][0] + CHIP_W && layout.tabs[2][0] + layout.tabs[2][2] < layout.chips[1][0]);
+        }
+        // The tabs fit over a page whose tiles start under them, and on the narrowest page.
+        assert!(TAB_Y + TAB_H + 3.0 <= 16.0 + TABS_ROOM);
+        assert!(tab_layout(480.0, 2, 110.0).track[0] > 0.0);
     }
 
     #[test]

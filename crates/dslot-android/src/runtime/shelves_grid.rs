@@ -263,7 +263,7 @@ impl Engine {
             return;
         }
         // PROFILE in front takes the keys (runtime/profile_page.rs).
-        if self.profile_key(key) { return; }
+        if self.profile_key(key) || self.community_key(key) { return; }
         let current = order.iter().position(|&r| r == rack).unwrap_or(0);
         match key {
             96 => self.close_shelves(order[current], true),
@@ -301,7 +301,7 @@ impl Engine {
     /// fling.
     pub(super) fn shelves_glide(&mut self) {
         let ShelfOverlay::Shelves { rack } = self.overlay else { return };
-        if self.profile_page.open { return; }
+        if self.profile_page.tab != super::profile_page::SYSTEMS_TAB { return; }
         let order = self.shelf_grid_order();
         let layout = self.shelves_layout(&order);
         if layout.scroll != Scroll::Across {
@@ -451,7 +451,7 @@ impl Engine {
 
     pub(super) fn shelves_touch(&mut self, action: u8, x: f32, y: f32, ms: i64) {
         // The tabs, and PROFILE when it is in front.
-        if self.profile_touch(action, x, y) { return; }
+        if self.profile_touch(action, x, y) || self.community_touch(action, x, y) { return; }
         {
             let order = self.shelf_grid_order();
             let layout = self.shelves_layout(&order);
@@ -533,6 +533,7 @@ impl Engine {
             }).collect();
         }
         self.prepare_profile_page();
+        self.prepare_community_page();
         self.prepare_showcase();
     }
 
@@ -561,7 +562,11 @@ impl Engine {
             veil[3] *= alpha;
             rect(out,screen,veil);
         }
-        if self.profile_page.open { self.draw_profile_page(alpha, out); } else { self.draw_showcase(rack, alpha, out); }
+        match self.profile_page.tab {
+            super::profile_page::PROFILE_TAB => self.draw_profile_page(alpha, out),
+            super::profile_page::COMMUNITY_TAB => self.draw_community_page(alpha, out),
+            _ => self.draw_showcase(rack, alpha, out),
+        }
         self.draw_shelf_tabs(alpha, out);
         out.push(Draw::Ink(None));
         true

@@ -1162,6 +1162,7 @@ struct Engine {
     touch: Option<touch::Touch>,
     shelves_grid: shelves_grid::GridState,
     profile_page: profile_page::State,
+    community_page: community_page::State,
     shelf_badge: shelf_badge::State,
     /// The shelf drawn as a grid (Interface > Shelf View).
     shelf_grid: shelf_grid::ShelfGrid,
@@ -1764,6 +1765,7 @@ impl Engine {
             touch: None,
             shelves_grid: Default::default(),
             profile_page: Default::default(),
+            community_page: Default::default(),
             shelf_badge: Default::default(),
             shelf_grid: Default::default(),
             shelf_list: Default::default(),
@@ -5827,6 +5829,7 @@ mod carousel_delete;
 mod touch;
 mod shelves_grid;
 mod profile_page;
+mod community_page;
 mod shelf_badge;
 mod shelf_grid;
 mod shelf_list;

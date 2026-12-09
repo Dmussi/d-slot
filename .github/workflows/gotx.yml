@@ -1,0 +1,51 @@
+name: GotX picks
+
+# This month's GotX picks from retrohandhelds.gg (tools/gotx/fetch.py) for
+# D-Slot's COMMUNITY tab. The file lives on its own `community` branch, so a
+# new month does not build a new APK; D-Slot downloads it from there.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "41 14 * * *"
+  push:
+    branches: [retroarch-launch]
+    paths:
+      - tools/gotx/**
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gotx
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install requests
+      - run: python3 tools/gotx/test_fetch.py
+      - run: python3 tools/gotx/fetch.py /tmp/gotx.json
+      - name: Commit to the community branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin community >/dev/null; then
+            git fetch -q origin community
+            git worktree add -q /tmp/community FETCH_HEAD
+            cd /tmp/community
+            git switch -q -C community
+          else
+            git worktree add -q --detach /tmp/community
+            cd /tmp/community
+            git switch -q --orphan community
+          fi
+          cp /tmp/gotx.json gotx.json
+          git add gotx.json
+          if git diff --cached --quiet; then echo "No change"; exit 0; fi
+          git commit -q -m "GotX picks: $(python3 -c 'import json;print(json.load(open("gotx.json"))["month"])')"
+          git push -q origin HEAD:community
