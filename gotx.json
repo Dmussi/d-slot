@@ -1,0 +1,45 @@
+{
+ "source": "Retro Handhelds Discord · GotX",
+ "month": "2026-12",
+ "headline": "Everything You Wished For (and More!)",
+ "article": "https://retrohandhelds.gg/game-of-the-month-december-2026/",
+ "discord": "https://discord.gg/retrohandhelds",
+ "picks": [
+  {
+   "kind": "GotM",
+   "label": "Pre-1996",
+   "title": "Secret of Mana",
+   "consoles": [
+    "SNES",
+    "Switch",
+    "PS4"
+   ]
+  },
+  {
+   "kind": "GotM",
+   "label": "1996-2001",
+   "title": "Wario Land II",
+   "consoles": [
+    "GBC"
+   ]
+  },
+  {
+   "kind": "GotM",
+   "label": "2002 and Later",
+   "title": "Castlevania: Portrait of Ruin",
+   "consoles": [
+    "DS",
+    "Switch",
+    "PC"
+   ]
+  },
+  {
+   "kind": "GotQ",
+   "label": "",
+   "title": "Xenogears",
+   "consoles": [
+    "PlayStation"
+   ]
+  }
+ ]
+}
