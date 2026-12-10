@@ -721,8 +721,13 @@ mod tests {
             enc.write_header().unwrap().write_image_data(&rgba).unwrap();
         };
         let rack = Platform::Gba as usize;
-        for (theme, steps) in [("dark", 0), ("light", 2)] {
-            for _ in 0..steps { engine.cycle_appearance(true); }
+        let modes: &[(&str, usize)] = if std::env::var("SCRATCH_STRIPES").is_ok() {
+            &[("light", 0), ("medium", 1), ("dark", 2), ("oled", 3)]
+        } else { &[("dark", 2), ("light", 0)] };
+        for &(theme, mode) in modes {
+            engine.settings.set_theme_mode(mode);
+            engine.settings.style_set = true;
+            engine.apply_appearance();
             engine.shelves[rack].select(9);
             engine.platform_shown_at = None;
             shoot(&mut engine, &format!("{theme}_still.png"), 60);

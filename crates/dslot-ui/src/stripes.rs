@@ -14,14 +14,20 @@ const FOOT: f32 = 0.40;
 const HEAD: f32 = 0.88;
 const STRIPE: f32 = 0.042;
 
-/// The ground under the stripes for each theme.
+/// The ground under the stripes for each mode: Light's cream, Medium's
+/// slate (Dark with the Medium tone, crate::mosaic_style), Dark's
+/// near-black, OLED's black.
 pub fn stripes_ground(theme: MosaicTheme) -> [u8; 3] {
     match theme {
         MosaicTheme::Light => [238, 233, 222],
         MosaicTheme::Oled => [0, 0, 0],
+        MosaicTheme::Dark if crate::mosaic_style().tone == 1 => MEDIUM_GROUND,
         MosaicTheme::Dark | MosaicTheme::Original => [16, 16, 18],
     }
 }
+
+/// Medium's ground: between Dark's and Light's, still under light words.
+pub const MEDIUM_GROUND: [u8; 3] = [62, 64, 72];
 
 /// The wallpaper `w` x `h`, RGBA.
 pub fn stripes(theme: MosaicTheme, w: u32, h: u32) -> Vec<u8> {
@@ -72,5 +78,9 @@ mod tests {
         assert_eq!(at((FOOT * w as f32 + 4.0) as u32, h - 1), STRIPE_COLOURS[0]);
         assert_eq!(at((HEAD * w as f32 + 4.0) as u32, 0), STRIPE_COLOURS[0]);
         assert_eq!(stripes(MosaicTheme::Light, 8, 8)[..3], stripes_ground(MosaicTheme::Light));
+        assert_eq!(stripes_ground(MosaicTheme::Oled), [0, 0, 0]);
+        // Medium: between Dark and Light, still a dark ground.
+        let luma = |c: [u8; 3]| 0.299 * c[0] as f32 + 0.587 * c[1] as f32 + 0.114 * c[2] as f32;
+        assert!(luma(MEDIUM_GROUND) > luma([16, 16, 18]) + 30.0 && luma(MEDIUM_GROUND) < 128.0);
     }
 }
