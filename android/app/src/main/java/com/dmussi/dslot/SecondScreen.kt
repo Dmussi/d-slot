@@ -1,7 +1,7 @@
 package com.dmussi.dslot
 
 import android.app.Activity
-import android.app.Presentation
+import android.app.Dialog
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.graphics.Typeface
@@ -78,19 +78,39 @@ internal class SecondScreen(
         detach()
     }
 
-    private fun secondDisplay(): Display? =
-        displays.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
-            .firstOrNull { it.displayId != Display.DEFAULT_DISPLAY && it.state != Display.STATE_OFF }
+    /** The screen D-Slot isn't on. Not "any but Android's first": on the
+     *  AYANEO Pocket DS D-Slot can be on either (its Dual-Screen settings
+     *  move apps between them), and the picture went to the screen D-Slot
+     *  itself was on, so the other stayed dark (Diego 2026-12-10). */
+    private fun secondDisplay(): Display? = otherDisplay(activity, displays)
 
     private fun attach() {
         if (panel != null || guideUp()) return
+        // D-Slot moved to the screen its picture was on: the picture goes
+        // to the other one.
         if (lostAt != 0L) {
             val wait = if (lostInARow >= 3) LOST_GIVE_UP_MS else LOST_WAIT_MS
             if (SystemClock.uptimeMillis() - lostAt < wait) return
         }
         val display = secondDisplay() ?: return
+        // A screen Android lets presentations on (most dual-screen
+        // handhelds) gets the picture as one; another (the AYANEO Pocket
+        // DS's lower screen, no "presentation" screen to Android) through
+        // a small activity of D-Slot's there, SecondScreenHost (Diego
+        // 2026-12-10).
+        val context: Context = if (presentable(display)) {
+            activity.createDisplayContext(display)
+                .createWindowContext(WindowManager.LayoutParams.TYPE_PRESENTATION, null)
+        } else {
+            val host = SecondScreenHost.on(display.displayId)
+            if (host == null) {
+                SecondScreenHost.open(activity, display.displayId) { if (running) handler.post { attach() } }
+                return
+            }
+            host
+        }
         panel = try {
-            Panel(activity, display, photo, console) { cart ->
+            Panel(context, display, presentable(display), photo, console) { cart ->
                 // The picture goes first (Android draws a presentation above
                 // any activity on its display: the guide opened under it,
                 // hidden), and stays away while the guide is up.
@@ -131,6 +151,7 @@ internal class SecondScreen(
         panel = null
         shown = null
         try { gone?.dismiss() } catch (_: Exception) { }
+        if (gone != null && !gone.presentation) SecondScreenHost.close()
     }
 
     private fun refresh() {
@@ -145,15 +166,23 @@ internal class SecondScreen(
 
     override fun onDisplayAdded(displayId: Int) { if (running) attach() }
     override fun onDisplayRemoved(displayId: Int) {
-        if (panel?.display?.displayId == displayId) detach()
+        if (panel?.shownOn?.displayId == displayId) detach()
     }
     /** A second screen switched off (a lid closed) lets its picture go; the
      *  poll brings it back once the screen is on again. Nothing is made
      *  here: display changes come in bursts. */
     override fun onDisplayChanged(displayId: Int) {
         if (!running) return
-        if (panel?.display?.displayId == displayId &&
+        if (panel?.shownOn?.displayId == displayId &&
             displays.getDisplay(displayId)?.state == Display.STATE_OFF) detach()
+    }
+
+    /** D-Slot was moved to another screen (the Pocket DS's Dual-Screen
+     *  switch): the picture leaves the screen D-Slot is on now. */
+    fun onMovedToDisplay() {
+        if (!running) return
+        if (panel?.shownOn?.displayId == ownDisplayId(activity)) detach()
+        handler.post { if (running) attach() }
     }
 
     /** The shelf's selected cart, as dslot-android publishes it (its shelf
@@ -194,11 +223,26 @@ internal class SecondScreen(
         fun next(step: Int): Page = values()[Math.floorMod(ordinal + step, values().size)]
     }
 
+    /** The picture: a presentation's window on a presentation screen
+     *  ([context] a window context there), else a dialog over
+     *  SecondScreenHost ([context] the host). */
     private class Panel(
-        owner: Activity, display: Display, private val photo: (String) -> ByteArray?,
+        context: Context, val shownOn: Display, val presentation: Boolean,
+        private val photo: (String) -> ByteArray?,
         private val console: (String) -> ByteArray?,
         private val openGuide: (Selection) -> Unit,
-    ) : Presentation(owner, display) {
+    ) : Dialog(context, android.R.style.Theme_DeviceDefault_NoActionBar_Fullscreen) {
+        init {
+            window?.let { w ->
+                if (presentation) w.setType(WindowManager.LayoutParams.TYPE_PRESENTATION)
+                w.setGravity(android.view.Gravity.FILL)
+                w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
+                w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+                w.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK))
+            }
+            setCanceledOnTouchOutside(false)
+            setCancelable(false)
+        }
         /** The shelves page's system: its picture beside its facts. */
         private lateinit var systemRow: LinearLayout
         private lateinit var systemPicture: ImageView
@@ -615,9 +659,32 @@ internal class SecondScreen(
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_ON, on).apply()
         }
 
+        /** Android lets a presentation on it. */
+        fun presentable(display: Display): Boolean =
+            (display.flags and Display.FLAG_PRESENTATION) != 0 && (display.flags and Display.FLAG_PRIVATE) == 0
+
         fun available(context: Context): Boolean =
+            context is Activity &&
+                otherDisplay(context, context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager) != null ||
             (context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager)
                 .getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
                 .any { it.displayId != Display.DEFAULT_DISPLAY }
+
+        /** The display an activity is on (Android's first before Android 11). */
+        fun ownDisplayId(activity: Activity): Int = try {
+            if (android.os.Build.VERSION.SDK_INT >= 30) activity.display?.displayId ?: Display.DEFAULT_DISPLAY
+            else @Suppress("DEPRECATION") activity.windowManager.defaultDisplay.displayId
+        } catch (_: Exception) { Display.DEFAULT_DISPLAY }
+
+        /** A built-in or presentation screen other than the activity's, on:
+         *  presentation screens first, then any other (Android's first
+         *  included, when the activity was moved off it). */
+        fun otherDisplay(activity: Activity, displays: DisplayManager): Display? {
+            val own = ownDisplayId(activity)
+            val usable = { d: Display -> d.displayId != own && d.state != Display.STATE_OFF &&
+                (d.flags and Display.FLAG_PRIVATE) == 0 }
+            return displays.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION).firstOrNull(usable)
+                ?: displays.displays.firstOrNull(usable)
+        }
     }
 }

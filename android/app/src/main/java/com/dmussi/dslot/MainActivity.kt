@@ -3089,6 +3089,13 @@ class MainActivity : Activity() {
 
     private var slotFolderPullDeferred = false
 
+    /** Moved to the other screen (the AYANEO Pocket DS's Dual-Screen
+     *  switch): the second screen's picture follows to the one left. */
+    override fun onMovedToDisplay(displayId: Int, config: android.content.res.Configuration) {
+        super.onMovedToDisplay(displayId, config)
+        secondScreen.onMovedToDisplay()
+    }
+
     override fun onResume() {
         super.onResume()
         reportTouchscreen()

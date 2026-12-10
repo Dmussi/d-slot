@@ -139,7 +139,8 @@ class GuideActivity : Activity() {
         game = intent.getStringExtra(EXTRA_GAME).orEmpty()
         system = intent.getStringExtra(EXTRA_SYSTEM).orEmpty()
         key = intent.getStringExtra(EXTRA_KEY).orEmpty().ifBlank { keyOf(game) }
-        onSecondScreen = (display?.displayId ?: Display.DEFAULT_DISPLAY) != Display.DEFAULT_DISPLAY
+        // The screen D-Slot isn't on (either, on the AYANEO Pocket DS).
+        onSecondScreen = (display?.displayId ?: Display.DEFAULT_DISPLAY) != launcherDisplay
         besideGame = intent.getBooleanExtra(EXTRA_BESIDE_GAME, false)
         gameUri = intent.getStringExtra(EXTRA_URI).orEmpty()
         gamePlatform = intent.getStringExtra(EXTRA_PLATFORM).orEmpty()
@@ -1412,7 +1413,9 @@ return '';})()"""
                 // One guide task, replaced by the next game's guide: a new task
                 // each time piled up a WebView per game played.
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-            val second = secondDisplay(activity)
+            launcherDisplay = SecondScreen.ownDisplayId(activity)
+            val second = SecondScreen.otherDisplay(activity,
+                activity.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager)
             if (second != null) {
                 try {
                     val options = ActivityOptions.makeBasic().setLaunchDisplayId(second.displayId)
@@ -1452,10 +1455,8 @@ return '';})()"""
             current?.get()?.finishAndRemoveTask()
         }
 
-        private fun secondDisplay(context: Context): Display? =
-            (context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager)
-                .getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
-                .firstOrNull { it.displayId != Display.DEFAULT_DISPLAY && it.state != Display.STATE_OFF }
+        /** The screen D-Slot was on when it last opened a guide. */
+        @Volatile private var launcherDisplay = Display.DEFAULT_DISPLAY
     }
 }
 

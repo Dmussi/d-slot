@@ -90,6 +90,17 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+        <!-- The second screen's place on a screen Android lets no
+             presentation on (AYANEO Pocket DS), under its picture. -->
+        <activity
+            android:name=".SecondScreenHost"
+            android:exported="false"
+            android:resizeableActivity="true"
+            android:excludeFromRecents="true"
+            android:noHistory="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|density"
+            android:taskAffinity="com.dmussi.dslot.second"
+            android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen" />
         <!-- A game's guide (Dmussi fork), opened on a second screen in a
              task of its own so it stays beside the game. -->
         <activity
