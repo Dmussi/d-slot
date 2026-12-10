@@ -646,12 +646,12 @@ const SETTING_VALUE_NAMES: [&str; 255] = ["2×", "3×", "4×", "6×", "ON", "OFF
                                // (Pocket and Color are the Game Boy's names).
                                "PALETTE",
                                // THEME_VALUES: Interface > Theme. Accent Color's
-                               // SYSTEM (each shelf's own) and dslot_ui::ACCENTS;
+                               // CANVAS (Stripes in the mode's own colours) and dslot_ui::ACCENTS;
                                // the Default wallpaper's name; Bar Color's two;
                                // Drawing's each system's own.
                                // STRIPES_VALUE: the Stripes wallpaper.
                                "Stripes",
-                               "SYSTEM", "YELLOW", "ORANGE", "RED", "PINK", "PURPLE", "BLUE", "TEAL",
+                               "CANVAS", "YELLOW", "ORANGE", "RED", "PINK", "PURPLE", "BLUE", "TEAL",
                                "GREEN", "GREY", "DOODLES", "WALLPAPER", "THEME", "EACH SYSTEM",
                                // LIST_VALUE: Shelf View's List.
                                "LIST",
@@ -1449,6 +1449,7 @@ impl Engine {
         settings.bezels_3_2_2_by_room(size);
         crate::settings::CoreExtras::store(&settings);
         settings.follow_theme_wallpaper_once();
+        settings.simplify_theme_once();
         // Theme's wallpaper style before the first wallpapers are made:
         // the one kept, or Android's from before the Theme page (taken
         // over for good on the first frame, adopt_android_style).
@@ -3752,8 +3753,9 @@ impl Engine {
     fn wallpaper_rows(&self) -> (Vec<usize>, Vec<usize>) {
         let (third, key) = if self.edited_wallpaper().is_mosaic() { (HALO_ROW, HALO_KEY) }
             else { (DARKEN_ROW, DARKEN_KEY) };
-        (vec![133, 83, BLUR_ROW, third, DRAWING_ROW, BAR_COLOUR_ROW, 43, 45],
-         vec![SHELF_PICK_KEY, WALLPAPER_PICK_KEY, BLUR_KEY, key, DRAWING_KEY, BAR_COLOUR_KEY, usize::MAX, usize::MAX])
+        // Drawing and Bar Color went with Default's mosaics (Diego 2026-12-09).
+        (vec![133, 83, BLUR_ROW, third, 43, 45],
+         vec![SHELF_PICK_KEY, WALLPAPER_PICK_KEY, BLUR_KEY, key, usize::MAX, usize::MAX])
     }
     /// Blur, Halo or Tint one step, on General or the page's shelf; a new
     /// Blur or Halo remakes the wallpapers it shows on.

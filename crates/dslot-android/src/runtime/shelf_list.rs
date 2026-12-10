@@ -704,6 +704,10 @@ mod tests {
         engine.active = platform as usize;
         if std::env::var("SCRATCH_STRIPES").is_ok() {
             engine.settings.wallpaper = crate::settings::WallpaperPick::Stripes;
+            if let Some(accent) = std::env::var("SCRATCH_ACCENT").ok().and_then(|a| a.parse().ok()) {
+                engine.settings.mosaic_accent = accent;
+                engine.settings.style_set = true;
+            }
             engine.reload_wallpaper(None);
         }
         for _ in 0..150 {

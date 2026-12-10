@@ -32,9 +32,10 @@ pub enum WallpaperPick {
     File(String),
 }
 impl WallpaperPick {
-    /// None, Default, slot., Stripes, Random, then the images (Siham 2026-11-19).
+    /// Stripes, then the images (Diego 2026-12-09: one built-in wallpaper,
+    /// in the mode's colours or the accent's).
     pub fn choices(root: &Path) -> Vec<Self> {
-        let mut choices=vec![Self::None, Self::Default, Self::Slot, Self::Stripes, Self::Random];
+        let mut choices=vec![Self::Stripes];
         choices.extend(crate::wallpaper::list(root).into_iter().map(Self::File));
         choices
     }
@@ -44,7 +45,7 @@ impl WallpaperPick {
     /// Wallpapers/<shelf>.png (upstream's name) when there is one. No Random:
     /// General deals it.
     pub fn shelf_choices(root: &Path, shelf: usize) -> Vec<Option<Self>> {
-        let mut choices=vec![None, Some(Self::None), Some(Self::Default), Some(Self::Slot), Some(Self::Stripes)];
+        let mut choices=vec![None, Some(Self::Stripes)];
         choices.extend(crate::wallpaper::list(root).into_iter().map(|f| Some(Self::File(f))));
         if let Some(own)=crate::wallpaper::for_shelf(root, shelf) {
             choices.push(Some(Self::File(own)));
@@ -150,7 +151,9 @@ pub enum Appearance { #[default] Dark, Light, Original, Oled }
 #[serde(rename_all = "snake_case")]
 pub enum ShelfView { #[default] Carousel, Grid, List }
 /// Interface > Theme > Mode's choices, in the order Right walks them.
-pub const THEME_MODES: usize = 5;
+/// Light, Medium and Dark (Diego 2026-12-09; OLED and Original were let go,
+/// Settings::simplify_theme_once).
+pub const THEME_MODES: usize = 3;
 
 impl Settings {
     /// Mode: 0 Light, 1 Medium, 2 Dark, 3 OLED, 4 Original (each console's
@@ -159,13 +162,12 @@ impl Settings {
         match self.appearance {
             Appearance::Light => 0,
             Appearance::Dark => if self.theme_medium { 1 } else { 2 },
-            Appearance::Oled => 3,
-            Appearance::Original => 4,
+            Appearance::Oled | Appearance::Original => 2,
         }
     }
     pub fn set_theme_mode(&mut self, mode: usize) {
         self.appearance = match mode % THEME_MODES {
-            0 => Appearance::Light, 1 | 2 => Appearance::Dark, 3 => Appearance::Oled, _ => Appearance::Original,
+            0 => Appearance::Light, _ => Appearance::Dark,
         };
         self.theme_medium = mode % THEME_MODES == 1;
     }
@@ -200,6 +202,19 @@ impl Settings {
         if self.theme_wallpaper_everywhere { return; }
         self.theme_wallpaper_everywhere = true;
         self.clear_shelf_wallpapers();
+    }
+    /// Once, on the first start with the simple Theme (Diego 2026-12-09):
+    /// OLED and Original become Dark, and every built-in wallpaper Stripes;
+    /// images chosen stay.
+    pub fn simplify_theme_once(&mut self) {
+        if self.simple_theme { return; }
+        self.simple_theme = true;
+        if matches!(self.appearance, Appearance::Oled | Appearance::Original) {
+            self.appearance = Appearance::Dark;
+            self.theme_medium = false;
+        }
+        if !matches!(self.wallpaper, WallpaperPick::File(_)) { self.wallpaper = WallpaperPick::Stripes; }
+        self.wallpaper_shelves.retain(|_, pick| matches!(pick, WallpaperPick::File(_)));
     }
     /// Android's choice from before the Theme page (WallpaperStyle.kt),
     /// taken over once: its Medium tone becomes the Medium mode.
@@ -879,6 +894,10 @@ pub struct Settings {
     pub status_opt_in_v2: bool,
     // Slot v1.7 visual settings; independent of saved emulation profiles.
     pub wallpaper: WallpaperPick,
+    /// Theme is Light, Medium or Dark over Stripes or an image
+    /// (simplify_theme_once has run).
+    #[serde(default)]
+    pub simple_theme: bool,
     /// Interface > Wallpaper: a shelf's own wallpaper, by its upstream name
     /// (wallpaper::SHELF_KEYS). A shelf left out shows `wallpaper`, General.
     /// A key of its own, so a version without it keeps every other setting.
@@ -1158,7 +1177,7 @@ impl Default for Settings {
             rotate_animations: true,
             rotate_game_info: 0,
             cart_studio_size: 0,
-            status_opt_in_v2: true, wallpaper: WallpaperPick::Default,
+            status_opt_in_v2: true, wallpaper: WallpaperPick::Default, simple_theme: false,
             wallpaper_shelves: Default::default(),
             wallpaper_look: WallpaperLook::default(),
             wallpaper_shelf_looks: Default::default(),
@@ -1198,7 +1217,7 @@ impl Settings {
     /// settings JSON. Changing it would silently reset old users' choices.
     pub fn first_install_defaults() -> Self {
         Self {
-            wallpaper: WallpaperPick::None,
+            wallpaper: WallpaperPick::None, simple_theme: false,
             // The clock and battery at the top with the icons, like a phone
             // (Siham 2026-11-09); upgrades keep theirs on the bar.
             clock_on_top: true,
@@ -2608,25 +2627,19 @@ mod tests {
         std::fs::write(dir.join("GBA.png"), b"placeholder").unwrap();
         let choices=WallpaperPick::choices(&root);
         // Shelf is gone from General: each shelf picks its own (2.4).
-        // None, Default, slot., Stripes, Random, the images (Siham 2026-11-19).
-        assert_eq!(choices, vec![None,Default,Slot,Stripes,Random,
-            File("another.png".into()),File("user.png".into())]);
-        assert_eq!(None.step(&root,true), Default);
-        assert_eq!(Default.step(&root,true), Slot);
-        assert_eq!(Slot.step(&root,true), Stripes);
-        assert_eq!(Stripes.step(&root,true), Random);
+        // Stripes, then the images (Diego 2026-12-09).
+        assert_eq!(choices, vec![Stripes, File("another.png".into()),File("user.png".into())]);
+        assert_eq!(Stripes.step(&root,true), File("another.png".into()));
         assert_eq!(serde_json::to_string(&Stripes).unwrap(), r#""stripes""#);
-        assert_eq!(Random.step(&root,true), File("another.png".into()));
-        assert_eq!(Shelf.step(&root,true), Slot);
-        assert_eq!(None.step(&root,false), File("user.png".into()));
-        assert_eq!(File("user.png".into()).step(&root,true), None);
+        assert_eq!(Stripes.step(&root,false), File("user.png".into()));
+        assert_eq!(File("user.png".into()).step(&root,true), Stripes);
         assert_eq!(serde_json::to_string(&Halo).unwrap(), r#""halo""#);
         // The wood that was Default until 2.5 keeps its own pick.
         assert_eq!(serde_json::to_string(&Slot).unwrap(), r#""slot""#);
         assert_eq!(serde_json::to_string(&SlotBlur).unwrap(), r#""slot_blur""#);
         assert_eq!(Slot.label(), "D-Slot");
         assert_eq!(SlotBlur.label(), "D-Slot Blur");
-        assert_eq!(File("missing.png".into()).step(&root,true), Slot);
+        assert!(matches!(File("missing.png".into()).step(&root,true), File(_)));
         std::fs::remove_dir_all(root).unwrap();
     }
 
@@ -2641,11 +2654,11 @@ mod tests {
         std::fs::write(dir.join("NES.png"), b"placeholder").unwrap();
         // NES (3): General first, no Random, its own NES.png last.
         assert_eq!(WallpaperPick::shelf_choices(&root, 3), vec![
-            Option::None, Some(None), Some(Default), Some(Slot), Some(Stripes),
+            Option::None, Some(Stripes),
             Some(File("user.png".into())), Some(File("NES.png".into()))]);
         // GB (1) has no file of its own.
-        assert_eq!(WallpaperPick::shelf_choices(&root, 1).len(), 6);
-        assert_eq!(WallpaperPick::shelf_step(Option::None, &root, 3, true), Some(None));
+        assert_eq!(WallpaperPick::shelf_choices(&root, 1).len(), 3);
+        assert_eq!(WallpaperPick::shelf_step(Option::None, &root, 3, true), Some(Stripes));
         assert_eq!(WallpaperPick::shelf_step(Option::None, &root, 3, false),
             Some(File("NES.png".into())));
         let mut s=Settings::first_install_defaults();
@@ -2893,24 +2906,35 @@ mod tests {
     }
 
     #[test]
-    fn theme_mode_walks_light_medium_dark_oled_original() {
+    fn theme_mode_walks_light_medium_dark() {
         let mut s = Settings::default();
         assert_eq!((s.appearance, s.theme_mode()), (Appearance::Dark, 2));
         let mut seen = Vec::new();
         for _ in 0..THEME_MODES { s.step_theme_mode(true); seen.push((s.theme_mode(), s.appearance, s.theme_medium)); }
-        assert_eq!(seen, [(3, Appearance::Oled, false), (4, Appearance::Original, false),
-            (0, Appearance::Light, false), (1, Appearance::Dark, true), (2, Appearance::Dark, false)]);
+        assert_eq!(seen, [(0, Appearance::Light, false), (1, Appearance::Dark, true), (2, Appearance::Dark, false)]);
         s.step_theme_mode(false);
         assert_eq!(s.theme_mode(), 1);
-        // The wallpaper's tone is the mode's: a shelf's own colours unless
-        // Medium; an accent light on Light and Original, dark on Dark and OLED.
-        let tone = |mode: usize, accent: u8| {
-            let mut s = Settings { mosaic_accent: accent, ..Settings::default() };
-            s.set_theme_mode(mode);
-            s.mosaic_style().tone
-        };
-        assert_eq!([tone(0, 0), tone(1, 0), tone(2, 0), tone(3, 0), tone(4, 0)], [0, 1, 0, 0, 0]);
-        assert_eq!([tone(0, 1), tone(1, 1), tone(2, 1), tone(3, 1), tone(4, 1)], [0, 1, 2, 2, 0]);
+    }
+
+    #[test]
+    fn the_simple_theme_takes_over_once() {
+        let mut old: Settings = serde_json::from_str(
+            r#"{"appearance":"oled","wallpaper":"slot","wallpaper_shelves":{"GBA":"none","GBC":{"file":"a.png"}}}"#)
+            .unwrap_or_else(|_| { let mut s = Settings::default(); s.appearance = Appearance::Oled;
+                s.wallpaper = WallpaperPick::Slot;
+                s.wallpaper_shelves.insert("GBA".into(), WallpaperPick::None);
+                s.wallpaper_shelves.insert("GBC".into(), WallpaperPick::File("a.png".into())); s });
+        old.simplify_theme_once();
+        assert_eq!((old.appearance, old.theme_mode()), (Appearance::Dark, 2));
+        assert_eq!(old.wallpaper, WallpaperPick::Stripes);
+        assert_eq!(old.wallpaper_shelves.len(), 1, "an image a shelf had stays");
+        // An image chosen stays; it runs once.
+        let mut s = Settings { wallpaper: WallpaperPick::File("me.png".into()), ..Settings::default() };
+        s.simplify_theme_once();
+        assert_eq!(s.wallpaper, WallpaperPick::File("me.png".into()));
+        s.wallpaper = WallpaperPick::Default;
+        s.simplify_theme_once();
+        assert_eq!(s.wallpaper, WallpaperPick::Default);
     }
 
     #[test]

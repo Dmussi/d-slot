@@ -45,9 +45,34 @@ pub fn stripes_ground(theme: MosaicTheme) -> [u8; 3] {
     }
 }
 
-/// The stripes for each mode.
+/// The stripes for each mode, or with an accent chosen (Theme > Accent
+/// Color), seven shades of it, dark to light (Diego 2026-12-09).
 pub fn stripes_colours(theme: MosaicTheme) -> [[u8; 3]; 7] {
+    let accent = crate::mosaic_style().accent;
+    if accent > 0 {
+        let (_, hue, colour) = crate::ACCENTS[(usize::from(accent) - 1).min(crate::ACCENTS.len() - 1)];
+        return accent_stripes(hue, colour);
+    }
     if medium(theme) { MEDIUM_STRIPES } else { POCKET_STRIPES }
+}
+
+/// Seven shades of an accent (hue in degrees, colour its saturation, 0 to
+/// 1), from deep to light.
+pub fn accent_stripes(hue: f32, colour: f32) -> [[u8; 3]; 7] {
+    let sat = (0.72 * colour).clamp(0.0, 1.0);
+    std::array::from_fn(|i| hsl(hue, sat, 0.26 + 0.085 * i as f32))
+}
+
+fn hsl(hue: f32, sat: f32, light: f32) -> [u8; 3] {
+    let c = (1.0 - (2.0 * light - 1.0).abs()) * sat;
+    let h = hue.rem_euclid(360.0) / 60.0;
+    let x = c * (1.0 - (h % 2.0 - 1.0).abs());
+    let (r, g, b) = match h as u32 {
+        0 => (c, x, 0.0), 1 => (x, c, 0.0), 2 => (0.0, c, x),
+        3 => (0.0, x, c), 4 => (x, 0.0, c), _ => (c, 0.0, x),
+    };
+    let m = light - c / 2.0;
+    [r, g, b].map(|v| ((v + m) * 255.0).round().clamp(0.0, 255.0) as u8)
 }
 
 /// The slot bar's plastic under Stripes: Light's and Medium's a shade off
@@ -114,5 +139,15 @@ mod tests {
         assert_eq!(at(815 + 30, h - 1), POCKET_STRIPES[0]);
         assert_eq!(at(w - 5, h - 5), stripes_ground(MosaicTheme::Light));
         assert_eq!(stripes_ground(MosaicTheme::Oled), [0, 0, 0]);
+    }
+
+    #[test]
+    fn an_accent_s_stripes_are_its_shades_deep_to_light() {
+        let blue = accent_stripes(218.0, 1.0);
+        let luma = |c: [u8; 3]| 0.299 * c[0] as f32 + 0.587 * c[1] as f32 + 0.114 * c[2] as f32;
+        assert!(blue.windows(2).all(|w| luma(w[1]) > luma(w[0])), "{blue:?}");
+        assert!(blue.iter().all(|c| c[2] > c[0]), "blue all along: {blue:?}");
+        let grey = accent_stripes(240.0, 0.08);
+        assert!(grey.iter().all(|c| c[2].abs_diff(c[0]) < 16), "{grey:?}");
     }
 }

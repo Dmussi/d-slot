@@ -523,10 +523,11 @@ mod render {
         engine.overlay = ShelfOverlay::GeneralSettings { row: INTERFACE_THEME_ROW };
         press(&mut engine, 96);
         assert!(matches!(engine.overlay, ShelfOverlay::ThemeSettings { row: 0 }));
-        // Mode: Dark, then OLED to the right, back to Dark to the left.
+        // Mode: Dark, then Light to the right (Light, Medium, Dark round),
+        // Medium two to the left.
         assert_eq!(engine.settings.theme_mode(), 2);
         press(&mut engine, 22);
-        assert_eq!(engine.settings.appearance, crate::settings::Appearance::Oled);
+        assert_eq!(engine.settings.appearance, crate::settings::Appearance::Light);
         press(&mut engine, 21);
         press(&mut engine, 21);
         assert_eq!((engine.settings.theme_mode(), engine.settings.theme_medium), (1, true));
@@ -536,7 +537,7 @@ mod render {
         press(&mut engine, 20);
         press(&mut engine, 20);
         assert!(matches!(engine.overlay, ShelfOverlay::ThemeSettings { row: 2 }));
-        assert_eq!(SETTING_VALUE_NAMES[setting_face(ACCENT_KEY, &engine.settings).unwrap()], "SYSTEM");
+        assert_eq!(SETTING_VALUE_NAMES[setting_face(ACCENT_KEY, &engine.settings).unwrap()], "CANVAS");
         press(&mut engine, 22);
         assert!(engine.settings.style_set && engine.settings.mosaic_accent == 1);
         assert_eq!(SETTING_VALUE_NAMES[setting_face(ACCENT_KEY, &engine.settings).unwrap()], "YELLOW");
