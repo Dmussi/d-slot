@@ -75,11 +75,23 @@ fn hsl(hue: f32, sat: f32, light: f32) -> [u8; 3] {
     [r, g, b].map(|v| ((v + m) * 255.0).round().clamp(0.0, 255.0) as u8)
 }
 
-/// The slot bar's plastic under Stripes: Light's and Medium's a shade off
-/// their ground, so every console's bar (the Game Boy Color's yellow in
-/// Light) sits in the wallpaper's colours; Dark's and OLED's dark bars
-/// already do (None: the console's own).
+/// The slot bar's plastic under Stripes: with an accent, one of its
+/// stripes' shades (light in Light, middle in Medium, deep in Dark), so the
+/// bar is the accent's too (Diego 2026-12-09); without, Light's and
+/// Medium's a shade off their ground, so every console's bar (the Game Boy
+/// Color's yellow in Light) sits in the wallpaper's colours, and Dark's
+/// dark bars as they are (None: the console's own).
 pub fn stripes_bar(theme: MosaicTheme) -> Option<[u8; 3]> {
+    let accent = crate::mosaic_style().accent;
+    if accent > 0 {
+        let (_, hue, colour) = crate::ACCENTS[(usize::from(accent) - 1).min(crate::ACCENTS.len() - 1)];
+        let shades = accent_stripes(hue, colour);
+        return Some(match theme {
+            MosaicTheme::Light => shades[5],
+            _ if medium(theme) => shades[3],
+            _ => shades[1],
+        });
+    }
     match theme {
         MosaicTheme::Light => Some([226, 226, 228]),
         _ if medium(theme) => Some([178, 150, 118]),
