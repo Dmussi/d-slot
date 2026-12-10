@@ -3005,7 +3005,7 @@ class MainActivity : Activity() {
      *  (RommExternalSaves.await). Null when this game's save isn't synced. */
     private fun externalSavesBefore(rawUri: String, source: Uri, name: String,
                                     platform: String): Pair<RommExternalSaves.Game, RommExternalSaves.Launch>? = try {
-        RommExternalSaves.game(this, rawUri, name, RetroArchLaunch.pathFor(source), platform,
+        RommExternalSaves.game(this, rawUri, name, RetroArchLaunch.pathFor(source, this), platform,
             nativeCoreForUri(rawUri), getSharedPreferences(PREFS, MODE_PRIVATE).getString(SAVE_ROOT, null))
             ?.let { game -> game to RommExternalSaves.beforeLaunch(this, game) { note -> externalSaveNote(note) } }
     } catch (error: Exception) {

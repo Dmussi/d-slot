@@ -365,28 +365,65 @@ internal object RetroArchLaunch {
      * storage and "1234-ABCD:ROMs/..." for an SD card. Null for any other
      * provider, which RetroArch cannot read.
      */
-    fun pathForDocumentId(documentId: String, primaryRoot: String): String? {
+    /**
+     * The file path of a document of Android's storage, as RetroArch and the
+     * emulators read games: internal storage ("primary:"), its Documents
+     * ("home:"), an SD card or USB drive by its volume (the usual "1A2B-3C4D",
+     * or any other name `volumes` finds, e.g. a card formatted as ext4 or
+     * f2fs, whose name is a long UUID), and the Downloads provider's
+     * "raw:/storage/..." documents.
+     */
+    fun pathForDocumentId(documentId: String, primaryRoot: String,
+                          volumes: (String) -> String? = { null }): String? {
+        if (documentId.startsWith("raw:")) {
+            val raw = documentId.removePrefix("raw:")
+            return raw.takeIf { it.startsWith("/storage/") && it.split('/').none { part -> part == ".." } }
+        }
         val colon = documentId.indexOf(':')
         if (colon <= 0) return null
         val volume = documentId.substring(0, colon)
         val rest = documentId.substring(colon + 1).trimStart('/')
         if (rest.isEmpty() || rest.split('/').any { it == ".." }) return null
-        return when {
-            volume.equals("primary", ignoreCase = true) -> "$primaryRoot/$rest"
-            volume.matches(Regex("[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}")) -> "/storage/$volume/$rest"
-            else -> null
-        }
+        val top = volumeRoot(volume, primaryRoot, volumes) ?: return null
+        return "$top/$rest"
+    }
+
+    /** Where a storage volume's files are, or null for a volume that isn't storage. */
+    fun volumeRoot(volume: String, primaryRoot: String, volumes: (String) -> String? = { null }): String? = when {
+        volume.equals("primary", ignoreCase = true) -> primaryRoot
+        volume.equals("home", ignoreCase = true) -> "$primaryRoot/Documents"
+        volume.matches(Regex("[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}")) -> "/storage/$volume"
+        else -> volumes(volume)?.trimEnd('/')
     }
 
     private const val EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents"
+    private const val DOWNLOADS_AUTHORITY = "com.android.providers.downloads.documents"
 
-    fun pathFor(uri: Uri): String? {
+    /** Android's own name for a volume D-Slot doesn't know by its shape:
+     *  the mounted SD card or USB drive with that UUID, else the folder of
+     *  that name under /storage. */
+    private fun storageVolume(context: Context?, volume: String): String? {
+        if (context != null && android.os.Build.VERSION.SDK_INT >= 30) {
+            try {
+                val manager = context.getSystemService(android.os.storage.StorageManager::class.java)
+                manager?.storageVolumes?.firstOrNull { it.uuid.equals(volume, ignoreCase = true) }
+                    ?.directory?.absolutePath?.let { return it }
+            } catch (_: Exception) {
+            }
+        }
+        return java.io.File("/storage/$volume").takeIf { it.isDirectory }?.absolutePath
+    }
+
+    fun pathFor(uri: Uri, context: Context? = null): String? {
         if (uri.scheme == "file") return uri.path
-        if (uri.authority != EXTERNAL_STORAGE_AUTHORITY) return null
+        if (uri.authority != EXTERNAL_STORAGE_AUTHORITY && uri.authority != DOWNLOADS_AUTHORITY) return null
         val id = try { DocumentsContract.getDocumentId(uri) } catch (_: Exception) { return null }
         @Suppress("DEPRECATION")
         val primary = Environment.getExternalStorageDirectory().absolutePath
-        return pathForDocumentId(id, primary)
+        if (uri.authority == DOWNLOADS_AUTHORITY && !id.startsWith("raw:")) return null
+        val path = pathForDocumentId(id, primary) { storageVolume(context, it) }
+        if (path == null) DSlotLog.i("RetroArchLaunch", "No file path for document $id")
+        return path
     }
 
     // ------------------------------------- Network Commands, turned on ---
@@ -432,9 +469,8 @@ internal object RetroArchLaunch {
             return "!the game isn't in a ROM folder on internal storage or an SD card"
         val root = DocumentsContract.getTreeDocumentId(rom)
         val folder = (if (root.endsWith(":")) {
-            val volume = root.dropLast(1)
-            if (volume.equals("primary", ignoreCase = true)) primary else "/storage/$volume"
-        } else pathForDocumentId(root, primary)) ?: return "!the ROM folder has no path RetroArch can read ($root)"
+            volumeRoot(root.dropLast(1), primary) { storageVolume(context, it) }
+        } else pathForDocumentId(root, primary) { storageVolume(context, it) }) ?: return "!the ROM folder has no path RetroArch can read ($root)"
         val resolver = context.contentResolver
         val file = DocumentsContract.buildDocumentUriUsingTree(rom,
             if (root.endsWith(":")) root + name else "$root/$name")
@@ -486,7 +522,7 @@ internal object RetroArchLaunch {
             // started the way that emulator is; any other app is handed
             // the game as a document to open.
             val like = Standalones.forPlatform(platform).firstOrNull { Standalones.hasActivity(activity, it, custom) }
-            val intent = like?.let { Standalones.intent(it, custom, uri, pathFor(uri)) }
+            val intent = like?.let { Standalones.intent(it, custom, uri, pathFor(uri, activity)) }
                 ?: customIntent(activity, custom, uri)
                 ?: return "$name doesn't open games sent to it. Choose another emulator for this game."
             return send(activity, intent, "Sending $fileName to $custom", name)
@@ -495,7 +531,7 @@ internal object RetroArchLaunch {
         if (standalone != null) {
             val pkg = Standalones.installedPackage(activity, standalone)
                 ?: return "Install ${standalone.name}, or choose another emulator in Library > Emulators."
-            val intent = Standalones.intent(standalone, pkg, uri, pathFor(uri))
+            val intent = Standalones.intent(standalone, pkg, uri, pathFor(uri, activity))
                 ?: return "${standalone.name} can't open games from this folder. Choose your ROM folder on internal storage or an SD card."
             return send(activity, intent, "Sending $fileName to ${standalone.name}", standalone.name)
         }
@@ -503,7 +539,7 @@ internal object RetroArchLaunch {
             return "Install an emulator for this system in Library > Get Apps, or choose an app with LAUNCH WITH."
         val pkg = chosenPackage(activity)
             ?: return "Install an emulator for this system, then choose it in Library > Emulators."
-        val path = pathFor(uri)
+        val path = pathFor(uri, activity)
             ?: return "RetroArch can't open games from this folder. Choose your ROM folder on internal storage or an SD card."
         val raCore = coreOf(chosen) ?: retroArchCore(core, platform)
         val config = if (remoteFix(activity)) remoteConfig(activity, uri, pkg) else null

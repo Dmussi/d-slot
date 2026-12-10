@@ -17,6 +17,20 @@ class RetroArchLaunchTest {
             RetroArchLaunch.pathForDocumentId("1A2B-3C4D:Roms/snes/Mario.sfc", primary))
     }
 
+    @Test fun otherVolumesAndDownloadsHaveTheirPaths() {
+        // A card formatted as ext4 or f2fs: a long UUID Android knows.
+        val uuid = "0b9e4c2a-5d1f-4e7a-9c3b-2f6d8a1e7c40"
+        assertEquals("/mnt/media_rw/$uuid/Roms/gbc/Zelda.gbc",
+            RetroArchLaunch.pathForDocumentId("$uuid:Roms/gbc/Zelda.gbc", primary) {
+                if (it == uuid) "/mnt/media_rw/$uuid/" else null })
+        assertNull(RetroArchLaunch.pathForDocumentId("$uuid:Roms/gbc/Zelda.gbc", primary))
+        assertEquals("/storage/emulated/0/Documents/Roms/a.gb",
+            RetroArchLaunch.pathForDocumentId("home:Roms/a.gb", primary))
+        assertEquals("/storage/emulated/0/Download/Roms/a.gb",
+            RetroArchLaunch.pathForDocumentId("raw:/storage/emulated/0/Download/Roms/a.gb", primary))
+        assertNull(RetroArchLaunch.pathForDocumentId("raw:/data/data/x", primary))
+    }
+
     @Test fun otherProvidersAndOddIdsAreRefused() {
         assertNull(RetroArchLaunch.pathForDocumentId("msf:1234", primary))
         assertNull(RetroArchLaunch.pathForDocumentId("primary:", primary))
