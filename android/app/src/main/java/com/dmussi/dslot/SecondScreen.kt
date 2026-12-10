@@ -138,7 +138,6 @@ internal class SecondScreen(
                     }
                     made.show()
                     DSlotLog.i(TAG, "Second screen's picture on display ${display.displayId}")
-                    if (!made.presentation) giveBackFocus()
                 }
         } catch (error: WindowManager.InvalidDisplayException) {
             DSlotLog.e(TAG, "Second display went away", error); null
@@ -146,23 +145,6 @@ internal class SecondScreen(
             DSlotLog.e(TAG, "Cannot show on the second display", error); null
         }
         shown = null
-    }
-
-    /** The host's activity opening took Android's focus to its screen, and
-     *  the controller with it (Pocket DS, Diego 2026-12-10: "the focus goes
-     *  to the bottom screen sometimes"): D-Slot's own task is brought back
-     *  to the front of its screen, which takes it back. */
-    private fun giveBackFocus() {
-        for (delay in longArrayOf(0L, 400L)) handler.postDelayed({
-            if (!running || activity.isFinishing || activity.hasWindowFocus() || guideUp()) return@postDelayed
-            try {
-                (activity.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager)
-                    .moveTaskToFront(activity.taskId, 0)
-                DSlotLog.i(TAG, "Focus back to D-Slot's screen")
-            } catch (error: Exception) {
-                DSlotLog.w(TAG, "Cannot take the focus back", error)
-            }
-        }, delay)
     }
 
     private fun detach() {

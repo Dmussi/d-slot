@@ -9,9 +9,6 @@
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <!-- The RG Rotate's lid: its screen dims while closed (RgRotate.kt). -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <!-- The second screen's host (SecondScreenHost) took the controller's
-         focus: D-Slot brings its own task back to the front. -->
-    <uses-permission android:name="android.permission.REORDER_TASKS" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <queries>
         <!-- Only the explicitly supported optional status integrations. -->
