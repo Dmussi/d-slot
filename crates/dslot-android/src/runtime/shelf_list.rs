@@ -681,14 +681,17 @@ mod tests {
             .and_then(|(w, h)| Some((w.parse::<u64>().ok()?, h.parse::<u64>().ok()?))) {
             PANEL_SIZE.store(w << 32 | h, Ordering::Release);
         }
+        // $SCRATCH_SYSTEM=GBC: the same names on the Game Boy Color's shelf.
+        let gbc = std::env::var("SCRATCH_SYSTEM").is_ok_and(|v| v == "GBC");
+        let (system, ext, platform) = if gbc { ("GBC", "gbc", Platform::Gbc) } else { ("GBA", "gba", Platform::Gba) };
         let titles = ["Advance Wars", "Castlevania - Aria of Sorrow (USA)", "Fire Emblem (USA)",
             "Golden Sun (USA)", "Kirby - Nightmare in Dream Land (USA)", "Legend of Zelda, The - The Minish Cap (USA)",
             "Mario Kart - Super Circuit (USA)", "Metroid Fusion (USA)", "Mother 3 (Japan) (Translated En)",
             "Pokemon Emerald (USA)", "Pokemon FireRed (USA)", "Sonic Advance (USA)", "Super Mario Advance 4 (USA)",
             "Tactics Ogre - The Knight of Lodis (USA)", "Wario Land 4 (USA)", "Yoshi's Island (USA)"];
         let json: Vec<String> = titles.iter().enumerate().map(|(i, title)| format!(
-            r#"{{"title":{t},"filename":{f},"platform":"GBA","uri":"content://roms/{i}.gba"}}"#,
-            t = serde_json::to_string(title).unwrap(), f = serde_json::to_string(&format!("{title}.gba")).unwrap())).collect();
+            r#"{{"title":{t},"filename":{f},"platform":"{system}","uri":"content://roms/{i}.{ext}"}}"#,
+            t = serde_json::to_string(title).unwrap(), f = serde_json::to_string(&format!("{title}.{ext}")).unwrap())).collect();
         let entries: Vec<crate::library::RomEntry> = serde_json::from_str(&format!("[{}]", json.join(","))).unwrap();
         let root = dir.join("files");
         std::fs::create_dir_all(&root).unwrap();
@@ -698,7 +701,7 @@ mod tests {
         menu_style::set_oled(false);
         let mut engine = Engine::new(1, Some(&entries)).unwrap();
         engine.settings.shelf_view = crate::settings::ShelfView::List;
-        engine.active = Platform::Gba as usize;
+        engine.active = platform as usize;
         if std::env::var("SCRATCH_STRIPES").is_ok() {
             engine.settings.wallpaper = crate::settings::WallpaperPick::Stripes;
             engine.reload_wallpaper(None);
@@ -720,7 +723,7 @@ mod tests {
             enc.set_depth(png::BitDepth::Eight);
             enc.write_header().unwrap().write_image_data(&rgba).unwrap();
         };
-        let rack = Platform::Gba as usize;
+        let rack = platform as usize;
         let modes: &[(&str, usize)] = if std::env::var("SCRATCH_STRIPES").is_ok() {
             &[("light", 0), ("medium", 1), ("dark", 2), ("oled", 3)]
         } else { &[("dark", 2), ("light", 0)] };

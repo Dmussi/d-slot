@@ -2182,7 +2182,11 @@ impl Engine {
     /// colours. None keeps the theme's bar.
     fn accent_bar(&self) -> Option<[u8; 3]> {
         self.slot_faces?;
-        if !self.settings.wallpaper_on(self.active).is_mosaic() { return None; }
+        let pick = self.settings.wallpaper_on(self.active);
+        if *pick == crate::settings::WallpaperPick::Stripes {
+            return dslot_ui::stripes::stripes_bar(self.settings.appearance.mosaic_theme());
+        }
+        if !pick.is_mosaic() { return None; }
         dslot_ui::mosaic_bar()
     }
 

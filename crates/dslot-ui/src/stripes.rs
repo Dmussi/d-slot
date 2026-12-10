@@ -50,6 +50,18 @@ pub fn stripes_colours(theme: MosaicTheme) -> [[u8; 3]; 7] {
     if medium(theme) { MEDIUM_STRIPES } else { POCKET_STRIPES }
 }
 
+/// The slot bar's plastic under Stripes: Light's and Medium's a shade off
+/// their ground, so every console's bar (the Game Boy Color's yellow in
+/// Light) sits in the wallpaper's colours; Dark's and OLED's dark bars
+/// already do (None: the console's own).
+pub fn stripes_bar(theme: MosaicTheme) -> Option<[u8; 3]> {
+    match theme {
+        MosaicTheme::Light => Some([226, 226, 228]),
+        _ if medium(theme) => Some([178, 150, 118]),
+        _ => None,
+    }
+}
+
 /// The wallpaper `w` x `h`, RGBA.
 pub fn stripes(theme: MosaicTheme, w: u32, h: u32) -> Vec<u8> {
     let (wf, hf) = (w as f32, h as f32);
