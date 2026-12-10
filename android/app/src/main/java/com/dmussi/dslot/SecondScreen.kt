@@ -100,7 +100,7 @@ internal class SecondScreen(
         // 2026-12-10).
         val context: Context = if (presentable(display)) {
             activity.createDisplayContext(display)
-                .createWindowContext(WindowManager.LayoutParams.TYPE_PRESENTATION, null)
+                .createWindowContext(TYPE_PRESENTATION, null)
         } else {
             val host = SecondScreenHost.on(display.displayId)
             if (host == null) {
@@ -156,6 +156,9 @@ internal class SecondScreen(
 
     private fun refresh() {
         if (guideUp()) { if (panel != null) detach(); return }
+        // D-Slot was moved to the screen its picture was on (the Pocket
+        // DS's Dual-Screen switch): the picture goes to the one left.
+        if (panel?.shownOn?.displayId == ownDisplayId(activity)) detach()
         val view = panel ?: run { attach(); panel } ?: return
         val line = try { selected() } catch (_: Throwable) { null }
         if (line == shown) return
@@ -177,13 +180,7 @@ internal class SecondScreen(
             displays.getDisplay(displayId)?.state == Display.STATE_OFF) detach()
     }
 
-    /** D-Slot was moved to another screen (the Pocket DS's Dual-Screen
-     *  switch): the picture leaves the screen D-Slot is on now. */
-    fun onMovedToDisplay() {
-        if (!running) return
-        if (panel?.shownOn?.displayId == ownDisplayId(activity)) detach()
-        handler.post { if (running) attach() }
-    }
+
 
     /** The shelf's selected cart, as dslot-android publishes it (its shelf
      *  key last, since the second screen's pages). */
@@ -234,7 +231,7 @@ internal class SecondScreen(
     ) : Dialog(context, android.R.style.Theme_DeviceDefault_NoActionBar_Fullscreen) {
         init {
             window?.let { w ->
-                if (presentation) w.setType(WindowManager.LayoutParams.TYPE_PRESENTATION)
+                if (presentation) w.setType(TYPE_PRESENTATION)
                 w.setGravity(android.view.Gravity.FILL)
                 w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
                 w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
@@ -658,6 +655,10 @@ internal class SecondScreen(
         fun setEnabled(context: Context, on: Boolean) {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_ON, on).apply()
         }
+
+        /** WindowManager.LayoutParams.TYPE_PRESENTATION (hidden from apps;
+         *  android.app.Presentation's own window type). */
+        private const val TYPE_PRESENTATION = 2037
 
         /** Android lets a presentation on it. */
         fun presentable(display: Display): Boolean =
