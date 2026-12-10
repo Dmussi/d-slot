@@ -47,9 +47,15 @@ internal object Standalones {
         val bools: Map<String, Boolean> = emptyMap(),
         /** The rule also clears the app's task to its top (DuckStation). */
         val clearTop: Boolean = false,
+        /** The game's real path as a String extra under this key too, when
+         *  the folder has one (Peanuts Native's "game", its surest form). */
+        val pathAlso: String? = null,
     )
 
     private const val SWITCH_ACTION = "android.nfc.action.TECH_DISCOVERED"
+    const val PEANUTS = "peanuts"
+    /** A game Peanuts Native built: it opens only there, and only it. */
+    fun nativeGame(fileName: String): Boolean = fileName.endsWith(".nup", ignoreCase = true)
 
     val ALL: List<Emulator> = listOf(
         Emulator("melonds", "melonDS", listOf("me.magnum.melonds"), setOf(Systems.NDS),
@@ -112,6 +118,12 @@ internal object Standalones {
             "org.sudachi.sudachi_emu.activities.EmulationActivity", Rom.DATA, action = SWITCH_ACTION),
         Emulator("yuzu", "Yuzu", listOf("org.yuzu.yuzu_emu", "org.yuzu.yuzu_emu.ea"), setOf(Systems.SWITCH),
             "org.yuzu.yuzu_emu.activities.EmulationActivity", Rom.DATA, action = SWITCH_ACTION),
+        // Peanuts Native (and Banana Native, its base): Switch games it
+        // built, kept as .nup files, started through its Launch alias as its
+        // FRONTENDS.md says: the document as ACTION_VIEW's data, its path as
+        // the "game" extra. Only .nup carts go there (RetroArchLaunch).
+        Emulator(PEANUTS, "Peanuts Native", listOf("dev.nxnative.android.peanuts", "dev.bananative.android"),
+            setOf(Systems.SWITCH), "Launch", Rom.DATA, pathAlso = "game"),
         Emulator("dolphinmmjr", "Dolphin MMJR", listOf("org.dolphinemu.mmjr", "org.mm.jr"), setOf(Systems.GC, Systems.WII),
             "org.dolphinemu.dolphinemu.ui.main.MainActivity", Rom.URI_STRING_EXTRA, "AutoStartFile"),
         // The PlayStation 2's. AetherSX2 and NetherSX2 (the same app,
@@ -170,6 +182,7 @@ internal object Standalones {
                 Rom.URI_STRING_EXTRA -> putExtra(emulator.key, rom.toString())
                 Rom.PATH_EXTRA -> putExtra(emulator.key, path)
             }
+            if (emulator.pathAlso != null && path != null) putExtra(emulator.pathAlso, path)
             emulator.category?.let { addCategory(it) }
             for ((key, value) in emulator.bools) putExtra(key, value)
             if (rom.scheme == "content") {

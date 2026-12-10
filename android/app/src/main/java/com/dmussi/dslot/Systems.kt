@@ -120,7 +120,8 @@ internal object Systems {
         // D-Slot: GameCube discs, from their folder (FOLDER_SYSTEMS).
         SystemRow(GC, listOf("iso", "rvz", "gcz", "ciso", "gcm"), listOf("gc", "gamecube", "ngc"), listOf("ngc", "gamecube", "nintendo-gamecube"), 16, 13, listOf("dolphin", "dolphin"), home = true),
         // D-Slot: Switch game cards and downloads, by their own extensions; no RetroArch core.
-        SystemRow(SWITCH, listOf("nsp", "xci", "nsz", "xcz", "nro"), listOf("switch", "ns", "nx"), listOf("switch", "nintendo-switch"), 0, 225, listOf("yuzu", "yuzu"), home = true),
+        // .nup: a game Peanuts Native (or Banana Native) built, opened there.
+        SystemRow(SWITCH, listOf("nsp", "xci", "nsz", "xcz", "nro", "nup"), listOf("switch", "ns", "nx", "banananative"), listOf("switch", "nintendo-switch"), 0, 225, listOf("yuzu", "yuzu"), home = true),
         // D-Slot: PlayStation 2 discs, from their folder (FOLDER_SYSTEMS).
         SystemRow(PS2, listOf("iso", "chd", "cso", "zso"), listOf("ps2", "playstation2", "playstation 2", "sony-ps2"), listOf("ps2", "playstation-2", "playstation2"), 21, 58, listOf("pcsx2", "play"), home = true),
         // D-Slot: Wii discs and WiiWare, from their folder (FOLDER_SYSTEMS); its core is RetroArch's Dolphin under a key of its own.

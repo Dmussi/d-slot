@@ -219,7 +219,8 @@ pub const SYSTEMS: [System; 25] = [
     // RetroArch core and no RetroAchievements set.
     System {
         platform: Platform::Switch, name: "Nintendo Switch", dir: "SWITCH",
-        extensions: &["nsp", "xci", "nsz", "xcz", "nro"], folders: &["switch", "ns", "nx"],
+        // .nup: a game Peanuts Native (or Banana Native) built, opened there.
+        extensions: &["nsp", "xci", "nsz", "xcz", "nro", "nup"], folders: &["switch", "ns", "nx", "banananative"],
         romm: &["switch", "nintendo-switch"],
         retroachievements: 0, screenscraper: 225,
         cores: [Core::Yuzu, Core::Yuzu], picture: (1280, 720), handheld: false,

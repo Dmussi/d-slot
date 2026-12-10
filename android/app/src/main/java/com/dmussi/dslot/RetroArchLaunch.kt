@@ -512,7 +512,19 @@ internal object RetroArchLaunch {
     /** Why a cart can't leave for its emulator, or null once it has been sent. */
     fun launch(activity: Activity, uri: Uri, fileName: String, platform: String, core: String,
                key: String? = null): String? {
-        val chosen = choiceFor(activity, platform, key)
+        // A game Peanuts Native built opens in it, whatever the Switch's
+        // emulator; Peanuts Native opens nothing else (Diego 2026-12-10).
+        val native = Standalones.nativeGame(fileName)
+        val picked = choiceFor(activity, platform, key)
+        val chosen = when {
+            native -> Standalones.PEANUTS
+            picked == Standalones.PEANUTS -> Standalones.forPlatform(platform)
+                .firstOrNull { it.id != Standalones.PEANUTS && Standalones.installedPackage(activity, it) != null }?.id
+                ?: return "Peanuts Native opens only the games it built (.nup). Install Eden for this game."
+            else -> picked
+        }
+        if (native && Standalones.byId(Standalones.PEANUTS)?.let { Standalones.installedPackage(activity, it) } == null)
+            return "Install Peanuts Native to play the games it built."
         val custom = customPackage(chosen)
         if (custom != null) {
             val name = appLabel(activity, custom)
