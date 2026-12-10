@@ -45,11 +45,12 @@ pub fn stripes_ground(theme: MosaicTheme) -> [u8; 3] {
     }
 }
 
-/// The stripes for each mode, or with an accent chosen (Theme > Accent
-/// Color), seven shades of it, dark to light (Diego 2026-12-09).
-pub fn stripes_colours(theme: MosaicTheme) -> [[u8; 3]; 7] {
+/// The stripes for each mode, or for Accent Stripes (`accented`) with an
+/// accent chosen (Theme > Accent Color), seven shades of it, dark to light
+/// (Diego 2026-12-09).
+pub fn stripes_colours(theme: MosaicTheme, accented: bool) -> [[u8; 3]; 7] {
     let accent = crate::mosaic_style().accent;
-    if accent > 0 {
+    if accented && accent > 0 {
         let (_, hue, colour) = crate::ACCENTS[(usize::from(accent) - 1).min(crate::ACCENTS.len() - 1)];
         return accent_stripes(hue, colour);
     }
@@ -100,10 +101,10 @@ pub fn stripes_bar(theme: MosaicTheme) -> Option<[u8; 3]> {
 }
 
 /// The wallpaper `w` x `h`, RGBA.
-pub fn stripes(theme: MosaicTheme, w: u32, h: u32) -> Vec<u8> {
+pub fn stripes(theme: MosaicTheme, accented: bool, w: u32, h: u32) -> Vec<u8> {
     let (wf, hf) = (w as f32, h as f32);
     let ground = stripes_ground(theme);
-    let colours = stripes_colours(theme);
+    let colours = stripes_colours(theme, accented);
     let band = STRIPE * hf;
     let top_left = wf * (1.0 - TOP_RIGHT) - band * colours.len() as f32;
     let mut rgba = vec![0u8; (w * h * 4) as usize];
@@ -131,8 +132,8 @@ pub fn stripes(theme: MosaicTheme, w: u32, h: u32) -> Vec<u8> {
 }
 
 /// The wallpaper at the native canvas size.
-pub fn stripes_native(theme: MosaicTheme) -> Vec<u8> {
-    stripes(theme, crate::native_w(), crate::native_h())
+pub fn stripes_native(theme: MosaicTheme, accented: bool) -> Vec<u8> {
+    stripes(theme, accented, crate::native_w(), crate::native_h())
 }
 
 #[cfg(test)]
@@ -143,7 +144,7 @@ mod tests {
     fn the_band_runs_from_the_bottom_to_the_top_right_as_canvas_does() {
         // On Canvas' own 1920 x 1080: the band where its stripes are.
         let (w, h) = (1920u32, 1080u32);
-        let rgba = stripes(MosaicTheme::Light, w, h);
+        let rgba = stripes(MosaicTheme::Light, false, w, h);
         let at = |x: u32, y: u32| { let i = ((y * w + x) * 4) as usize; [rgba[i], rgba[i + 1], rgba[i + 2]] };
         assert_eq!(at(10, 10), stripes_ground(MosaicTheme::Light));
         assert_eq!(at(1360 + 30, 0), POCKET_STRIPES[0]);

@@ -558,7 +558,7 @@ fn test_carts() -> Vec<dslot_store::Cart> {
 /// SETTING_VALUE_NAMES' "OFF".
 const OFF_VALUE: usize = 5;
 /// Every Settings value face, by index: setting_face gives these indices.
-const SETTING_VALUE_NAMES: [&str; 255] = ["2×", "3×", "4×", "6×", "ON", "OFF",
+const SETTING_VALUE_NAMES: [&str; 256] = ["2×", "3×", "4×", "6×", "ON", "OFF",
                               "LCD3x", "Grid", "Dot", "Simpletex",
                               "STANDARD", "RESPONSIVE", "1 FRAME", "2 FRAMES",
                               "DISPLAY SYNC", "TURBO A/B", "A/B",
@@ -646,12 +646,12 @@ const SETTING_VALUE_NAMES: [&str; 255] = ["2×", "3×", "4×", "6×", "ON", "OFF
                                // (Pocket and Color are the Game Boy's names).
                                "PALETTE",
                                // THEME_VALUES: Interface > Theme. Accent Color's
-                               // CANVAS (Stripes in the mode's own colours) and dslot_ui::ACCENTS;
+                               // OFF (no accent) and dslot_ui::ACCENTS;
                                // the Default wallpaper's name; Bar Color's two;
                                // Drawing's each system's own.
-                               // STRIPES_VALUE: the Stripes wallpaper.
-                               "Stripes",
-                               "CANVAS", "YELLOW", "ORANGE", "RED", "PINK", "PURPLE", "BLUE", "TEAL",
+                               // ACCENT_STRIPES_VALUE, STRIPES_VALUE: the Stripes wallpapers.
+                               "Accent Stripes", "Stripes",
+                               "OFF", "YELLOW", "ORANGE", "RED", "PINK", "PURPLE", "BLUE", "TEAL",
                                "GREEN", "GREY", "DOODLES", "WALLPAPER", "THEME", "EACH SYSTEM",
                                // LIST_VALUE: Shelf View's List.
                                "LIST",
@@ -684,6 +684,7 @@ const LIST_VALUE: usize = SHELF_VIEW_VALUE - 1;
 const DOODLES_VALUE: usize = THEME_VALUES + 10;
 /// Wallpaper's Stripes, just before the theme's values.
 const STRIPES_VALUE: usize = THEME_VALUES - 1;
+const ACCENT_STRIPES_VALUE: usize = THEME_VALUES - 2;
 const BAR_VALUES: usize = THEME_VALUES + 11;
 const EACH_SYSTEM_VALUE: usize = THEME_VALUES + 13;
 const _: () = assert!(dslot_ui::ACCENTS.len() == 9);
@@ -862,6 +863,7 @@ fn setting_face(key: usize, settings: &Settings) -> Option<usize> {
             crate::settings::WallpaperPick::Slot => SLOT_WALLPAPER_VALUE,
             crate::settings::WallpaperPick::SlotBlur => SLOT_BLUR_WALLPAPER_VALUE,
             crate::settings::WallpaperPick::Stripes => STRIPES_VALUE,
+            crate::settings::WallpaperPick::AccentStripes => ACCENT_STRIPES_VALUE,
             crate::settings::WallpaperPick::File(_) => 26,
         },
         17 => match settings.wallpaper_tint {
@@ -1382,7 +1384,8 @@ fn wallpaper_pixels(root: Option<&Path>, selection: &crate::settings::WallpaperP
         (WallpaperPick::Default | WallpaperPick::Blur | WallpaperPick::Halo, _) =>
             return (mosaic(), false),
         (WallpaperPick::Slot | WallpaperPick::SlotBlur, _) => return (wood(), false),
-        (WallpaperPick::Stripes, _) => return (Some(blurred(dslot_ui::stripes_native(theme))), false),
+        (WallpaperPick::Stripes, _) => return (Some(blurred(dslot_ui::stripes_native(theme, false))), false),
+        (WallpaperPick::AccentStripes, _) => return (Some(blurred(dslot_ui::stripes_native(theme, true))), false),
         // Shelves without their own file show the bundled default.
         (WallpaperPick::Shelf, _) => return (default(), false),
         (WallpaperPick::File(name), Some(root)) => {
@@ -1419,7 +1422,7 @@ fn shelf_wallpaper_pixels(root: Option<&Path>, pick: &crate::settings::Wallpaper
                 rgba
             }), true),
         WallpaperPick::Default | WallpaperPick::Blur | WallpaperPick::Halo
-        | WallpaperPick::Slot | WallpaperPick::SlotBlur | WallpaperPick::Stripes =>
+        | WallpaperPick::Slot | WallpaperPick::SlotBlur | WallpaperPick::Stripes | WallpaperPick::AccentStripes =>
             wallpaper_pixels(root, pick, look, Some(shelf), theme),
         _ => (None, false),
     }
@@ -1922,6 +1925,7 @@ impl Engine {
                 .map(|pick| (i, pick, self.settings.look_on(i))))
             .filter(|(_, pick, _)| matches!(pick, WallpaperPick::Default | WallpaperPick::Blur
                 | WallpaperPick::Halo | WallpaperPick::Slot | WallpaperPick::SlotBlur | WallpaperPick::Stripes
+                | WallpaperPick::AccentStripes
                 | WallpaperPick::File(_)))
             .collect();
         // A shelf being remade keeps its wallpaper until the new one is
@@ -2038,7 +2042,7 @@ impl Engine {
         }
         let pick = self.settings.wallpaper_on(self.active);
         let theme = self.settings.appearance.mosaic_theme();
-        let ground = if *pick == crate::settings::WallpaperPick::Stripes {
+        let ground = if pick.is_stripes() {
             // Stripes' plain ground, light in Light.
             dslot_ui::stripes::stripes_ground(theme)
         } else if pick.is_mosaic() {
@@ -2149,7 +2153,7 @@ impl Engine {
     /// brightness, as the clock's ink.
     fn missing_ink(&self) -> dslot_gfx::InkMap {
         let pick = self.settings.wallpaper_on(self.active);
-        let light = if self.wallpaper_none() || pick.is_mosaic() || *pick == crate::settings::WallpaperPick::Stripes {
+        let light = if self.wallpaper_none() || pick.is_mosaic() || pick.is_stripes() {
             self.shelf_ink().is_some()
         } else { self.top_line_dark_ink() };
         if light { MISSING_INK_LIGHT } else { MISSING_INK_DARK }
@@ -2184,7 +2188,7 @@ impl Engine {
     fn accent_bar(&self) -> Option<[u8; 3]> {
         self.slot_faces?;
         let pick = self.settings.wallpaper_on(self.active);
-        if *pick == crate::settings::WallpaperPick::Stripes {
+        if pick.is_stripes() {
             return dslot_ui::stripes::stripes_bar(self.settings.appearance.mosaic_theme());
         }
         if !pick.is_mosaic() { return None; }
@@ -4267,7 +4271,7 @@ impl Engine {
         self.recolour_footer_text();
         // Default's mosaics and Stripes' ground take the theme's colours.
         let themed = |pick: &crate::settings::WallpaperPick|
-            pick.is_mosaic() || *pick == crate::settings::WallpaperPick::Stripes;
+            pick.is_mosaic() || pick.is_stripes();
         if themed(&self.settings.wallpaper) || self.settings.wallpaper_shelves.values().any(themed) {
             let root = PATHS.lock().unwrap_or_else(|e| e.into_inner())
                 .as_ref().map(|(root, _)| root.clone());
@@ -4425,6 +4429,7 @@ impl Engine {
                         Some(WallpaperPick::Slot) => self.setting_values[SLOT_WALLPAPER_VALUE],
                         Some(WallpaperPick::SlotBlur) => self.setting_values[SLOT_BLUR_WALLPAPER_VALUE],
                         Some(WallpaperPick::Stripes) => self.setting_values[STRIPES_VALUE],
+                        Some(WallpaperPick::AccentStripes) => self.setting_values[ACCENT_STRIPES_VALUE],
                         Some(_) => self.setting_values[DOODLES_VALUE],
                     }
                 } else if matches!(key, BLUR_KEY | HALO_KEY | DARKEN_KEY) {

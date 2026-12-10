@@ -29,13 +29,17 @@ pub enum WallpaperPick {
     /// Five slanted stripes, blue to red, on the theme's ground
     /// (dslot_ui::stripes).
     Stripes,
+    /// Stripes in seven shades of Theme's accent (the mode's own colours
+    /// without one).
+    AccentStripes,
     File(String),
 }
 impl WallpaperPick {
-    /// Stripes, then the images (Diego 2026-12-09: one built-in wallpaper,
-    /// in the mode's colours or the accent's).
+    /// Whether it is Stripes, in the mode's colours or the accent's.
+    pub fn is_stripes(&self) -> bool { matches!(self, Self::Stripes | Self::AccentStripes) }
+    /// Stripes, Accent Stripes, then the images (Diego 2026-12-09).
     pub fn choices(root: &Path) -> Vec<Self> {
-        let mut choices=vec![Self::Stripes];
+        let mut choices=vec![Self::Stripes, Self::AccentStripes];
         choices.extend(crate::wallpaper::list(root).into_iter().map(Self::File));
         choices
     }
@@ -45,7 +49,7 @@ impl WallpaperPick {
     /// Wallpapers/<shelf>.png (upstream's name) when there is one. No Random:
     /// General deals it.
     pub fn shelf_choices(root: &Path, shelf: usize) -> Vec<Option<Self>> {
-        let mut choices=vec![None, Some(Self::Stripes)];
+        let mut choices=vec![None, Some(Self::Stripes), Some(Self::AccentStripes)];
         choices.extend(crate::wallpaper::list(root).into_iter().map(|f| Some(Self::File(f))));
         if let Some(own)=crate::wallpaper::for_shelf(root, shelf) {
             choices.push(Some(Self::File(own)));
@@ -81,6 +85,7 @@ impl WallpaperPick {
             Self::Slot=>"D-Slot".into(),
             Self::SlotBlur=>"D-Slot Blur".into(),
             Self::Stripes=>"Stripes".into(),
+            Self::AccentStripes=>"Accent Stripes".into(),
             // The imported image reads "User", like the other values.
             Self::File(name)=>match name.rsplit_once('.').map(|(a,_)|a).unwrap_or(name) {
                 stem if stem.eq_ignore_ascii_case("user") => "User".into(),
@@ -213,8 +218,10 @@ impl Settings {
             self.appearance = Appearance::Dark;
             self.theme_medium = false;
         }
-        if !matches!(self.wallpaper, WallpaperPick::File(_)) { self.wallpaper = WallpaperPick::Stripes; }
-        self.wallpaper_shelves.retain(|_, pick| matches!(pick, WallpaperPick::File(_)));
+        if !matches!(self.wallpaper, WallpaperPick::File(_)) && !self.wallpaper.is_stripes() {
+            self.wallpaper = WallpaperPick::Stripes;
+        }
+        self.wallpaper_shelves.retain(|_, pick| matches!(pick, WallpaperPick::File(_)) || pick.is_stripes());
     }
     /// Android's choice from before the Theme page (WallpaperStyle.kt),
     /// taken over once: its Medium tone becomes the Medium mode.
@@ -2628,8 +2635,10 @@ mod tests {
         let choices=WallpaperPick::choices(&root);
         // Shelf is gone from General: each shelf picks its own (2.4).
         // Stripes, then the images (Diego 2026-12-09).
-        assert_eq!(choices, vec![Stripes, File("another.png".into()),File("user.png".into())]);
-        assert_eq!(Stripes.step(&root,true), File("another.png".into()));
+        assert_eq!(choices, vec![Stripes, AccentStripes, File("another.png".into()),File("user.png".into())]);
+        assert_eq!(Stripes.step(&root,true), AccentStripes);
+        assert_eq!(AccentStripes.step(&root,true), File("another.png".into()));
+        assert_eq!(serde_json::to_string(&AccentStripes).unwrap(), r#""accent_stripes""#);
         assert_eq!(serde_json::to_string(&Stripes).unwrap(), r#""stripes""#);
         assert_eq!(Stripes.step(&root,false), File("user.png".into()));
         assert_eq!(File("user.png".into()).step(&root,true), Stripes);
@@ -2654,10 +2663,10 @@ mod tests {
         std::fs::write(dir.join("NES.png"), b"placeholder").unwrap();
         // NES (3): General first, no Random, its own NES.png last.
         assert_eq!(WallpaperPick::shelf_choices(&root, 3), vec![
-            Option::None, Some(Stripes),
+            Option::None, Some(Stripes), Some(AccentStripes),
             Some(File("user.png".into())), Some(File("NES.png".into()))]);
         // GB (1) has no file of its own.
-        assert_eq!(WallpaperPick::shelf_choices(&root, 1).len(), 3);
+        assert_eq!(WallpaperPick::shelf_choices(&root, 1).len(), 4);
         assert_eq!(WallpaperPick::shelf_step(Option::None, &root, 3, true), Some(Stripes));
         assert_eq!(WallpaperPick::shelf_step(Option::None, &root, 3, false),
             Some(File("NES.png".into())));

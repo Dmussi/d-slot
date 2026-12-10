@@ -537,7 +537,7 @@ mod render {
         press(&mut engine, 20);
         press(&mut engine, 20);
         assert!(matches!(engine.overlay, ShelfOverlay::ThemeSettings { row: 2 }));
-        assert_eq!(SETTING_VALUE_NAMES[setting_face(ACCENT_KEY, &engine.settings).unwrap()], "CANVAS");
+        assert_eq!(SETTING_VALUE_NAMES[setting_face(ACCENT_KEY, &engine.settings).unwrap()], "OFF");
         press(&mut engine, 22);
         assert!(engine.settings.style_set && engine.settings.mosaic_accent == 1);
         assert_eq!(SETTING_VALUE_NAMES[setting_face(ACCENT_KEY, &engine.settings).unwrap()], "YELLOW");
