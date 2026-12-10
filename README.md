@@ -131,6 +131,8 @@ The [slot. for Android Wiki](https://github.com/Baggio94/slot-for-android/wiki) 
 
 Thanks to **[Brandon Kowalski](https://github.com/BrandonKowalski/slot)**, creator of the original [slot.](https://slot-cfw.fyi/), **[Markus](https://github.com/MarkusMaribu)** for its artwork, and to the authors of the emulation cores, shaders, overlays and tools slot. for Android uses.
 
+The Stripes wallpaper follows the Pocket Light, Medium and Dark wallpapers of **[Siddy212](https://github.com/Siddy212)**'s [Canvas theme for ES-DE](https://github.com/Siddy212/canvas-es-de) (CC BY-NC-SA); D-Slot draws its own copy of their design, with their colours.
+
 The full list of contributors and third-party acknowledgements is available on the [Credits](https://github.com/Baggio94/slot-for-android/wiki/Credits) page.
 
 This is an unofficial community port, not affiliated with or endorsed by the original Slot developers or any handheld manufacturer. The Slot-derived source code is distributed under the [GNU GPL-3.0](LICENSE). Third-party components keep their own licenses, listed in [licenses](licenses).
