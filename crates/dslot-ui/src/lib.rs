@@ -10,6 +10,8 @@ pub use art::cover;
 pub use art::decode_png_bytes as decode_png;
 mod backdrop;
 pub mod mosaic;
+pub mod stripes;
+pub use stripes::{stripes, stripes_native};
 pub mod consoles;
 pub use mosaic::{bar_ink_map, bar_takes_dark_ink, blur_wallpaper, mosaic_bar, mosaic_ground, mosaic_native, mosaic_style, set_mosaic_style, MosaicLook, MosaicStyle, MosaicTheme, ACCENTS, MOSAIC_KEYS};
 mod barcode;

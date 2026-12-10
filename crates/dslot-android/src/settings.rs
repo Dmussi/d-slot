@@ -26,12 +26,15 @@ pub enum WallpaperPick {
     /// The wood with stickers that was Default until 2.5.
     Slot,
     SlotBlur,
+    /// Five slanted stripes, blue to red, on the theme's ground
+    /// (dslot_ui::stripes).
+    Stripes,
     File(String),
 }
 impl WallpaperPick {
-    /// None, Default, slot., Random, then the images (Siham 2026-11-19).
+    /// None, Default, slot., Stripes, Random, then the images (Siham 2026-11-19).
     pub fn choices(root: &Path) -> Vec<Self> {
-        let mut choices=vec![Self::None, Self::Default, Self::Slot, Self::Random];
+        let mut choices=vec![Self::None, Self::Default, Self::Slot, Self::Stripes, Self::Random];
         choices.extend(crate::wallpaper::list(root).into_iter().map(Self::File));
         choices
     }
@@ -41,7 +44,7 @@ impl WallpaperPick {
     /// Wallpapers/<shelf>.png (upstream's name) when there is one. No Random:
     /// General deals it.
     pub fn shelf_choices(root: &Path, shelf: usize) -> Vec<Option<Self>> {
-        let mut choices=vec![None, Some(Self::None), Some(Self::Default), Some(Self::Slot)];
+        let mut choices=vec![None, Some(Self::None), Some(Self::Default), Some(Self::Slot), Some(Self::Stripes)];
         choices.extend(crate::wallpaper::list(root).into_iter().map(|f| Some(Self::File(f))));
         if let Some(own)=crate::wallpaper::for_shelf(root, shelf) {
             choices.push(Some(Self::File(own)));
@@ -76,6 +79,7 @@ impl WallpaperPick {
             Self::Halo=>"Default Halo".into(),
             Self::Slot=>"D-Slot".into(),
             Self::SlotBlur=>"D-Slot Blur".into(),
+            Self::Stripes=>"Stripes".into(),
             // The imported image reads "User", like the other values.
             Self::File(name)=>match name.rsplit_once('.').map(|(a,_)|a).unwrap_or(name) {
                 stem if stem.eq_ignore_ascii_case("user") => "User".into(),
@@ -2604,12 +2608,14 @@ mod tests {
         std::fs::write(dir.join("GBA.png"), b"placeholder").unwrap();
         let choices=WallpaperPick::choices(&root);
         // Shelf is gone from General: each shelf picks its own (2.4).
-        // None, Default, slot., Random, the images (Siham 2026-11-19).
-        assert_eq!(choices, vec![None,Default,Slot,Random,
+        // None, Default, slot., Stripes, Random, the images (Siham 2026-11-19).
+        assert_eq!(choices, vec![None,Default,Slot,Stripes,Random,
             File("another.png".into()),File("user.png".into())]);
         assert_eq!(None.step(&root,true), Default);
         assert_eq!(Default.step(&root,true), Slot);
-        assert_eq!(Slot.step(&root,true), Random);
+        assert_eq!(Slot.step(&root,true), Stripes);
+        assert_eq!(Stripes.step(&root,true), Random);
+        assert_eq!(serde_json::to_string(&Stripes).unwrap(), r#""stripes""#);
         assert_eq!(Random.step(&root,true), File("another.png".into()));
         assert_eq!(Shelf.step(&root,true), Slot);
         assert_eq!(None.step(&root,false), File("user.png".into()));
@@ -2635,10 +2641,10 @@ mod tests {
         std::fs::write(dir.join("NES.png"), b"placeholder").unwrap();
         // NES (3): General first, no Random, its own NES.png last.
         assert_eq!(WallpaperPick::shelf_choices(&root, 3), vec![
-            Option::None, Some(None), Some(Default), Some(Slot),
+            Option::None, Some(None), Some(Default), Some(Slot), Some(Stripes),
             Some(File("user.png".into())), Some(File("NES.png".into()))]);
         // GB (1) has no file of its own.
-        assert_eq!(WallpaperPick::shelf_choices(&root, 1).len(), 5);
+        assert_eq!(WallpaperPick::shelf_choices(&root, 1).len(), 6);
         assert_eq!(WallpaperPick::shelf_step(Option::None, &root, 3, true), Some(None));
         assert_eq!(WallpaperPick::shelf_step(Option::None, &root, 3, false),
             Some(File("NES.png".into())));

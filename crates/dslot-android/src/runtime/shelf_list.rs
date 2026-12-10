@@ -30,8 +30,15 @@ const CART_SIDE_PART: f32 = 0.42;
 const REPEAT_MS: u64 = 85;
 /// A newly chosen cart comes in over this long.
 const ARRIVE_S: f32 = 0.14;
-/// The cart at this much of the carousel's size, with room around it.
+/// The cart at this much of the carousel's size, with room around it, and
+/// at most this much of the screen's width: on a narrow screen (4:3, 1:1)
+/// the names get the room.
 const CART_K: f32 = 0.8;
+const CART_MAX_PART: f32 = 0.36;
+/// The chosen name too long for its row reads across: it rests, moves at
+/// this pace (px a second), rests at its end, and starts again.
+const MARQUEE_REST_S: f32 = 1.2;
+const MARQUEE_PACE: f32 = 42.0;
 /// How far past the moved bar's end the bar left behind reaches, with room
 /// (slot_chrome's push_bar draws 22 over it).
 const BAR_REACH: f32 = 26.0;
@@ -60,6 +67,16 @@ pub(super) fn list_layout(width: f32) -> ListLayout {
     let card_h = rows as f32 * PITCH + 2.0 * INSET;
     let top = TOP + (BOTTOM - TOP - card_h) / 2.0;
     ListLayout { card: [SIDE, top, card_w, card_h], rows, shift }
+}
+
+/// The card reaching across to `cart_left` (the chosen cart's left edge,
+/// `GAP` short of it), where the cart leaves room for more of the names.
+pub(super) fn list_layout_beside(width: f32, cart_left: Option<f32>) -> ListLayout {
+    let mut g = list_layout(width);
+    if let Some(left) = cart_left {
+        g.card[2] = g.card[2].max(left - GAP - g.card[0]).min(width - g.card[0] - SIDE);
+    }
+    g
 }
 
 /// The game the D-pad goes to from `index` among `n`: Up and Down one row,
@@ -180,14 +197,45 @@ pub(super) struct ListLook {
     rows: Vec<(usize, Option<Face>)>,
     /// 0 to 1: the chosen cart coming in.
     pub arrive: f32,
+    /// Seconds since the chosen game was chosen: its long name reads across.
+    since: f32,
     corners: Option<[dslot_gfx::TexId; 4]>,
     light: bool,
     count: usize,
 }
 
-/// A game's name as the list shows it.
+/// A game's name as the list shows it: as written, without its tags.
 fn name_of(cart: &dslot_store::Cart) -> String {
-    cart.navigation_title().to_uppercase()
+    list_name(cart.navigation_title())
+}
+
+/// "Legend of Zelda, The - Oracle of Ages (USA) [!]" reads "The Legend of
+/// Zelda - Oracle of Ages": No-Intro's (region) and [flag] tags off, a
+/// sorted article back in front, as ES-DE's lists show games.
+pub(super) fn list_name(title: &str) -> String {
+    let mut plain = String::with_capacity(title.len());
+    let mut depth = 0i32;
+    for c in title.chars() {
+        match c {
+            '(' | '[' => depth += 1,
+            ')' | ']' if depth > 0 => depth -= 1,
+            _ if depth == 0 => plain.push(c),
+            _ => {}
+        }
+    }
+    let plain = plain.split_whitespace().collect::<Vec<_>>().join(" ");
+    let plain = plain.trim_end_matches([' ', '-', ',']).to_string();
+    if plain.is_empty() { return title.trim().to_string(); }
+    let (head, tail) = match plain.find(" - ") {
+        Some(at) => (&plain[..at], &plain[at..]),
+        None => (plain.as_str(), ""),
+    };
+    for article in ["The", "A", "An"] {
+        if let Some(base) = head.strip_suffix(&format!(", {article}")) {
+            return format!("{article} {base}{tail}");
+        }
+    }
+    plain
 }
 
 impl Engine {
@@ -269,7 +317,7 @@ impl Engine {
         }
         let Some(mut finger) = self.shelf_list.finger.take() else { return };
         if !ready { return; }
-        let g = list_layout(out_w() as f32);
+        let g = self.shelf_list_layout();
         let n = self.shelves[self.active].carts.len();
         let [cx, _, cw, _] = g.card;
         let on_list = finger.start.0 <= cx + cw;
@@ -425,7 +473,7 @@ impl Engine {
 
     /// The list's look this frame.
     pub(super) fn shelf_list_look(&self) -> ListLook {
-        let g = list_layout(out_w() as f32);
+        let g = self.shelf_list_layout();
         let state = &self.shelf_list;
         let shelf = &self.shelves[self.active];
         let n = shelf.carts.len();
@@ -439,10 +487,18 @@ impl Engine {
             chosen: shelf.index.min(n.saturating_sub(1)),
             rows,
             arrive: dslot_ui::ease(arrive),
+            since: state.chosen_at.map_or(0.0, |at| at.elapsed().as_secs_f32()),
             corners: state.corners,
             light: self.shelf_ink().is_some(),
             count: n,
         }
+    }
+
+    /// The list's layout beside the chosen cart.
+    pub(super) fn shelf_list_layout(&self) -> ListLayout {
+        let width = out_w() as f32;
+        let cart = self.shelves.get(self.active).and_then(|shelf| list_cart_rect(shelf, list_layout(width).shift));
+        list_layout_beside(width, cart.map(|(x, _, _, _)| x))
     }
 
     /// Where the chosen cart stands in the list's view.
@@ -455,14 +511,21 @@ impl Engine {
 /// foot line, over the moved slot.
 pub(super) fn list_cart_rect(shelf: &Shelf, shift: f32) -> Option<(f32, f32, f32, f32)> {
     let (x, y, w, h) = shelf.rest_rect()?;
-    let (cw, ch) = (w * CART_K, h * CART_K);
+    let k = list_cart_k(w);
+    let (cw, ch) = (w * k, h * k);
     Some((x + (w - cw) / 2.0 + shift, y + h - ch, cw, ch))
+}
+
+/// The list's cart scale for a carousel cart `w` wide.
+fn list_cart_k(w: f32) -> f32 {
+    CART_K.min(CART_MAX_PART * out_w() as f32 / w.max(1.0))
 }
 
 /// list_cart_rect's left edge and scale, where the cart goes in from.
 pub(super) fn list_cart_at(shelf: &Shelf, shift: f32) -> (f32, f32) {
     let (_, k) = shelf.rest_at();
-    list_cart_rect(shelf, shift).map_or((out_w() as f32 / 2.0 + shift, k * CART_K), |(x, _, _, _)| (x, k * CART_K))
+    let part = shelf.rest_rect().map_or(CART_K, |(_, _, w, _)| list_cart_k(w));
+    list_cart_rect(shelf, shift).map_or((out_w() as f32 / 2.0 + shift, k * part), |(x, _, _, _)| (x, k * part))
 }
 
 /// The list's card, its rows and the chosen one's pill, at `alpha`.
@@ -494,9 +557,13 @@ pub(super) fn draw_shelf_list(look: &ListLook, alpha: f32, out: &mut Vec<Draw>) 
         let a = alpha * (shown / PITCH).clamp(0.0, 1.0).powi(2) * if i == look.chosen { 1.0 } else { 0.66 };
         let w = fw as f32 * TEXT_H / fh.max(1) as f32;
         let words_left = left + 12.0;
+        let room = right - 8.0 - words_left;
+        let over = (w - 2.0 * pad - room).max(0.0);
+        let slide = if i == look.chosen { marquee(over, look.since) } else { 0.0 };
         out.push(Draw::Span(Some(dslot_gfx::Span { left: words_left, right: right - 8.0,
-            feather_left: 0.01, feather_right: 18.0 })));
-        out.push(Draw::Tex { x: words_left - pad, y: y + (PITCH - TEXT_H) / 2.0, w, h: TEXT_H, tex, alpha: a });
+            feather_left: if slide > 0.0 { 12.0 } else { 0.01 },
+            feather_right: if over - slide > 0.5 { 18.0 } else { 0.01 } })));
+        out.push(Draw::Tex { x: words_left - pad - slide, y: y + (PITCH - TEXT_H) / 2.0, w, h: TEXT_H, tex, alpha: a });
         out.push(Draw::Span(None));
     }
     out.push(Draw::Ink(None));
@@ -510,6 +577,15 @@ pub(super) fn draw_shelf_list(look: &ListLook, alpha: f32, out: &mut Vec<Draw>) 
         out.push(Draw::Rect { x: cx + cw - 5.0, y, w: 3.0, h: thumb,
             colour: [ink[0], ink[1], ink[2], 0.35 * alpha] });
     }
+}
+
+/// How far a name `over` pixels too long has read across `since` seconds
+/// after it was chosen: rest, across, rest at its end, again.
+pub(super) fn marquee(over: f32, since: f32) -> f32 {
+    if over <= 0.5 { return 0.0; }
+    let across = over / MARQUEE_PACE;
+    let t = since % (2.0 * MARQUEE_REST_S + across);
+    ((t - MARQUEE_REST_S) * MARQUEE_PACE).clamp(0.0, over)
 }
 
 /// `commands` from `from` on moved `dx` across (the badge over the moved slot).
@@ -545,6 +621,37 @@ mod tests {
             assert!(x + w <= width && w >= 160.0 && h >= 3.0 * PITCH, "{width}: {g:?}");
             assert!(y >= TOP - 0.01 && y + h <= BOTTOM + 0.01, "{width}: {g:?}");
             assert!(g.rows >= 8, "{width}: rows {}", g.rows);
+        }
+    }
+
+    #[test]
+    fn names_read_as_written_without_their_tags() {
+        assert_eq!(list_name("Legend of Zelda, The - Oracle of Ages (USA) [!]"), "The Legend of Zelda - Oracle of Ages");
+        assert_eq!(list_name("Pokemon Emerald (USA)"), "Pokemon Emerald");
+        assert_eq!(list_name("Mother 3 (Japan) (Translated En)"), "Mother 3");
+        assert_eq!(list_name("Jungle Book, The"), "The Jungle Book");
+        assert_eq!(list_name("Tetris DX"), "Tetris DX");
+        assert_eq!(list_name("(Prototype)"), "(Prototype)");
+    }
+
+    #[test]
+    fn a_long_chosen_name_rests_reads_across_and_rests() {
+        assert_eq!(marquee(0.0, 5.0), 0.0);
+        assert_eq!(marquee(84.0, 0.5), 0.0);
+        assert!((marquee(84.0, MARQUEE_REST_S + 1.0) - 42.0).abs() < 0.01);
+        assert_eq!(marquee(84.0, MARQUEE_REST_S + 2.5), 84.0);
+        assert_eq!(marquee(84.0, 2.0 * MARQUEE_REST_S + 2.0 + 0.1), 0.0, "and again");
+    }
+
+    #[test]
+    fn beside_a_narrow_cart_the_card_takes_the_room() {
+        for width in [480.0f32, 640.0, 853.0] {
+            let g = list_layout(width);
+            let left = width - width * CART_MAX_PART - 20.0;
+            let wide = list_layout_beside(width, Some(left));
+            assert!(wide.card[2] >= g.card[2], "{width}");
+            assert!(wide.card[0] + wide.card[2] <= left - GAP + 0.01 || wide.card[2] == g.card[2], "{width}");
+            assert_eq!(list_layout_beside(width, None), g);
         }
     }
 
@@ -592,6 +699,10 @@ mod tests {
         let mut engine = Engine::new(1, Some(&entries)).unwrap();
         engine.settings.shelf_view = crate::settings::ShelfView::List;
         engine.active = Platform::Gba as usize;
+        if std::env::var("SCRATCH_STRIPES").is_ok() {
+            engine.settings.wallpaper = crate::settings::WallpaperPick::Stripes;
+            engine.reload_wallpaper(None);
+        }
         for _ in 0..150 {
             engine.draw(0);
             std::thread::sleep(std::time::Duration::from_millis(12));
@@ -673,7 +784,7 @@ mod tests {
         engine.active = Platform::Gba as usize;
         engine.shelves[engine.active].select(0);
         for _ in 0..3 { engine.tick_shelf_list(1.0 / 60.0); }
-        let g = list_layout(out_w() as f32);
+        let g = engine.shelf_list_layout();
         let [cx, cy, _, _] = g.card;
         let at = |row: f32| (cx + 40.0, cy + INSET + row * PITCH + PITCH / 2.0);
         let tap = |engine: &mut Engine, (x, y): (f32, f32), ms: i64| {
