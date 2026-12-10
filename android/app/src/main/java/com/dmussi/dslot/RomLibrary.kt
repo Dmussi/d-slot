@@ -170,8 +170,6 @@ internal object RomLibrary {
                     // A disc image is a game only in its system's folder (psx...);
                     // there a .bin is a .cue's track, never a cart of its own.
                     if (!Systems.discFile(extension, dir.disc)) continue
-                    // A Switch game's update or add-on content is no cart of its own.
-                    if (Systems.switchExtra(name)) continue
                     // neogeo.zip / aes.zip next to the games: the Neo Geo's
                     // BIOS, no cart (its emulator reads it there).
                     if (Systems.isNeoGeoBios(name)) continue
@@ -200,6 +198,16 @@ internal object RomLibrary {
                 }
             }
             progress?.invoke(found.size, 0)
+        }
+        // A Switch game's update or add-on content is no cart of its own:
+        // of a game's files, the game is kept (Systems.switchCarts).
+        run {
+            val carts = Systems.switchCarts(found.map { it.name to it.size })
+            if (carts.size < found.size) {
+                val keep = found.filterIndexed { i, _ -> i in carts }
+                found.clear()
+                found.addAll(keep)
+            }
         }
         val listedAt = android.os.SystemClock.elapsedRealtime()
         // Bound both open SAF streams and in-flight results. Keep listing

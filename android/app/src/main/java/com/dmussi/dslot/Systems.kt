@@ -187,6 +187,47 @@ internal object Systems {
         return (SWITCH_VERSION.find(name)?.groupValues?.get(1)?.toLongOrNull() ?: 0L) > 0L
     }
 
+    private val SWITCH_FILES = setOf("nsp", "nsz", "xci", "xcz")
+    private val SWITCH_TAGS = Regex("[(\\[][^)\\]]*[)\\]]")
+    private val SWITCH_WORDS = Regex("\\b(update|upd|dlc|patch|base|v\\d[\\d.]*|\\d+(?:\\.\\d+)+)\\b", RegexOption.IGNORE_CASE)
+
+    /** A Switch file's game, the same for the game and its update or add-on
+     *  however they are named: the name without its [id], [v…], (tags),
+     *  update/DLC words and versions, letters and digits only. */
+    fun switchGameKey(name: String): String =
+        name.substringBeforeLast('.').replace(SWITCH_TAGS, " ").replace(SWITCH_WORDS, " ")
+            .lowercase(Locale.ROOT).filter { it.isLetterOrDigit() }
+
+    /**
+     * The Switch files that are carts among a scan's (name, size in bytes,
+     * -1 unknown) (D-Slot, Dmussi 2026-12-10: Eden was sent Super Mario
+     * Odyssey's update, "No bootable game present!"). Files of one game
+     * (switchGameKey) are one cart: the largest, the game itself, whatever
+     * the names say (an update or add-on is far smaller than its game);
+     * with no sizes, one the names call the game. A file alone is a cart
+     * unless its name calls it an update or add-on (switchExtra). Other
+     * systems' files are all kept. Answers the kept indexes.
+     */
+    fun switchCarts(files: List<Pair<String, Long>>): Set<Int> {
+        val kept = HashSet<Int>()
+        val games = LinkedHashMap<String, MutableList<Int>>()
+        for ((i, file) in files.withIndex()) {
+            val ext = file.first.substringAfterLast('.', "").lowercase(Locale.ROOT)
+            if (ext !in SWITCH_FILES) { kept.add(i); continue }
+            games.getOrPut(switchGameKey(file.first).ifEmpty { file.first }) { ArrayList() }.add(i)
+        }
+        for (group in games.values) {
+            if (group.size == 1) {
+                if (!switchExtra(files[group[0]].first)) kept.add(group[0])
+                continue
+            }
+            val sized = group.filter { files[it].second > 0 }
+            kept.add(if (sized.size == group.size) sized.maxBy { files[it].second }
+                else group.firstOrNull { !switchExtra(files[it].first) } ?: group.maxBy { files[it].second })
+        }
+        return kept
+    }
+
     private val DISC_PART = Regex("\\s*[(\\[]\\s*(?:disc|disk|cd)\\s*(\\d+)[^)\\]]*[)\\]]", RegexOption.IGNORE_CASE)
 
     /** A numbered disc's game and number: "Game (USA) (Disc 2).chd" is

@@ -246,6 +246,30 @@ class SystemsTest {
         assertFalse(Systems.switchExtra("Game (Update) (USA).gba"))
     }
 
+    @Test fun ofASwitchGamesFilesTheGameIsTheCart() {
+        val gb = 1L shl 30
+        // Odyssey's update, named as nothing D-Slot knew, and the game
+        // named as an update: the game, by its size, is the cart.
+        val files = listOf(
+            "Super Mario Odyssey (Update v1.3.0).nsp" to 600L * (1 shl 20),
+            "Super Mario Odyssey [v196608].nsp" to 5 * gb,
+            "Super Mario Odyssey 1.3.0.nsp" to 580L * (1 shl 20),
+            "Pikmin 4 [0100B7C00933A000][v0].nsp" to 8 * gb,
+            "Pikmin 4 [0100B7C00933A800][v262144].nsp" to gb,
+            "Celeste.nsp" to gb,
+            "Some Game [0100ABCD12345001] (DLC).nsp" to gb,
+            "Pokemon Emerald (USA).gba" to (16L shl 20),
+        )
+        val kept = Systems.switchCarts(files).map { files[it].first }.toSet()
+        assertEquals(setOf("Super Mario Odyssey [v196608].nsp", "Pikmin 4 [0100B7C00933A000][v0].nsp",
+            "Celeste.nsp", "Pokemon Emerald (USA).gba"), kept)
+        // With no sizes, the names decide.
+        val unsized = listOf("Pikmin 4 [0100B7C00933A800][v262144].nsp" to -1L, "Pikmin 4 [0100B7C00933A000][v0].nsp" to -1L)
+        assertEquals(setOf(1), Systems.switchCarts(unsized))
+        assertEquals(Systems.switchGameKey("Super Mario Odyssey [0100000000010000][v0].nsp"),
+            Systems.switchGameKey("Super Mario Odyssey (UPD) v1.3.0.nsz"))
+    }
+
     @Test fun ourOwnFoldersAreNeverSkippedByTheScan() {
         // RomLibrary skips ES-DE folders of systems slot. does not run
         // (gamegear, ngp, wonderswan...): a system joining the table must
