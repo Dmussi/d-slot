@@ -93,6 +93,11 @@ internal class DSlotUpdater(private val context: Context, private val notify: (I
      *  2026-11-15: 45 MB with only "DOWNLOADING..." felt stuck). */
     var onProgress: (Int) -> Unit = {}
     private val running = AtomicBoolean(false)
+    /** A download asked for: apart from [running], so Install pressed while
+     *  the day's check is still asking GitHub waits for it on the worker
+     *  instead of doing nothing (Diego 2026-12-10: "nothing happens", and the
+     *  second press worked). */
+    private val downloading = AtomicBoolean(false)
     private var latest: Release? = null
 
     private fun version() = context.packageManager.getPackageInfo(
@@ -260,10 +265,19 @@ internal class DSlotUpdater(private val context: Context, private val notify: (I
 
     /** Called ONLY after pressing A on Install in Slot's native UI. */
     fun downloadAndInstall(onVerified: (File) -> Unit) {
-        val cached = latest ?: return
-        if (!running.compareAndSet(false, true)) return
-        publish(DOWNLOADING, cached.version)
+        if (!downloading.compareAndSet(false, true)) return
+        publish(DOWNLOADING, latest?.version ?: version())
         worker.execute {
+            running.set(true)
+            // The check before it on the worker has answered by now.
+            val cached = latest
+            if (cached == null) {
+                downloading.set(false)
+                running.set(false)
+                publish(CURRENT, version())
+                return@execute
+            }
+            publish(DOWNLOADING, cached.version)
             // What was found up to a day ago may be outdated: ask GitHub again
             // and take the newest (a 2.4.0 found yesterday was installed
             // while 2.4.2 was out, 2026-11-17). Unreachable: the one found.
@@ -315,10 +329,14 @@ internal class DSlotUpdater(private val context: Context, private val notify: (I
                 } finally { conn.disconnect() }
                 publish(READY, release.version)
                 Handler(Looper.getMainLooper()).post { onVerified(destination) }
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                Log.w(TAG, "Update download failed", error)
                 destination.delete()
                 publish(FAILED, release.version)
-            } finally { running.set(false) }
+            } finally {
+                running.set(false)
+                downloading.set(false)
+            }
         }
     }
 

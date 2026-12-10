@@ -754,16 +754,24 @@ class MainActivity : Activity() {
             }
         }
         slotUpdater.downloadAndInstall { apk ->
-            if (!isDestroyed && resumed) {
-                try {
-                    slotUpdater.startInstaller(apk)
-                } catch (error: Exception) {
-                    DSlotLog.w(TAG, "User-confirmed installer not available", error)
-                    DSlotToast.makeText(this@MainActivity,
-                        "Allow D-Slot updates in Android settings.",
-                        Toast.LENGTH_LONG).show()
-                }
-            }
+            // Downloaded while D-Slot was away (the screen off, another
+            // app): Android's installer opens when it is back, not never
+            // (Diego 2026-12-10: "nothing happens", a second Install worked).
+            if (!isDestroyed && resumed) startUpdateInstaller(apk) else pendingUpdate = apk
+        }
+    }
+
+    /** The update downloaded, waiting for D-Slot to be in front. */
+    private var pendingUpdate: java.io.File? = null
+
+    private fun startUpdateInstaller(apk: java.io.File) {
+        try {
+            slotUpdater.startInstaller(apk)
+        } catch (error: Exception) {
+            DSlotLog.w(TAG, "User-confirmed installer not available", error)
+            DSlotToast.makeText(this@MainActivity,
+                "Allow D-Slot updates in Android settings.",
+                Toast.LENGTH_LONG).show()
         }
     }
     private var lastLibraryStatePoll = 0L
@@ -3094,6 +3102,10 @@ class MainActivity : Activity() {
             esdeLabelsChecked = true
             val app = applicationContext
             Thread({ EsdeMedia.fillLabels(app) { uri -> nativeReloadCartLabel(uri) } }, "dslot-esde-labels").start()
+        }
+        pendingUpdate?.let { apk ->
+            pendingUpdate = null
+            if (apk.isFile) uiHandler.post { startUpdateInstaller(apk) }
         }
         if (updateAfterPermission) {
             updateAfterPermission = false
