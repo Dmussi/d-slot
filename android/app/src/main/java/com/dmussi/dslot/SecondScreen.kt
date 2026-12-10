@@ -92,13 +92,15 @@ internal class SecondScreen(
             val wait = if (lostInARow >= 3) LOST_GIVE_UP_MS else LOST_WAIT_MS
             if (SystemClock.uptimeMillis() - lostAt < wait) return
         }
-        val display = secondDisplay() ?: return
+        val display = secondDisplay()
+        activity.logDisplays(display)
+        if (display == null) return
         // A screen Android lets presentations on (most dual-screen
         // handhelds) gets the picture as one; another (the AYANEO Pocket
         // DS's lower screen, no "presentation" screen to Android) through
         // a small activity of D-Slot's there, SecondScreenHost (Diego
         // 2026-12-10).
-        val context: Context = if (presentable(display)) {
+        val context: Context = if (presentable(display) && !hostOnly()) {
             activity.createDisplayContext(display)
                 .createWindowContext(TYPE_PRESENTATION, null)
         } else {
@@ -110,7 +112,7 @@ internal class SecondScreen(
             host
         }
         panel = try {
-            Panel(context, display, presentable(display), photo, console) { cart ->
+            Panel(context, display, presentable(display) && !hostOnly(), photo, console) { cart ->
                 // The picture goes first (Android draws a presentation above
                 // any activity on its display: the guide opened under it,
                 // hidden), and stays away while the guide is up.
@@ -659,6 +661,27 @@ internal class SecondScreen(
         /** WindowManager.LayoutParams.TYPE_PRESENTATION (hidden from apps;
          *  android.app.Presentation's own window type). */
         private const val TYPE_PRESENTATION = 2037
+
+        /** The screens as Android tells them, in the log once a change
+         *  (a second screen that stays dark can be told from it). */
+        private var loggedDisplays = ""
+        private fun Activity.logDisplays(chosen: Display?) {
+            val all = (getSystemService(Context.DISPLAY_SERVICE) as DisplayManager).displays
+            val line = "on ${ownDisplayId(this)}, picture to ${chosen?.displayId}; " + all.joinToString("; ") {
+                "${it.displayId} '${it.name}' flags=${Integer.toHexString(it.flags)} rot=${it.rotation} state=${it.state}" }
+            if (line != loggedDisplays) {
+                loggedDisplays = line
+                DSlotLog.i(TAG, "Screens: $line")
+            }
+        }
+
+        /** AYANEO's two-screen handhelds turn their upper screen for
+         *  activities, not for presentations: a presentation there was
+         *  upside down (Pocket DS, Diego 2026-12-10). The picture goes over
+         *  D-Slot's own activity there instead. */
+        fun hostOnly(): Boolean =
+            android.os.Build.MANUFACTURER.contains("ayaneo", ignoreCase = true) ||
+                android.os.Build.BRAND.contains("ayaneo", ignoreCase = true)
 
         /** Android lets a presentation on it. */
         fun presentable(display: Display): Boolean =

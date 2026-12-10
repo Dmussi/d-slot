@@ -23,6 +23,7 @@ class SecondScreenHost : Activity() {
             WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContentView(View(this).apply { setBackgroundColor(Color.BLACK) })
         current = WeakReference(this)
+        DSlotLog.i("SecondScreen", "Second screen's host up on display ${display?.displayId}")
     }
 
     override fun onResume() {
