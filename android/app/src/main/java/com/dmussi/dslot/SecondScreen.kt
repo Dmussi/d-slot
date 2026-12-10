@@ -490,7 +490,7 @@ internal class SecondScreen(
                 return
             }
             hint.visibility = View.GONE
-            title.text = current.title
+            title.text = plainName(current.title)
             system.text = current.system.uppercase(java.util.Locale.ROOT)
             picture.setImageDrawable(null)
             if (page == Page.GUIDE) {
@@ -682,6 +682,31 @@ internal class SecondScreen(
         fun hostOnly(): Boolean =
             android.os.Build.MANUFACTURER.contains("ayaneo", ignoreCase = true) ||
                 android.os.Build.BRAND.contains("ayaneo", ignoreCase = true)
+
+        /** A game's name alone, as the list view shows it (Diego 2026-12-10:
+         *  "Super Mario Odyssey [0100000000010000][v0] (5.23 GB)" reads
+         *  "Super Mario Odyssey"): no [ids], (regions) or (sizes), a sorted
+         *  article back in front ("Legend of Zelda, The" reads "The Legend
+         *  of Zelda"). */
+        fun plainName(title: String): String {
+            val out = StringBuilder()
+            var depth = 0
+            for (c in title) when {
+                c == '(' || c == '[' -> depth++
+                (c == ')' || c == ']') && depth > 0 -> depth--
+                depth == 0 -> out.append(c)
+            }
+            val plain = out.toString().split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
+                .trimEnd(' ', '-', ',')
+            if (plain.isEmpty()) return title.trim()
+            val at = plain.indexOf(" - ")
+            val head = if (at >= 0) plain.substring(0, at) else plain
+            val tail = if (at >= 0) plain.substring(at) else ""
+            for (article in listOf("The", "A", "An")) {
+                if (head.endsWith(", $article")) return "$article ${head.dropLast(article.length + 2)}$tail"
+            }
+            return plain
+        }
 
         /** Android lets a presentation on it. */
         fun presentable(display: Display): Boolean =
