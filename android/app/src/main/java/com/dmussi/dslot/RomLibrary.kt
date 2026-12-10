@@ -156,6 +156,9 @@ internal object RomLibrary {
                     if (name.startsWith(".")) continue
                     if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
                         val arcade = dir.arcade || arcadeFolder(name)
+                        // Peanuts Native's build of a game, beside its .nup in
+                        // the Switch folder: no games in it (Diego 2026-12-10).
+                        if (Systems.nativeBuildFolder(dir.folder, name)) continue
                         if (dir.depth < MAX_DEPTH && (arcadeFolder(name) || !ignoredDirectory(name))) {
                             pending.add(Directory(id, dir.depth + 1, name,
                                 dir.neoGeo || neoGeoFolder(name) || arcade, arcade,

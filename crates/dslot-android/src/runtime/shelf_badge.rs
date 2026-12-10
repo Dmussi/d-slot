@@ -45,7 +45,15 @@ pub(super) struct State {
     face: Option<(u32, u32, Face)>,
     cup: Option<dslot_gfx::TexId>,
     corners: Option<[dslot_gfx::TexId; 4]>,
+    /// The chosen cart is a game Peanuts Native built (a .nup), and the
+    /// NATIVE tag's face (Diego 2026-12-10: it and the game's ROM are two
+    /// carts of one name, told apart by this).
+    native: bool,
+    native_face: Option<Face>,
 }
+
+/// Between the NATIVE tag and the achievements' pill.
+const TAG_GAP: f32 = 5.0;
 
 impl State {
     /// A window closed: the account may have changed.
@@ -112,6 +120,16 @@ impl Engine {
     /// its file changed, the game sought when another cart is chosen, the
     /// numbers' face made when they change.
     pub(super) fn prepare_shelf_badge(&mut self) {
+        let native = self.shelves.get(self.active).and_then(|shelf| shelf.carts.get(shelf.index))
+            .is_some_and(|cart| crate::runtime::shelf_badge::native_game(&cart.rom));
+        self.shelf_badge.native = native;
+        if native {
+            if self.shelf_badge.corners.is_none() { self.shelf_badge.corners = Some(self.round_corners()); }
+            if self.shelf_badge.native_face.is_none() {
+                let face = quick_value_face("NATIVE", true);
+                self.shelf_badge.native_face = Some((self.gpu.create_face(&face), face.w, face.h));
+            }
+        }
         if self.shelf_badge.looked.is_none_or(|at| at.elapsed().as_millis() >= 1000) {
             self.shelf_badge.looked = Some(Instant::now());
             let root = PATHS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|(root, _)| root.clone());
@@ -155,48 +173,68 @@ impl Engine {
     /// takes the title's place and rings the cart.
     pub(super) fn draw_shelf_badge(&self, alpha: f32, look: Option<&super::shelf_grid::GridLook>, out: &mut Vec<Draw>) {
         let state = &self.shelf_badge;
-        let (Some(badge), Some(corners), Some(cup)) = (state.badge, state.corners, state.cup) else { return };
-        let Some((earned, total, (tex, fw, fh))) = state.face else { return };
-        if (earned, total) != (badge.earned, badge.total) { return; }
+        let Some(corners) = state.corners else { return };
         if self.triggers.hold.is_some() || self.triggers.ejecting.is_some() { return; }
-        let text_w = fw as f32 * TEXT_H / fh.max(1) as f32;
-        let ink_w = text_w - 2.0 * PAD * TEXT_H;
-        let pill_w = pill_width(ink_w);
-        let ([x, y, w, h], alpha) = match look {
+        // The achievements' pill, when the game has some.
+        let ra = match (state.badge, state.cup, state.face) {
+            (Some(badge), Some(cup), Some((earned, total, face)))
+                if (earned, total) == (badge.earned, badge.total) => Some((badge, cup, face)),
+            _ => None,
+        };
+        let native = state.native.then_some(state.native_face).flatten();
+        if ra.is_none() && native.is_none() { return; }
+        let width_of = |(_, fw, fh): Face| fw as f32 * TEXT_H / fh.max(1) as f32;
+        let ra_w = ra.map_or(0.0, |(_, _, face)| pill_width(width_of(face) - 2.0 * PAD * TEXT_H));
+        let native_w = native.map_or(0.0, |face| 2.0 * PILL_PAD + width_of(face) - 2.0 * PAD * TEXT_H + 1.0);
+        let all_w = ra_w + native_w + if ra.is_some() && native.is_some() { TAG_GAP } else { 0.0 };
+        let ([x, y, _, h], alpha) = match look {
             Some(look) => {
                 let Some((frame, shown)) = self.shelves.get(self.active).and_then(|shelf| look.chosen_frame(shelf)) else { return };
-                (grid_pill_rect(frame, pill_w), alpha * shown)
+                (grid_pill_rect(frame, all_w), alpha * shown)
             }
-            None => (pill_rect(out_w() as f32, pill_w), alpha),
+            None => (pill_rect(out_w() as f32, all_w), alpha),
         };
         if alpha <= 0.0 { return; }
         // Dark words on a light ground, as the title's.
         let light = self.shelf_ink().is_some();
         let ink = if light { super::shelves_grid::SHOWCASE_DARK_INK } else { [1.0, 1.0, 1.0] };
+        // A veil that keeps the words readable over any wallpaper;
+        // thicker on the grid, where it lies half on the cart.
+        let veil = match (light, look.is_some()) {
+            (true, false) => 0.62, (true, true) => 0.92,
+            (false, false) => 0.46, (false, true) => 0.74,
+        };
+        let veiled = if light { [1.0, 1.0, 1.0, veil * alpha] } else { [0.0, 0.0, 0.0, veil * alpha] };
+        let tint = |c: [f32; 3]| Draw::Ink(Some(dslot_gfx::InkMap { paper: c, ink: c }));
+        let mut left = x;
+        if let Some(face @ (tex, _, _)) = native {
+            let text_w = width_of(face);
+            panel(out, corners, [left, y, native_w, h], h / 2.0, veiled, None);
+            out.push(tint(ink));
+            out.push(Draw::Tex { x: left + PILL_PAD - PAD * TEXT_H, y: y + (h - TEXT_H) / 2.0,
+                w: text_w, h: TEXT_H, tex, alpha: alpha * 0.92 });
+            out.push(Draw::Ink(None));
+            left += native_w + TAG_GAP;
+        }
+        let Some((badge, cup, face @ (tex, _, _))) = ra else { return };
+        let text_w = width_of(face);
         let (fill, words, cup_colour, cup_alpha) = match badge.award {
             Award::Mastered => ([GOLD[0], GOLD[1], GOLD[2], alpha], ON_GOLD, ON_GOLD, 1.0),
-            award => {
-                // A veil that keeps the words readable over any wallpaper;
-                // thicker on the grid, where it lies half on the cart.
-                let veil = match (light, look.is_some()) {
-                    (true, false) => 0.62, (true, true) => 0.92,
-                    (false, false) => 0.46, (false, true) => 0.74,
-                };
-                let fill = if light { [1.0, 1.0, 1.0, veil * alpha] } else { [0.0, 0.0, 0.0, veil * alpha] };
-                match award {
-                    Award::Beaten => (fill, ink, if light { DARK_GOLD } else { GOLD }, 1.0),
-                    _ => (fill, ink, ink, 0.6),
-                }
-            }
+            Award::Beaten => (veiled, ink, if light { DARK_GOLD } else { GOLD }, 1.0),
+            _ => (veiled, ink, ink, 0.6),
         };
-        let tint = |c: [f32; 3]| Draw::Ink(Some(dslot_gfx::InkMap { paper: c, ink: c }));
-        panel(out, corners, [x, y, w, h], h / 2.0, fill, Some(dslot_gfx::InkMap { paper: cup_colour, ink: cup_colour }));
-        out.push(Draw::Tex { x: x + PILL_PAD, y: y + (h - CUP) / 2.0, w: CUP, h: CUP, tex: cup, alpha: alpha * cup_alpha });
+        panel(out, corners, [left, y, ra_w, h], h / 2.0, fill, Some(dslot_gfx::InkMap { paper: cup_colour, ink: cup_colour }));
+        out.push(Draw::Tex { x: left + PILL_PAD, y: y + (h - CUP) / 2.0, w: CUP, h: CUP, tex: cup, alpha: alpha * cup_alpha });
         out.push(tint(words));
-        out.push(Draw::Tex { x: x + PILL_PAD + CUP + CUP_GAP - PAD * TEXT_H, y: y + (h - TEXT_H) / 2.0,
+        out.push(Draw::Tex { x: left + PILL_PAD + CUP + CUP_GAP - PAD * TEXT_H, y: y + (h - TEXT_H) / 2.0,
             w: text_w, h: TEXT_H, tex, alpha: alpha * 0.92 });
         out.push(Draw::Ink(None));
     }
+}
+
+/// A game Peanuts Native built, by its file.
+pub(super) fn native_game(rom: &std::path::Path) -> bool {
+    rom.to_string_lossy().to_ascii_lowercase().ends_with(".nup")
 }
 
 #[cfg(test)]
@@ -232,7 +270,8 @@ mod tests {
             .and_then(|(w, h)| Some((w.parse::<u64>().ok()?, h.parse::<u64>().ok()?))) {
             PANEL_SIZE.store(w << 32 | h, Ordering::Release);
         }
-        let games = [("GBA", "Metroid Fusion (USA)", "gba"), ("GBA", "Mario Kart - Super Circuit (USA)", "gba"),
+        // The first a Peanuts Native build (.nup): NATIVE beside its pill.
+        let games = [("GBA", "Metroid Fusion (USA)", "nup"), ("GBA", "Mario Kart - Super Circuit (USA)", "gba"),
             ("GBA", "Pokemon Emerald (USA)", "gba"), ("GBA", "Wario Land 4 (USA)", "gba"),
             ("GBA", "Legend of Zelda, The - The Minish Cap (USA)", "gba"),
             ("GBA", "Castlevania - Aria of Sorrow (USA)", "gba"), ("GBA", "Golden Sun (USA)", "gba")];

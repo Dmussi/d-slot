@@ -206,7 +206,9 @@ pub(super) struct ListLook {
 
 /// A game's name as the list shows it: as written, without its tags.
 fn name_of(cart: &dslot_store::Cart) -> String {
-    list_name(cart.navigation_title())
+    let name = list_name(cart.navigation_title());
+    // A game Peanuts Native built, beside its ROM of the same name.
+    if super::shelf_badge::native_game(&cart.rom) { format!("{name} - NATIVE") } else { name }
 }
 
 /// "Legend of Zelda, The - Oracle of Ages (USA) [!]" reads "The Legend of

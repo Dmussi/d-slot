@@ -188,6 +188,15 @@ internal object Systems {
         return (SWITCH_VERSION.find(name)?.groupValues?.get(1)?.toLongOrNull() ?: 0L) > 0L
     }
 
+    /** A folder Peanuts Native keeps beside a game it built
+     *  (ROMs/switch/0100…/pack, peanuts, 0100…-work): its parts, no games. */
+    fun nativeBuildFolder(parent: String, name: String): Boolean {
+        val lower = name.lowercase(Locale.ROOT)
+        if (Regex("0[0-9a-f]{15}-work").matches(lower)) return true
+        val gameFolder = Regex("0[0-9a-f]{15}", RegexOption.IGNORE_CASE).matches(parent)
+        return gameFolder && (lower == "pack" || lower == "peanuts")
+    }
+
     private val SWITCH_FILES = setOf("nsp", "nsz", "xci", "xcz")
     private val SWITCH_TAGS = Regex("[(\\[][^)\\]]*[)\\]]")
     private val SWITCH_WORDS = Regex("\\b(update|upd|dlc|patch|base|v\\d[\\d.]*|\\d+(?:\\.\\d+)+)\\b", RegexOption.IGNORE_CASE)
