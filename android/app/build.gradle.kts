@@ -37,6 +37,10 @@ android {
     // suppress only Play's expired-target submission check, not other lint.
     lint {
         disable += "ExpiredTargetSdkVersion"
+        // A non-debuggable build runs lint's "vital" pass, which downloads
+        // lint's own tools (groovy) the CI can't resolve: the build's lint
+        // stays where it was before the debug build lost debuggable.
+        checkReleaseBuilds = false
     }
 
     // An AVD Emulation Lab must never overwrite the official KONKR
