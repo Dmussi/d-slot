@@ -698,27 +698,25 @@ class MainActivity : Activity() {
             "com.android.externalstorage.documents", "$volume:$path"))
     }
 
-    /** Install was pressed before Android let slot. install updates: the
-     *  download starts once the player comes back with it allowed. */
-    private var updateAfterPermission = false
-
-    /** About's Install: what's new first (this update's notes and every
-     *  build's since the installed one), then INSTALL or BACK. Without
-     *  notes (an older release) the install starts at once, as before. */
+    /** About's update: what's new first (this update's notes and every
+     *  build's since the installed one), then its release page or BACK.
+     *  Without notes the page opens at once. D-Slot doesn't download or
+     *  install its APK itself (DSlotUpdater.openReleasePage). */
     private fun showUpdateNotes() {
         val notes = slotUpdater.notes()
-        if (notes.isBlank()) { installUpdate(); return }
-        var installing = false
+        if (notes.isBlank()) { slotUpdater.openReleasePage(); return }
+        var leaving = false
         try {
             nativeExternalBegin()
             val dialog = DSlotModalDialog(this, "WHAT'S NEW", "",
-                onDismiss = { if (!installing) nativeExternalReturn() })
+                onDismiss = { if (!leaving) nativeExternalReturn() })
             dialog.addText(notes)
-            dialog.addButton("INSTALL") {
-                installing = true
+            dialog.addText("The release page opens in your browser: download the APK there and install it.")
+            dialog.addButton("OPEN RELEASE PAGE") {
+                leaving = true
                 dialog.dismiss()
                 nativeExternalReturn()
-                installUpdate()
+                slotUpdater.openReleasePage()
             }
             dialog.addButton("BACK") { dialog.dismiss() }
             dialog.setShoulders("UP", "DOWN", { dialog.scrollPage(-1) }, { dialog.scrollPage(1) })
@@ -726,54 +724,10 @@ class MainActivity : Activity() {
             dialog.focusFirst()
         } catch (error: Exception) {
             DSlotLog.w(TAG, "Cannot show the update's notes", error)
-            if (!installing) { nativeExternalReturn(); installUpdate() }
+            if (!leaving) { nativeExternalReturn(); slotUpdater.openReleasePage() }
         }
     }
 
-    /** Asks Android's "install unknown apps" for slot. first, so the
-     *  installer follows the download at once (Siham 2026-11-15). */
-    private fun installUpdate() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-            !packageManager.canRequestPackageInstalls()) {
-            try {
-                updateAfterPermission = true
-                DSlotToast.makeText(this, "Allow D-Slot to install updates.",
-                    Toast.LENGTH_LONG).show()
-                // About stays behind Android's page (it closed on the way
-                // there and the player came back to the shelf, 2.4.1).
-                nativeExternalBegin()
-                returnFromSlotChild = true
-                startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                    Uri.parse("package:$packageName")))
-                return
-            } catch (error: Exception) {
-                updateAfterPermission = false
-                returnFromSlotChild = false
-                nativeExternalReturn()
-                DSlotLog.w(TAG, "Cannot open the install permission; downloading first", error)
-            }
-        }
-        slotUpdater.downloadAndInstall { apk ->
-            // Downloaded while D-Slot was away (the screen off, another
-            // app): Android's installer opens when it is back, not never
-            // (Diego 2026-12-10: "nothing happens", a second Install worked).
-            if (!isDestroyed && resumed) startUpdateInstaller(apk) else pendingUpdate = apk
-        }
-    }
-
-    /** The update downloaded, waiting for D-Slot to be in front. */
-    private var pendingUpdate: java.io.File? = null
-
-    private fun startUpdateInstaller(apk: java.io.File) {
-        try {
-            slotUpdater.startInstaller(apk)
-        } catch (error: Exception) {
-            DSlotLog.w(TAG, "User-confirmed installer not available", error)
-            DSlotToast.makeText(this@MainActivity,
-                "Allow D-Slot updates in Android settings.",
-                Toast.LENGTH_LONG).show()
-        }
-    }
     private var lastLibraryStatePoll = 0L
     @Volatile private var resumed = false
     /** adb's shelf bench (DSlotBench): never during a game. */
@@ -3102,16 +3056,6 @@ class MainActivity : Activity() {
             esdeLabelsChecked = true
             val app = applicationContext
             Thread({ EsdeMedia.fillLabels(app) { uri -> nativeReloadCartLabel(uri) } }, "dslot-esde-labels").start()
-        }
-        pendingUpdate?.let { apk ->
-            pendingUpdate = null
-            if (apk.isFile) uiHandler.post { startUpdateInstaller(apk) }
-        }
-        if (updateAfterPermission) {
-            updateAfterPermission = false
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls()) {
-                uiHandler.post { installUpdate() }
-            }
         }
         if (homeHoldPause) {
             homeHoldPause = false

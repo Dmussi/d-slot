@@ -7,13 +7,10 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.provider.Settings
 import android.widget.Toast
-import androidx.core.content.FileProvider
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
@@ -32,7 +29,6 @@ internal object AppStore {
         "https://raw.githubusercontent.com/RJNY/Obtainium-Emulation-Pack/main/obtainium-emulation-pack-latest.json"
     private const val MAX_LIST = 4 * 1024 * 1024
     private const val MAX_PAGE = 3 * 1024 * 1024
-    private const val MAX_APK = 1024L * 1024 * 1024
     private const val UA = "Obtainium/1.0 (D-Slot)"
     private val worker = Executors.newSingleThreadExecutor { task ->
         Thread(task, "dslot-get-apps").apply { priority = Thread.MIN_PRIORITY }
@@ -305,47 +301,13 @@ internal object AppStore {
         return AppSources.newer(release.version, name)
     }
 
-    // ---- Install -------------------------------------------------------
-
-    private fun download(context: Context, app: StoreApp, release: StoreRelease, progress: (Int) -> Unit): File {
-        val dir = File(context.cacheDir, "slot-updates/apps").apply { mkdirs() }
-        dir.listFiles()?.forEach { it.delete() }
-        val file = dir.resolve("${app.id.ifBlank { "app" }.replace(Regex("[^\\w.]"), "_")}.apk")
-        val c = open(release.apk ?: error("No APK"), app.headers)
-        try {
-            val total = c.contentLengthLong
-            require(total < 0 || total <= MAX_APK) { "Too large" }
-            var count = 0L
-            var shown = -1
-            c.inputStream.use { input ->
-                FileOutputStream(file).use { out ->
-                    val buf = ByteArray(64 * 1024)
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        count += n
-                        require(count <= MAX_APK) { "Too large" }
-                        out.write(buf, 0, n)
-                        if (total > 0) {
-                            val p = (count * 100 / total).toInt()
-                            if (p != shown) { shown = p; main.post { progress(p) } }
-                        }
-                    }
-                    out.fd.sync()
-                }
-            }
-        } finally { c.disconnect() }
-        val info = context.packageManager.getPackageArchiveInfo(file.absolutePath, 0)
-            ?: run { file.delete(); error("Not an Android app") }
-        if (app.id.isNotBlank() && info.packageName != app.id && !app.allowIdChange) {
-            file.delete()
-            error("The APK is ${info.packageName}, not ${app.id}")
-        }
-        if (app.id.isBlank()) setCustomId(context, app.url, info.packageName)
-        prefs(context).edit().putString("pending_${info.packageName}", release.version)
-            .putLong("pendingcode_${info.packageName}", info.longVersionCode).apply()
-        return file
-    }
+    // ---- Getting an app ------------------------------------------------
+    //
+    // D-Slot no longer downloads or installs apps itself (Diego 2026-12-13:
+    // Google Play Protect warned "This app can install potentially harmful
+    // apps without your permission" over its install permission and APK
+    // downloads). An app's release page opens in the browser; the player
+    // downloads and installs it there, with Android's own prompts.
 
     /** Called when D-Slot comes back: an install Get Apps started that
      *  went through remembers its release. */
@@ -361,25 +323,6 @@ internal object AppStore {
             }
         }
         e.apply()
-    }
-
-    private fun startInstaller(activity: Activity, file: File) {
-        val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.updates", file)
-        activity.startActivity(Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        })
-    }
-
-    private fun mayInstall(activity: Activity): Boolean {
-        if (activity.packageManager.canRequestPackageInstalls()) return true
-        DSlotToast.makeText(activity, "Allow D-Slot to install apps, then press Install again.",
-            Toast.LENGTH_LONG).show()
-        runCatching {
-            activity.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                Uri.parse("package:${activity.packageName}")))
-        }
-        return false
     }
 
     // ---- Windows -------------------------------------------------------
@@ -485,27 +428,13 @@ internal object AppStore {
         val dialog = DSlotModalDialog(activity, "GET APPS", "$head Looking for the newest release…",
             onDismiss = { if (!replaced) back() })
         var release: StoreRelease? = null
-        val action = dialog.addButton(if (have == null) "INSTALL" else "REINSTALL") {
+        // The release page, in the browser: the APK is downloaded and
+        // installed there, not by D-Slot.
+        val action = dialog.addButton("OPEN RELEASE PAGE") {
             val r = release ?: return@addButton
-            if (r.apk == null) {
-                runCatching { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(r.page))) }
-                return@addButton
-            }
-            if (!mayInstall(activity)) return@addButton
-            dialog.setBusy(true)
-            dialog.setMessage("$head Downloading ${r.version}…")
-            worker.execute {
-                val result = runCatching {
-                    download(activity, app, r) { p -> dialog.setMessage("$head Downloading ${r.version}: $p%") }
-                }
-                main.post {
-                    dialog.setBusy(false)
-                    result.onSuccess {
-                        dialog.setMessage("$head ${r.version} downloaded.")
-                        startInstaller(activity, it)
-                    }.onFailure { dialog.setError(it.message ?: "Download failed") }
-                }
-            }
+            runCatching { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(r.page))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                .onFailure { dialog.setError("No browser to open ${r.page}") }
         }
         action.isEnabled = false
         if (have != null) {
@@ -538,15 +467,14 @@ internal object AppStore {
                     found[key(app)] = r
                     val update = have != null && updateAvailable(activity, app, r)
                     action.text = when {
-                        r.apk == null -> "OPEN RELEASE PAGE"
-                        have == null -> "INSTALL ${r.version}"
-                        update -> "UPDATE TO ${r.version}"
-                        else -> "REINSTALL ${r.version}"
+                        have == null -> "GET ${r.version}"
+                        update -> "GET UPDATE ${r.version}"
+                        else -> "OPEN RELEASE PAGE"
                     }
                     action.isEnabled = true
                     action.alpha = 1f
                     dialog.setMessage("$head Newest: ${r.version}." +
-                        if (app.trackOnly) " This one is only tracked: get it from its page." else "")
+                        " Its release page opens in your browser: download the APK there and install it.")
                     if (update || have == null) action.requestFocus()
                 }.onFailure {
                     action.text = "OPEN RELEASE PAGE"

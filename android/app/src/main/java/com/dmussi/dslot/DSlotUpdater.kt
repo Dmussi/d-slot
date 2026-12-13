@@ -9,14 +9,11 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
-import androidx.core.content.FileProvider
 import org.json.JSONArray
 import java.io.File
-import java.io.FileOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
-import java.security.MessageDigest
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -93,11 +90,6 @@ internal class DSlotUpdater(private val context: Context, private val notify: (I
      *  2026-11-15: 45 MB with only "DOWNLOADING..." felt stuck). */
     var onProgress: (Int) -> Unit = {}
     private val running = AtomicBoolean(false)
-    /** A download asked for: apart from [running], so Install pressed while
-     *  the day's check is still asking GitHub waits for it on the worker
-     *  instead of doing nothing (Diego 2026-12-10: "nothing happens", and the
-     *  second press worked). */
-    private val downloading = AtomicBoolean(false)
     private var latest: Release? = null
 
     private fun version() = context.packageManager.getPackageInfo(
@@ -263,121 +255,17 @@ internal class DSlotUpdater(private val context: Context, private val notify: (I
         }
     }
 
-    /** Called ONLY after pressing A on Install in Slot's native UI. */
-    fun downloadAndInstall(onVerified: (File) -> Unit) {
-        if (!downloading.compareAndSet(false, true)) return
-        publish(DOWNLOADING, latest?.version ?: version())
-        worker.execute {
-            running.set(true)
-            // The check before it on the worker has answered by now.
-            val cached = latest
-            if (cached == null) {
-                downloading.set(false)
-                running.set(false)
-                publish(CURRENT, version())
-                return@execute
-            }
-            publish(DOWNLOADING, cached.version)
-            // What was found up to a day ago may be outdated: ask GitHub again
-            // and take the newest (a 2.4.0 found yesterday was installed
-            // while 2.4.2 was out, 2026-11-17). Unreachable: the one found.
-            val release = freshest(cached)
-            if (release !== cached) publish(DOWNLOADING, release.version)
-            val destination = File(context.cacheDir, "slot-updates").apply { mkdirs() }
-                .resolve("slot-update.apk")
-            try {
-                require(allowedAsset(release.apk))
-                val conn = (URL(release.apk).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 10_000
-                    readTimeout = 20_000
-                    instanceFollowRedirects = true
-                    setRequestProperty("User-Agent", "dslot-update")
-                }
-                try {
-                    require(conn.responseCode == 200)
-                    require(conn.contentLengthLong < 0 || conn.contentLengthLong <= MAX_APK)
-                    val digest = MessageDigest.getInstance("SHA-256")
-                    val total = conn.contentLengthLong
-                    var shown = -1
-                    var count = 0L
-                    conn.inputStream.use { input ->
-                        FileOutputStream(destination).use { output ->
-                            val buf = ByteArray(32 * 1024)
-                            while (true) {
-                                val n = input.read(buf)
-                                if (n < 0) break
-                                count += n
-                                require(count <= MAX_APK)
-                                digest.update(buf, 0, n)
-                                output.write(buf, 0, n)
-                                if (total > 0) {
-                                    val percent = (count * 100 / total).toInt().coerceIn(0, 100)
-                                    if (percent != shown) {
-                                        shown = percent
-                                        Handler(Looper.getMainLooper()).post { onProgress(percent) }
-                                    }
-                                }
-                            }
-                            output.fd.sync()
-                        }
-                    }
-                    val computed = digest.digest().joinToString("") {
-                        "%02x".format(it.toInt() and 255)
-                    }
-                    require(count > 1024 && computed == release.sha) { "SHA-256 mismatch" }
-                    require(validPackage(destination)) { "APK package/signature/version mismatch" }
-                } finally { conn.disconnect() }
-                publish(READY, release.version)
-                Handler(Looper.getMainLooper()).post { onVerified(destination) }
-            } catch (error: Exception) {
-                Log.w(TAG, "Update download failed", error)
-                destination.delete()
-                publish(FAILED, release.version)
-            } finally {
-                running.set(false)
-                downloading.set(false)
-            }
-        }
-    }
-
-    private fun freshest(cached: Release): Release = try {
-        val found = findRelease()
-        if (found != null && DSlotUpdatePolicy.newer(found.version, cached.version)) {
-            Log.i(TAG, "Newer release since the last check: ${found.version} (was ${cached.version})")
-            latest = found
-            prefs.edit().putString("installed", version())
-                .putString("latest", found.version).putString("page", found.page)
-                .putString("apk", found.apk).putString("sha", found.sha)
-                .putString("notes", found.notes)
-                .putLong("success", System.currentTimeMillis()).apply()
-            found
-        } else cached
-    } catch (error: Exception) {
-        Log.w(TAG, "Release re-check before download failed; using ${cached.version}", error)
-        cached
-    }
-
-    private fun validPackage(file: File): Boolean {
-        val pm = context.packageManager
-        val flags = PackageManager.GET_SIGNING_CERTIFICATES
-        val downloaded = pm.getPackageArchiveInfo(file.absolutePath, flags) ?: return false
-        val installed = pm.getPackageInfo(context.packageName, flags)
-        if (downloaded.packageName != context.packageName ||
-            downloaded.longVersionCode <= installed.longVersionCode) return false
-        val newSigners = downloaded.signingInfo?.apkContentsSigners ?: return false
-        val oldSigners = installed.signingInfo?.apkContentsSigners ?: return false
-        return oldSigners.isNotEmpty() && oldSigners.map { it.toByteArray().toList() }.toSet() ==
-            newSigners.map { it.toByteArray().toList() }.toSet()
-    }
-
-    fun startInstaller(file: File) {
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.updates", file)
-        context.startActivity(Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "application/vnd.android.package-archive")
-            // The installer must not live in slot.'s own task: replacing the
-            // package kills that task, leaving "App installed" with an OPEN
-            // that does nothing, or a dead dialog when slot. is the home app.
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        })
+    /** About's update: the release page, in the browser (Diego
+     *  2026-12-13). D-Slot no longer downloads or installs its own APK:
+     *  Google Play Protect warned "This app can install potentially harmful
+     *  apps without your permission" over the install permission that took.
+     *  The player downloads the APK from the page and installs it with
+     *  Android's own prompts. */
+    fun openReleasePage() {
+        val url = latest?.page ?: (RELEASES + "latest")
+        runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }.onFailure { Log.w(TAG, "No browser for $url", it) }
     }
 }

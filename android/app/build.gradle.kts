@@ -44,7 +44,11 @@ android {
     buildTypes {
         getByName("debug") {
             // D-Slot ships its debug build: no lab suffix, its own app id.
-            isDebuggable = true
+            // Not debuggable (Diego 2026-12-13): the published APK said
+            // android:debuggable="true", which lets anyone with a cable run
+            // code as D-Slot and is one more mark against it in Play
+            // Protect's eyes. Signing and the output path stay as they were.
+            isDebuggable = false
         }
     }
 
