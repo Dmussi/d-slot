@@ -427,7 +427,7 @@ const MENU_TEXT: [&str; 201] = [
     "SOFTWARE UPDATE  >",              // 107, actionable About row
     "INSTALLED VERSION",                // 108
     "AVAILABLE VERSION",                // 109
-    "Get Update",                        // 110, the release page (no in-app install)
+    "Install Update",                    // 110
     "UP TO DATE",                        // 111
     "CHECKING...",                       // 112
     "CHECK FAILED",                      // 113
