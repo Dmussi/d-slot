@@ -51,6 +51,10 @@ concurrency:
 
 jobs:
   harvest:
+    # D-Slot (this fork) has no R2 bucket or ScreenScraper keys and reads
+    # slot.'s published labels: the weekly run is upstream's alone. Here it
+    # only failed, every Monday, on the missing secrets (2026-12-14).
+    if: ${{ github.event_name != 'schedule' || github.repository_owner != 'Dmussi' }}
     runs-on: ubuntu-latest
     timeout-minutes: 340
     env:
