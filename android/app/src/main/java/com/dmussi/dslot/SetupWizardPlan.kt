@@ -102,7 +102,17 @@ internal object SetupWizardPlan {
         val esdeFolder: String?,
         /** Null without a second display. */
         val secondScreen: Boolean?,
+        val scanning: Boolean = false,
     )
+
+    /** A direct route back to the unfinished step, without blocking Finish. */
+    fun recovery(facts: Facts): Step? = when {
+        facts.romFolder == null -> Step.ROMS
+        facts.scanning -> null
+        facts.systems.isEmpty() -> Step.ROMS
+        facts.missing.isNotEmpty() -> Step.GET_EMULATORS
+        else -> null
+    }
 
     fun summary(facts: Facts): List<String> = buildList {
         add(if (facts.romFolder != null) "ROM folder: ${facts.romFolder}. Change it in Library > Choose ROM Folder."
@@ -111,6 +121,7 @@ internal object SetupWizardPlan {
         val ready = systems - facts.missing.size
         add(when {
             facts.romFolder == null -> "Emulators: choose a ROM folder first, then Library > Emulators."
+            facts.scanning -> "Reading your games… You can finish while the scan continues."
             systems == 0 -> "Emulators: no games found yet. Check the folder layout, then Library > Refresh Library."
             facts.missing.isEmpty() -> "Emulators: ready for " +
                 (if (systems == 1) "your system" else "all $systems systems") +

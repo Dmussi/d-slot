@@ -445,9 +445,21 @@ internal object QuickPanel {
                 val t = tiles[focus]
                 hint.text = "${t.name}  ·  ${t.state}"
             } else hint.text = when {
-                focus < Nav.TILES + Nav.BARS -> "${bars[focus - Nav.TILES].name}  ·  ◀ ▶"
-                rows.getOrNull(focus - Nav.TILES - Nav.BARS)?.second != null -> "A open   ·   X clear"
-                else -> ""
+                focus < Nav.TILES + Nav.BARS -> {
+                    val bar = bars[focus - Nav.TILES]
+                    val percent = Math.round(bar.read().coerceIn(0f, 1f) * 100)
+                    if (bar.low == Glyph.SUN_LOW && !Settings.System.canWrite(activity))
+                        "Brightness $percent%  ·  D-Slot only  ·  A for system access"
+                    else "${bar.name}  ·  ◀ $percent% ▶"
+                }
+                else -> rows.getOrNull(focus - Nav.TILES - Nav.BARS)?.second?.let {
+                    when {
+                        it.open != null && it.clearable -> "A open   ·   X clear"
+                        it.open != null -> "A open"
+                        it.clearable -> "X clear"
+                        else -> ""
+                    }
+                }.orEmpty()
             }
         }
         /** A message in the hint line stays a few seconds. */
@@ -512,7 +524,6 @@ internal object QuickPanel {
             } else {
                 // Until Android allows it, D-Slot's own screen dims.
                 activity.window.attributes = activity.window.attributes.apply { screenBrightness = v }
-                say("Brightness here only. A on the bar lets it change Android's.")
             }
         }
 

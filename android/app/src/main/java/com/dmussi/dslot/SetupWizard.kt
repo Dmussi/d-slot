@@ -169,7 +169,7 @@ internal class SetupWizard(private val activity: MainActivity) {
             Step.CHOOSE_EMULATORS -> "Choose which app opens each system's games."
             Step.SAVES -> "Optional: a folder for RetroArch's saves."
             Step.ARTWORK -> "Optional: cartridge labels, box art and game info."
-            Step.DONE -> "All set."
+            Step.DONE -> "Setup summary"
         }
         val message = SetupWizardPlan.progress(next)?.let { "$it  ·  $heading" } ?: heading
         var window: DSlotModalDialog? = null
@@ -222,9 +222,11 @@ internal class SetupWizard(private val activity: MainActivity) {
                     else -> created.addText("These systems have games but no emulator installed yet: " +
                         f.missing.joinToString(", ") { systemName(it) } + ".")
                 }
-                created.addText(if (f?.retroArch == true) "RetroArch is installed: it plays almost every system."
-                    else "Tip: RetroArch is one app that plays almost every system. Look for it in Get Apps.")
-                focus = created.addRow("OPEN GET APPS") { openGetApps(created) }
+                val needsApps = f != null && !f.scanning && f.missing.isNotEmpty()
+                if (f?.retroArch == true) created.addText("RetroArch needs a core for each system you use.")
+                else if (needsApps) created.addText("RetroArch supports many systems. Find it in Get Apps.")
+                val getApps = created.addRow("OPEN GET APPS") { openGetApps(created) }
+                if (needsApps) focus = getApps
                 addSteps(created, next)
                 if (f?.scanning == true) pollScan(token, next)
             }
@@ -291,11 +293,17 @@ internal class SetupWizard(private val activity: MainActivity) {
                     saveFolder = activity.saveFolderPath(),
                     screenScraper = ScreenScraperAccount.user(activity).ifBlank { null },
                     esdeFolder = esde,
-                    secondScreen = if (SecondScreen.available(activity)) SecondScreen.enabled(activity) else null)
+                    secondScreen = if (SecondScreen.available(activity)) SecondScreen.enabled(activity) else null,
+                    scanning = f?.scanning == true)
                 created.addText(SetupWizardPlan.summary(facts).joinToString("\n"))
                 created.addText(SetupWizardPlan.HINTS)
+                SetupWizardPlan.recovery(facts)?.let { target ->
+                    val label = if (target == Step.ROMS) "CHOOSE ROM FOLDER" else "GET EMULATORS"
+                    focus = created.addButton(label) { goTo(target) }
+                }
                 created.addButton("FINISH") { finish(true) }
                 created.addButton("BACK") { goTo(SetupWizardPlan.back(next)) }
+                if (facts.scanning) pollScan(token, next)
             }
         }
         created.setShoulders("UP", "DOWN", { created.scrollPage(-1) }, { created.scrollPage(1) })

@@ -40,19 +40,19 @@ internal object LibrarySearchDialog {
                 dialog.setMessage("Reading the library…")
                 return
             }
-            if (query.isBlank()) {
-                dialog.setMessage(if (all.isEmpty()) "No games on the shelves yet."
+            if (all.isEmpty() || query.isBlank()) {
+                dialog.setMessage(if (all.isEmpty()) "No games yet. Check Library > Choose ROM Folder."
                     else "Type part of a game's name. Press A to type.")
                 return
             }
-            val found = LibrarySearch.search(all, query)
+            val found = LibrarySearch.search(all, query, LibrarySearch.MAX_RESULTS + 1)
             dialog.setMessage(when {
-                found.isEmpty() -> "No game found."
-                found.size >= LibrarySearch.MAX_RESULTS -> "The first ${LibrarySearch.MAX_RESULTS} games found."
-                found.size == 1 -> "1 game found."
-                else -> "${found.size} games found."
+                found.isEmpty() -> "No matches. Try fewer words or part of a title."
+                found.size > LibrarySearch.MAX_RESULTS -> "Showing the first ${LibrarySearch.MAX_RESULTS}. Type more to narrow the list."
+                found.size == 1 -> "1 match. Select to view on the shelf."
+                else -> "${found.size} matches. Select to view on the shelf."
             })
-            for (entry in found) {
+            for (entry in found.take(LibrarySearch.MAX_RESULTS)) {
                 rows.add(dialog.addRow(LibrarySearch.row(entry)) {
                     if (chosen) return@addRow
                     chosen = true
@@ -72,6 +72,8 @@ internal object LibrarySearchDialog {
         })
         // The keyboard's own key: to the first result, the keyboard away.
         field.setOnEditorActionListener { view, _, _ ->
+            main.removeCallbacks(refresh)
+            showResults()
             (activity.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)
                 ?.hideSoftInputFromWindow(view.windowToken, 0)
             rows.firstOrNull()?.requestFocus()

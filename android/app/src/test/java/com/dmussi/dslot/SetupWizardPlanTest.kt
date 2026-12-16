@@ -88,6 +88,18 @@ class SetupWizardPlanTest {
         assertEquals(1, SetupWizardPlan.defaultIndex(2, 5, 1))
     }
 
+    @Test fun summaryOffersTheRelevantStepOnlyAfterTheScan() {
+        val empty = Facts("Roms", emptyList(), emptyList(), null, null, null, null)
+        assertEquals(Step.ROMS, SetupWizardPlan.recovery(empty.copy(romFolder = null)))
+        assertEquals(Step.ROMS, SetupWizardPlan.recovery(empty))
+        val scanning = empty.copy(scanning = true)
+        assertTrue(SetupWizardPlan.recovery(scanning) == null)
+        assertTrue(SetupWizardPlan.summary(scanning)[1].startsWith("Reading your games"))
+        val games = empty.copy(systems = listOf("PSP"))
+        assertEquals(Step.GET_EMULATORS, SetupWizardPlan.recovery(games.copy(missing = games.systems)))
+        assertTrue(SetupWizardPlan.recovery(games) == null)
+    }
+
     @Test fun theSummarySaysWhatWasSetAndWhereToChangeIt() {
         val all = SetupWizardPlan.summary(Facts("Roms", listOf("Game Boy Advance", "PlayStation"),
             emptyList(), "RetroArch/saves", "diego", "ES-DE", true))

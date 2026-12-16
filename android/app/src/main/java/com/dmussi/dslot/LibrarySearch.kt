@@ -50,12 +50,13 @@ internal object LibrarySearch {
 
     /**
      * The games whose titles hold every word typed, in any order. Titles
-     * where each word starts a word of the title come first, then those
+     * matching the full query come first, then word starts, then those
      * where it is anywhere in one; then by title. At most [limit].
      */
     fun search(entries: List<Entry>, query: String, limit: Int = MAX_RESULTS): List<Entry> {
         val wanted = words(query)
         if (wanted.isEmpty()) return emptyList()
+        val exact = wanted.joinToString(" ")
         val found = ArrayList<Pair<Int, Entry>>()
         for (entry in entries) {
             var rank = 0
@@ -67,7 +68,7 @@ internal object LibrarySearch {
                     else -> { all = false; break }
                 }
             }
-            if (all) found.add(rank to entry)
+            if (all) found.add((if (entry.flat == exact) -1 else rank) to entry)
         }
         return found.sortedWith(compareBy<Pair<Int, Entry>> { it.first }
             .thenBy { it.second.flat }.thenBy { it.second.system })

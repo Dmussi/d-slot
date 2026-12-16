@@ -50,6 +50,13 @@ class LibrarySearchTest {
         assertEquals(emptyList<String>(), titles("metroid"))
     }
 
+    @Test fun exactTitleBeatsLongerTitlesEvenWithAccentsAndPunctuation() {
+        val games = listOf("A Zelda Adventure", "Zelda II", "Zélda!").map {
+            LibrarySearch.Entry(0, "NES", it, it)
+        }
+        assertEquals("Zélda!", LibrarySearch.search(games, "zelda", 1).single().title)
+    }
+
     @Test fun resultsAreCapped() {
         val many = (1..80).map { LibrarySearch.Entry(0, "GBA", "Game $it", "u$it") }
         assertEquals(LibrarySearch.MAX_RESULTS, LibrarySearch.search(many, "game").size)
