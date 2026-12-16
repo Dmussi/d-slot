@@ -14,7 +14,7 @@ import android.service.notification.StatusBarNotification
  * panel. Nothing is kept or sent anywhere.
  */
 class DSlotNotifications : NotificationListenerService() {
-    data class Note(val key: String, val app: String, val title: String, val text: String,
+    data class Note(val key: String, val pkg: String, val app: String, val title: String, val text: String,
                     val time: Long, val clearable: Boolean, val open: android.app.PendingIntent?)
 
     override fun onListenerConnected() { live = this; changed() }
@@ -50,7 +50,7 @@ class DSlotNotifications : NotificationListenerService() {
                     val app = runCatching {
                         pm.getApplicationLabel(pm.getApplicationInfo(sbn.packageName, 0)).toString()
                     }.getOrDefault(sbn.packageName)
-                    Note(sbn.key, app, title, text, sbn.postTime, sbn.isClearable, sbn.notification.contentIntent)
+                    Note(sbn.key, sbn.packageName, app, title, text, sbn.postTime, sbn.isClearable, sbn.notification.contentIntent)
                 }
                 .sortedByDescending { it.time }
         }

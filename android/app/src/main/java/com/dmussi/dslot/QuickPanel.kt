@@ -15,6 +15,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioManager
@@ -23,6 +24,7 @@ import android.net.wifi.WifiManager
 import android.os.BatteryManager
 import android.os.Build
 import android.provider.Settings
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -30,24 +32,30 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import java.text.DateFormat
 import java.util.Date
 
 /**
- * Quick Settings as a panel that slides down over the shelf (Diego
- * 2026-12-16: "like Cocoon, not in a hidden menu, fluid and dynamic").
- * L3 on the shelf, a pull down from the top edge, or Main menu > Quick
- * Settings opens it. Tiles for Wi-Fi, Bluetooth and Do Not Disturb show
- * their state as it changes; brightness and volume are bars that move as
- * the D-pad or a finger moves them. A toggles, B (or L3, or a swipe up)
- * closes.
+ * Quick Settings, after Cocoon's status panel (Diego 2026-12-16, from its
+ * launch video): a card at the screen's top right, over the shelf. Its top
+ * line is the status (the button that opens it, notifications, Wi-Fi,
+ * battery, the time); under it a row of toggles drawn as little cartridges
+ * (Wi-Fi, Bluetooth, Do Not Disturb, Swap Screens, Settings), the
+ * brightness and volume bars, and Android's notifications as cards.
+ *
+ * L3 on the shelf, a tap on the shelf's status corner, a pull down from
+ * the top edge, or Main menu > Quick Settings opens it. The D-pad moves, A
+ * picks, left/right slides a bar, X clears a notification, B (or L3)
+ * closes. Colours are the theme's (DSlotUi.menu*).
  *
  * Android lets an app turn Wi-Fi on or off only through its own panel, so
- * that tile opens it. Bluetooth asks once for leave to toggle; Do Not
- * Disturb and system brightness ask once for theirs (until then the
- * brightness bar dims D-Slot alone).
+ * that tile opens it. Bluetooth, Do Not Disturb, system brightness and
+ * notifications each ask once for leave.
  */
 internal object QuickPanel {
     @Volatile private var open: Dialog? = null
@@ -59,12 +67,11 @@ internal object QuickPanel {
         Panel(activity, onClose).also { open = it }.show()
     }
 
-    /** Where the focus goes (pure, for the tests): tiles 0..TILES-1 on the
-     *  top row, then one row per bar. */
+    /** Where the focus goes: the tiles, then a row per bar, then the
+     *  notification cards. */
     internal object Nav {
         const val TILES = 5
         const val BARS = 2
-        /** `rows`: the notification rows under the bars. */
         fun down(at: Int, rows: Int = 0): Int =
             if (at < TILES) TILES else (at + 1).coerceAtMost(TILES + BARS + rows - 1)
         fun up(at: Int, lastTile: Int): Int = when {
@@ -75,30 +82,47 @@ internal object QuickPanel {
         fun side(at: Int, delta: Int): Int = if (at < TILES) (at + delta).coerceIn(0, TILES - 1) else at
     }
 
+    /** "now", "12m", "5h", "3d". */
+    internal fun ago(then: Long, now: Long): String {
+        val m = (now - then).coerceAtLeast(0L) / 60_000L
+        return when {
+            m < 1 -> "now"
+            m < 60 -> "${m}m"
+            m < 60 * 24 -> "${m / 60}h"
+            else -> "${m / (60 * 24)}d"
+        }
+    }
+
     private class Panel(val activity: Activity, val onClose: () -> Unit) :
         Dialog(activity, android.R.style.Theme_DeviceDefault_NoActionBar) {
         private val font = DSlotUi.font(activity)
+        private val bold = Typeface.create(font, Typeface.BOLD)
         private val audio = activity.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         private val notes = activity.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         private val wifi = activity.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
         private val bluetooth: BluetoothAdapter? =
             (activity.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
+        private val lightGround = DSlotUi.menuInk != DSlotUi.ink
         private var focus = 0
         private var lastTile = 0
         private var closing = false
-        private lateinit var card: LinearLayout
+        private lateinit var card: CappedColumn
         private lateinit var clock: TextView
-        private lateinit var battery: TextView
+        private lateinit var batteryText: TextView
+        private lateinit var batteryGlyph: GlyphView
+        private lateinit var wifiGlyph: GlyphView
+        private lateinit var bellCount: TextView
+        private lateinit var bellGlyph: GlyphView
         private lateinit var hint: TextView
-        private lateinit var notesTitle: TextView
         private lateinit var notesList: LinearLayout
-        private lateinit var notesScroll: android.widget.ScrollView
-        /** The rows under the bars: a notification each, or the one that
-         *  asks for access. */
-        private val rows = ArrayList<Pair<View, DSlotNotifications.Note?>>()
+        private lateinit var notesScroll: ScrollView
         private val tiles = ArrayList<Tile>()
         private val bars = ArrayList<Bar>()
+        /** The cards under the bars: a notification each, or the one that
+         *  asks for access. */
+        private val rows = ArrayList<Pair<View, DSlotNotifications.Note?>>()
         private fun dp(v: Int) = DSlotUi.dp(activity, v)
+        private fun dpf(v: Float) = v * activity.resources.displayMetrics.density
 
         private val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
@@ -106,79 +130,110 @@ internal object QuickPanel {
             }
         }
 
+        /** The card: as tall as it needs, never taller than the screen;
+         *  the notifications give way and scroll. */
+        private inner class CappedColumn : LinearLayout(activity) {
+            var cap = Int.MAX_VALUE
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                notesMax = Int.MAX_VALUE / 4
+                super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+                if (measuredHeight > cap) {
+                    notesMax = (notesScroll.measuredHeight - (measuredHeight - cap)).coerceAtLeast(dp(56))
+                    super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+                }
+            }
+        }
+        private var notesMax = Int.MAX_VALUE / 4
+
         override fun onCreate(savedInstanceState: android.os.Bundle?) {
             super.onCreate(savedInstanceState)
             window?.let { w ->
                 w.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-                w.setGravity(Gravity.TOP)
                 w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
                 w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-                w.setDimAmount(0.45f)
-                w.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
+                w.setDimAmount(0.4f)
             }
-            val ground = DSlotUi.menuBackground
+            val metrics = activity.resources.displayMetrics
             val ink = DSlotUi.menuInk
-            clock = text(15f, ink)
-            battery = text(15f, DSlotUi.menuMuted).apply { gravity = Gravity.END }
-            val top = LinearLayout(activity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                addView(clock, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                addView(battery, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            val muted = DSlotUi.menuMuted
+
+            // The status line, as the shelf's corner shows it.
+            val badge = text(10f, muted, bold).apply {
+                text = "L3"
+                setPadding(dp(6), dp(1), dp(6), dp(1))
+                background = GradientDrawable().apply { setColor(DSlotUi.menuSurface); setCornerRadius(dp(6).toFloat()) }
             }
-            tiles += Tile("WI-FI") { toggleWifi() }
-            tiles += Tile("BLUETOOTH") { toggleBluetooth() }
-            tiles += Tile("DO NOT DISTURB") { toggleQuiet() }
-            tiles += Tile("SWAP SCREENS") { swap() }
-            tiles += Tile("SETTINGS") { go(Intent(Settings.ACTION_SETTINGS)) }
+            bellGlyph = GlyphView(activity, Glyph.BELL, DSlotUi.accent)
+            bellCount = text(14f, DSlotUi.accent, bold)
+            wifiGlyph = GlyphView(activity, Glyph.WIFI, ink)
+            batteryGlyph = GlyphView(activity, Glyph.BATTERY, ink)
+            batteryText = text(13f, muted)
+            clock = text(16f, ink, bold)
+            val status = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL or Gravity.END
+                fun gap(v: View, size: Int? = null, left: Int = 8) = addView(v, LinearLayout.LayoutParams(
+                    size?.let { dp(it) } ?: ViewGroup.LayoutParams.WRAP_CONTENT,
+                    size?.let { dp(it) } ?: ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(left) })
+                gap(badge, left = 0)
+                gap(bellGlyph, 20, 12); gap(bellCount, left = 2)
+                gap(wifiGlyph, 20, 10)
+                gap(batteryGlyph, 24, 10); gap(batteryText, left = 3)
+                gap(clock, left = 10)
+            }
+
+            // The cartridges.
+            tiles += Tile(Glyph.WIFI, "Wi-Fi") { toggleWifi() }
+            tiles += Tile(Glyph.BLUETOOTH, "Bluetooth") { toggleBluetooth() }
+            tiles += Tile(Glyph.QUIET, "Do Not Disturb") { toggleQuiet() }
+            tiles += Tile(Glyph.SWAP, "Swap Screens") { swap() }
+            tiles += Tile(Glyph.GEAR, "Android Settings") { go(Intent(Settings.ACTION_SETTINGS)) }
             val row = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                clipChildren = false
                 tiles.forEachIndexed { i, tile ->
-                    addView(tile.view, LinearLayout.LayoutParams(0, dp(76), 1f).apply {
-                        if (i > 0) leftMargin = dp(10)
-                    })
+                    addView(tile.view, LinearLayout.LayoutParams(0, dp(70), 1f))
                     tile.view.setOnClickListener { focus = i; lastTile = i; tile.press(); paint() }
                 }
             }
-            bars += Bar("BRIGHTNESS", { brightness() }, { setBrightness(it) })
-            bars += Bar("VOLUME", { volume() }, { setVolume(it) })
-            notesTitle = text(12f, DSlotUi.menuMuted).apply { text = "NOTIFICATIONS" }
+            hint = text(12f, muted).apply { gravity = Gravity.CENTER; maxLines = 2 }
+
+            bars += Bar(Glyph.SUN_LOW, Glyph.SUN_HIGH, "Brightness", { brightness() }, { setBrightness(it) })
+            bars += Bar(Glyph.SOUND_LOW, Glyph.SOUND_HIGH, "Volume", { volume() }, { setVolume(it) })
+
             notesList = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-            // At most a third of the screen; the rest scrolls.
-            val most = (activity.resources.displayMetrics.heightPixels * 0.32f).toInt()
-            notesScroll = object : android.widget.ScrollView(activity) {
+            notesScroll = object : ScrollView(activity) {
                 override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-                    super.onMeasure(widthMeasureSpec, View.MeasureSpec.makeMeasureSpec(most, View.MeasureSpec.AT_MOST))
+                    super.onMeasure(widthMeasureSpec, View.MeasureSpec.makeMeasureSpec(notesMax, View.MeasureSpec.AT_MOST))
                 }
-            }.apply { addView(notesList); isVerticalScrollBarEnabled = true }
-            hint = text(13f, DSlotUi.menuMuted).apply {
-                gravity = Gravity.CENTER
-                text = "A  SELECT      ◀ ▶  ADJUST      B  CLOSE"
-            }
-            card = LinearLayout(activity).apply {
+            }.apply { addView(notesList); isVerticalScrollBarEnabled = false; isFillViewport = false }
+
+            card = CappedColumn().apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(dp(22), dp(14), dp(22), dp(12))
+                clipChildren = false
+                clipToPadding = false
+                cap = metrics.heightPixels - dp(24)
+                setPadding(dp(16), dp(12), dp(16), dp(12))
                 background = GradientDrawable().apply {
-                    setColor(ground)
-                    val r = dp(22).toFloat()
-                    setCornerRadii(floatArrayOf(0f, 0f, 0f, 0f, r, r, r, r))
+                    setColor(DSlotUi.menuBackground)
+                    setCornerRadius(dp(22).toFloat())
                 }
-                elevation = dp(12).toFloat()
-                addView(top)
+                elevation = dp(16).toFloat()
+                addView(status, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(28)))
                 addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
-                bars.forEachIndexed { i, bar ->
-                    addView(bar.view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(54))
-                        .apply { topMargin = dp(if (i == 0) 14 else 6) })
-                }
-                addView(notesTitle, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
-                addView(notesScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
-                addView(hint, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
+                addView(hint, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2) })
+                bars.forEach { bar ->
+                    addView(bar.view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36))
+                        .apply { topMargin = dp(4) })
+                }
+                addView(notesScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
                 isClickable = true
             }
-            // A finger pulling the card up closes it; a tap below it too.
+            // A finger pulling the card up closes it.
             var downY = 0f
             card.setOnTouchListener { _, e ->
                 when (e.actionMasked) {
@@ -189,10 +244,13 @@ internal object QuickPanel {
                 }
                 true
             }
-            val shade = android.widget.FrameLayout(activity).apply {
-                addView(card, android.widget.FrameLayout.LayoutParams(
-                    android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
-                    android.widget.FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP))
+            // At the top right, as wide as it reads well: about half a
+            // landscape screen, never under 300dp nor over the screen.
+            val width = (metrics.widthPixels * 0.48f).toInt().coerceIn(dp(300), metrics.widthPixels - dp(24))
+            val shade = FrameLayout(activity).apply {
+                clipChildren = false
+                addView(card, FrameLayout.LayoutParams(width, FrameLayout.LayoutParams.WRAP_CONTENT,
+                    Gravity.TOP or Gravity.END).apply { setMargins(dp(12), dp(12), dp(12), dp(12)) })
                 setOnClickListener { close() }
             }
             setContentView(shade)
@@ -213,12 +271,15 @@ internal object QuickPanel {
             }
             runCatching { activity.registerReceiver(receiver, filter) }
             refresh()
-            // Slides down from above the screen.
-            card.visibility = View.INVISIBLE
+            // Grows out of the top-right corner, where the status sits.
+            card.alpha = 0f
             card.post {
-                card.translationY = -card.height.toFloat()
-                card.visibility = View.VISIBLE
-                card.animate().translationY(0f).setDuration(230).setInterpolator(DecelerateInterpolator(2f)).start()
+                card.pivotX = card.width.toFloat()
+                card.pivotY = 0f
+                card.scaleX = 0.9f; card.scaleY = 0.9f
+                card.translationY = -dpf(10f)
+                card.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
+                    .setDuration(200).setInterpolator(DecelerateInterpolator(2f)).start()
             }
         }
 
@@ -231,7 +292,7 @@ internal object QuickPanel {
         fun close() {
             if (closing) return
             closing = true
-            card.animate().translationY(-card.height.toFloat()).setDuration(180)
+            card.animate().alpha(0f).scaleX(0.92f).scaleY(0.92f).translationY(-dpf(10f)).setDuration(150)
                 .withEndAction { runCatching { dismiss() } }.start()
         }
 
@@ -250,7 +311,6 @@ internal object QuickPanel {
                     focus < Nav.TILES + Nav.BARS -> bars[focus - Nav.TILES].press()
                     else -> rows.getOrNull(focus - Nav.TILES - Nav.BARS)?.let { openRow(it.second) }
                 }
-                // X or Y clears the notification chosen.
                 KeyEvent.KEYCODE_BUTTON_X, KeyEvent.KEYCODE_BUTTON_Y ->
                     rows.getOrNull(focus - Nav.TILES - Nav.BARS)?.second?.let { clearRow(it) }
                 KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BUTTON_THUMBL,
@@ -265,58 +325,78 @@ internal object QuickPanel {
 
         private fun refresh() {
             clock.text = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date())
-            val level = activity.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.let {
+            activity.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.let {
                 val l = it.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
                 val s = it.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
                 val charging = it.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
-                if (l >= 0 && s > 0) "${l * 100 / s}%" + if (charging) "  CHARGING" else "" else ""
-            }.orEmpty()
-            battery.text = level
-            tiles[0].set(wifi.isWifiEnabled, if (wifi.isWifiEnabled) "On" else "Off")
+                if (l >= 0 && s > 0) {
+                    batteryGlyph.level = l / s.toFloat()
+                    batteryText.text = "${l * 100 / s}%" + if (charging) "+" else ""
+                }
+            }
+            val wifiOn = wifi.isWifiEnabled
+            wifiGlyph.set(if (wifiOn) Glyph.WIFI else Glyph.WIFI_OFF, if (wifiOn) DSlotUi.menuInk else DSlotUi.menuMuted)
+            tiles[0].set(wifiOn, if (wifiOn) "On" else "Off")
+            tiles[0].view.glyphNow = if (wifiOn) Glyph.WIFI else Glyph.WIFI_OFF
             val bt = runCatching { bluetooth?.isEnabled == true }.getOrDefault(false)
-            tiles[1].set(bt, if (bluetooth == null) "None" else if (bt) "On" else "Off")
+            tiles[1].set(bt, if (bluetooth == null) "None here" else if (bt) "On" else "Off")
             tiles[2].set(quiet(), if (quiet()) "On" else "Off")
             val twoScreens = (activity as? MainActivity)?.canSwapScreens() == true
-            tiles[3].set(false, if (twoScreens) "Move" else "One screen")
+            tiles[3].set(false, if (twoScreens) "Move the shelf to the other screen" else "One screen here")
             tiles[4].set(false, "Open")
             bars.forEach { it.view.invalidate() }
             fillNotes()
             paint()
         }
 
-        /** The notifications on show now, or the row that asks for access. */
+        /** Android's notifications as cards, or the one that asks for access. */
         private fun fillNotes() {
             notesList.removeAllViews()
             rows.clear()
-            fun row(top: String, under: String, note: DSlotNotifications.Note?) {
-                val first = text(13f, DSlotUi.menuInk).apply {
-                    text = top; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+            val allowed = DSlotNotifications.allowed(activity)
+            val list = if (allowed) DSlotNotifications.notes(activity) else emptyList()
+            bellCount.text = if (allowed) list.size.toString() else ""
+            bellGlyph.visibility = if (allowed) View.VISIBLE else View.GONE
+            val now = System.currentTimeMillis()
+            fun card(pkg: String?, top: String, under: String, time: String, note: DSlotNotifications.Note?) {
+                val icon = ImageView(activity).apply {
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    if (pkg != null) runCatching { setImageDrawable(activity.packageManager.getApplicationIcon(pkg)) }
+                    else setImageDrawable(null)
+                }
+                val first = text(14f, DSlotUi.menuInk, bold).apply {
+                    text = top; maxLines = 1; ellipsize = TextUtils.TruncateAt.END
                 }
                 val second = text(12f, DSlotUi.menuMuted).apply {
-                    text = under; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+                    text = under; maxLines = 1; ellipsize = TextUtils.TruncateAt.END
                     visibility = if (under.isEmpty()) View.GONE else View.VISIBLE
                 }
-                val view = LinearLayout(activity).apply {
+                val words = LinearLayout(activity).apply {
                     orientation = LinearLayout.VERTICAL
-                    setPadding(dp(12), dp(7), dp(12), dp(7))
                     addView(first); addView(second)
+                }
+                val when_ = text(12f, DSlotUi.menuMuted).apply { text = time }
+                val view = LinearLayout(activity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(10), dp(8), dp(12), dp(8))
+                    if (pkg != null) addView(icon, LinearLayout.LayoutParams(dp(30), dp(30)).apply { rightMargin = dp(10) })
+                    addView(words, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    addView(when_, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(8) })
                     setOnClickListener { openRow(note) }
                     setOnLongClickListener { note?.let { clearRow(it) }; true }
                 }
                 notesList.addView(view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
+                    ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) })
                 rows += view to note
             }
-            if (!DSlotNotifications.allowed(activity)) {
-                row("Show your notifications here", "A to allow notification access", null)
-            } else {
-                val notes = DSlotNotifications.notes(activity)
-                if (notes.isEmpty()) notesTitle.text = "NO NOTIFICATIONS"
-                else {
-                    notesTitle.text = "NOTIFICATIONS  ·  A OPEN   X CLEAR"
-                    notes.take(20).forEach { n ->
-                        row(if (n.title.isBlank()) n.app else "${n.app}  ·  ${n.title}", n.text, n)
-                    }
+            when {
+                !allowed -> card(null, "See your notifications here", "A to allow notification access", "", null)
+                list.isEmpty() -> card(null, "No notifications", "", "", null)
+                else -> list.take(30).forEach { n ->
+                    card(n.pkg, if (n.title.isBlank()) n.app else n.title,
+                        if (n.title.isBlank()) n.text else n.text.ifBlank { n.app }, ago(n.time, now), n)
                 }
             }
             focus = focus.coerceAtMost(Nav.TILES + Nav.BARS + rows.size - 1)
@@ -324,37 +404,57 @@ internal object QuickPanel {
 
         private fun openRow(note: DSlotNotifications.Note?) {
             if (note == null) {
-                go(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"))
+                if (!DSlotNotifications.allowed(activity))
+                    go(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"))
                 return
             }
             val sent = runCatching { note.open?.send(); note.open != null }.getOrDefault(false)
-            if (sent) close() else hint.text = "That notification has nothing to open."
+            if (sent) close() else say("That notification has nothing to open.")
         }
 
         private fun clearRow(note: DSlotNotifications.Note) {
-            if (!note.clearable) { hint.text = "That one can't be cleared."; return }
+            if (!note.clearable) { say("That one can't be cleared."); return }
             DSlotNotifications.clear(note.key)
             card.postDelayed({ refresh() }, 150)
         }
 
         private fun swap() {
             val main = activity as? MainActivity
-            if (main == null || !main.canSwapScreens()) { hint.text = "There's only one screen here."; return }
+            if (main == null || !main.canSwapScreens()) { say("There's only one screen here."); return }
             dismiss()
             main.swapScreens()
         }
 
+        /** The chosen item drawn so; its name and state under the tiles. */
         private fun paint() {
+            tiles.forEachIndexed { i, t -> t.view.chosen = i == focus }
+            bars.forEachIndexed { i, b -> b.chosen = focus == Nav.TILES + i; b.view.invalidate() }
             rows.forEachIndexed { i, (view, _) ->
                 val chosen = focus == Nav.TILES + Nav.BARS + i
                 view.background = GradientDrawable().apply {
                     setColor(if (chosen) DSlotUi.selected else DSlotUi.menuSurface)
-                    setCornerRadius(dp(10).toFloat())
+                    setCornerRadius(dp(14).toFloat())
+                    if (chosen) setStroke(dp(2), DSlotUi.accent)
                 }
-                if (chosen) notesScroll.post { notesScroll.smoothScrollTo(0, (view.top - dp(4)).coerceAtLeast(0)) }
+                if (chosen) notesScroll.post {
+                    notesScroll.smoothScrollTo(0, (view.top - dp(6)).coerceAtLeast(0))
+                }
             }
-            tiles.forEachIndexed { i, t -> t.paint(i == focus) }
-            bars.forEachIndexed { i, b -> b.focused = focus == Nav.TILES + i; b.view.invalidate() }
+            if (android.os.SystemClock.uptimeMillis() < holdUntil) return
+            if (focus < Nav.TILES) {
+                val t = tiles[focus]
+                hint.text = "${t.name}  ·  ${t.state}"
+            } else hint.text = when {
+                focus < Nav.TILES + Nav.BARS -> "${bars[focus - Nav.TILES].name}  ·  ◀ ▶"
+                rows.getOrNull(focus - Nav.TILES - Nav.BARS)?.second != null -> "A open   ·   X clear"
+                else -> ""
+            }
+        }
+        /** A message in the hint line stays a few seconds. */
+        private var holdUntil = 0L
+        private fun say(message: String) {
+            holdUntil = android.os.SystemClock.uptimeMillis() + 3500L
+            hint.text = message
         }
 
         private fun go(intent: Intent) {
@@ -370,7 +470,7 @@ internal object QuickPanel {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
                 activity.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
                 activity.requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), 7352)
-                hint.text = "Allow D-Slot to turn Bluetooth on and off, then press A again."
+                say("Allow D-Slot to turn Bluetooth on and off, then press A again.")
                 return
             }
             val done = runCatching { if (adapter.isEnabled) adapter.disable() else adapter.enable() }.getOrDefault(false)
@@ -384,7 +484,7 @@ internal object QuickPanel {
 
         private fun toggleQuiet() {
             if (!notes.isNotificationPolicyAccessGranted) {
-                hint.text = "Allow D-Slot to change Do Not Disturb, then come back."
+                say("Allow D-Slot to change Do Not Disturb, then come back.")
                 go(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
                 return
             }
@@ -412,7 +512,7 @@ internal object QuickPanel {
             } else {
                 // Until Android allows it, D-Slot's own screen dims.
                 activity.window.attributes = activity.window.attributes.apply { screenBrightness = v }
-                hint.text = "Brightness here only. A on the bar lets it change Android's."
+                say("Brightness here only. A on the bar lets it change Android's.")
             }
         }
 
@@ -427,70 +527,60 @@ internal object QuickPanel {
                 .onFailure { DSlotLog.w("QuickPanel", "Cannot set the volume", it) }
         }
 
-        private fun text(size: Float, colour: Int) = TextView(activity).apply {
-            typeface = font; textSize = size; setTextColor(colour)
+        private fun text(size: Float, colour: Int, face: Typeface = font) = TextView(activity).apply {
+            typeface = face; textSize = size; setTextColor(colour); includeFontPadding = false
         }
 
-        /** A toggle: its name over its state, filled while on. */
-        private inner class Tile(name: String, val action: () -> Unit) {
-            val label = text(13f, DSlotUi.menuInk).apply { text = name; maxLines = 2; gravity = Gravity.CENTER }
-            val state = text(12f, DSlotUi.menuMuted).apply { gravity = Gravity.CENTER }
-            val view = LinearLayout(activity).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-                setPadding(dp(6), dp(6), dp(6), dp(6))
-                addView(label); addView(state)
-            }
-            private var on = false
-            fun set(on: Boolean, words: String) { this.on = on; state.text = words }
+        /** A cartridge toggle with its name and state for the hint line. */
+        private inner class Tile(glyph: Glyph, val name: String, val action: () -> Unit) {
+            val view = CartTile(activity, glyph)
+            var state = ""
+            fun set(on: Boolean, words: String) { view.on = on; state = words }
             fun press() { action(); card.postDelayed({ refresh() }, 250) }
-            fun paint(focused: Boolean) {
-                val fill = if (on) DSlotUi.accent else DSlotUi.menuSurface
-                val inkOn = Color.rgb(30, 28, 24)
-                label.setTextColor(if (on) inkOn else DSlotUi.menuInk)
-                state.setTextColor(if (on) inkOn else DSlotUi.menuMuted)
-                view.background = GradientDrawable().apply {
-                    setColor(fill)
-                    setCornerRadius(dp(14).toFloat())
-                    if (focused) setStroke(dp(3), DSlotUi.menuInk)
-                }
-                view.animate().scaleX(if (focused) 1.04f else 1f).scaleY(if (focused) 1.04f else 1f)
-                    .setDuration(120).start()
-            }
         }
 
-        /** A bar the D-pad or a finger slides, its fill and number live. */
-        private inner class Bar(val name: String, val read: () -> Float, val write: (Float) -> Unit) {
-            var focused = false
-            private val pen = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = font }
+        /** A bar between its two glyphs, slid by the D-pad or a finger. */
+        private inner class Bar(val low: Glyph, val high: Glyph, val name: String,
+                                val read: () -> Float, val write: (Float) -> Unit) {
+            var chosen = false
+            private val pen = Paint(Paint.ANTI_ALIAS_FLAG)
             val view: View = object : View(activity) {
                 override fun onDraw(canvas: Canvas) {
+                    val accent = barAccent
                     val v = read().coerceIn(0f, 1f)
                     val h = height.toFloat()
                     val w = width.toFloat()
-                    pen.textSize = dp(13).toFloat()
-                    pen.color = if (focused) DSlotUi.menuInk else DSlotUi.menuMuted
-                    canvas.drawText(name, 0f, h * 0.36f, pen)
-                    val number = "${Math.round(v * 100)}%"
-                    canvas.drawText(number, w - pen.measureText(number), h * 0.36f, pen)
-                    val top = h * 0.56f
-                    val track = RectF(0f, top, w, top + dp(12))
-                    val r = dp(6).toFloat()
+                    val g = h * 0.62f
+                    val ink = if (chosen) DSlotUi.menuInk else DSlotUi.menuMuted
+                    Glyphs.draw(canvas, low, 0f, (h - g) / 2, g, ink)
+                    Glyphs.draw(canvas, high, w - g, (h - g) / 2, g, ink)
+                    val left = g + dpf(10f)
+                    val right = w - g - dpf(10f)
+                    val thick = dpf(if (chosen) 8f else 6f)
+                    val mid = h / 2
                     pen.color = DSlotUi.menuSurface
-                    canvas.drawRoundRect(track, r, r, pen)
-                    pen.color = if (focused) DSlotUi.accent else DSlotUi.menuMuted
-                    canvas.drawRoundRect(RectF(0f, top, maxOf(w * v, r * 2), top + dp(12)), r, r, pen)
-                    if (focused) {
-                        pen.color = DSlotUi.menuInk
-                        canvas.drawCircle((w * v).coerceIn(r, w - r), top + dp(6), dp(9).toFloat(), pen)
+                    canvas.drawRoundRect(RectF(left, mid - thick / 2, right, mid + thick / 2), thick, thick, pen)
+                    pen.color = if (chosen) accent else shadeOf(accent)
+                    val at = left + (right - left) * v
+                    canvas.drawRoundRect(RectF(left, mid - thick / 2, maxOf(at, left + thick), mid + thick / 2), thick, thick, pen)
+                    // The knob: a ring of the ground round the accent.
+                    val r = dpf(if (chosen) 11f else 9f)
+                    if (chosen) {
+                        pen.color = Color.argb(70, Color.red(accent), Color.green(accent), Color.blue(accent))
+                        canvas.drawCircle(at, mid, r * 1.7f, pen)
                     }
+                    pen.color = DSlotUi.menuBackground
+                    canvas.drawCircle(at, mid, r, pen)
+                    pen.color = accent
+                    canvas.drawCircle(at, mid, r * 0.62f, pen)
                 }
             }.apply {
                 setOnTouchListener { v, e ->
                     if (e.actionMasked == MotionEvent.ACTION_DOWN || e.actionMasked == MotionEvent.ACTION_MOVE) {
                         v.parent.requestDisallowInterceptTouchEvent(true)
                         focus = Nav.TILES + bars.indexOf(this@Bar)
-                        write((e.x / v.width).coerceIn(0f, 1f))
+                        val h = v.height * 0.62f + dpf(10f)
+                        write(((e.x - h) / (v.width - 2 * h)).coerceIn(0f, 1f))
                         this@Panel.paint()
                         invalidate()
                     }
@@ -503,10 +593,16 @@ internal object QuickPanel {
             }
             /** A on the brightness bar: Android's leave to change its own. */
             fun press() {
-                if (name == "BRIGHTNESS" && !Settings.System.canWrite(activity)) {
+                if (low == Glyph.SUN_LOW && !Settings.System.canWrite(activity)) {
                     go(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${activity.packageName}")))
                 }
             }
         }
+
+        /** The bars' gold: deeper on a light ground, where the pale one fades. */
+        private val barAccent: Int = if (lightGround) Color.rgb(176, 136, 52) else DSlotUi.accent
+
+        /** The accent, quieter: a bar not chosen. */
+        private fun shadeOf(c: Int): Int = Color.argb(150, Color.red(c), Color.green(c), Color.blue(c))
     }
 }
