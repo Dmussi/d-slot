@@ -316,7 +316,7 @@ enum ShelfOverlay {
     Romm,
 }
 
-const MENU_TEXT: [&str; 202] = [
+const MENU_TEXT: [&str; 203] = [
     "MENU",                             // 0
     "Library",                          // 1
     "Cart Studio",                      // 2
@@ -526,11 +526,14 @@ const MENU_TEXT: [&str; 202] = [
     "Drawing",                            // 199, Wallpaper Options: whose doodles
     "Bar Color",                          // 200, Wallpaper Options: the slot bar under an accent
     "Random Game",                        // 201, the main menu: a game at random (D-Slot)
+    "Quick Settings",                     // 202, the main menu: Wi-Fi, Bluetooth, DND, brightness, volume
 ];
 
 /// The main menu, top to bottom: Search (D-Slot), Library, Cart Studio,
 /// Apps, Settings, About.
-const MAIN_MENU_ROWS: [usize; 7] = [SEARCH_ROW, RANDOM_ROW, 1, 2, 48, 25, 31];
+const MAIN_MENU_ROWS: [usize; 8] = [SEARCH_ROW, RANDOM_ROW, QUICK_ROW, 1, 2, 48, 25, 31];
+/// Quick Settings: MainActivity's window (UI action 155).
+const QUICK_ROW: usize = 202;
 /// Random Game (Diego 2026-12-16, after Cocoon's): the shelf moves to a
 /// game of the library picked at random.
 const RANDOM_ROW: usize = 201;
@@ -2640,6 +2643,11 @@ impl Engine {
                                         },
                                         Some(RANDOM_ROW) => if self.select_random_cart() { ShelfOverlay::None }
                                             else { ShelfOverlay::Menu { row } },
+                                        Some(QUICK_ROW) => {
+                                            UI_ACTION.lock().unwrap_or_else(|e| e.into_inner()).push_back(155);
+                                            self.external_pending = true;
+                                            ShelfOverlay::Menu { row }
+                                        },
                                         Some(1) => ShelfOverlay::Library { row: 0 },
                                         // Cart Studio's library page.
                                         Some(2) => if self.open_cart_library() { ShelfOverlay::CartLibrary }

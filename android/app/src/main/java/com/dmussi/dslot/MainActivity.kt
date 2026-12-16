@@ -984,6 +984,9 @@ class MainActivity : Activity() {
                 152 -> Community.refresh(this@MainActivity)
                 153 -> Community.open(this@MainActivity, discord = false)
                 154 -> Community.open(this@MainActivity, discord = true)
+                // Main menu > Quick Settings (QuickSettings).
+                155 -> try { QuickSettings.open(this@MainActivity) { nativeExternalReturn() } }
+                    catch (error: Exception) { DSlotLog.e(TAG, "Cannot open Quick Settings", error); nativeExternalReturn() }
                 SEARCH_ACTION -> openSearch()
                 SETUP_WIZARD_ACTION -> openSetupWizard()
                 90 -> try {
@@ -2991,9 +2994,12 @@ class MainActivity : Activity() {
         val dir = filesDir
         // The day it ended on too, for the profile's week and streak.
         val now = System.currentTimeMillis()
+        val began = now - (SystemClock.elapsedRealtime() - since)
         playStats {
             PlayStats.update(dir, GameKeys.name(rawUri)) { PlayStats.ended(it, played) }
             PlayDays.add(dir, played, now, java.time.ZoneId.systemDefault())
+            // When it played, for its screenshots (ScreenshotGallery).
+            PlaySessions.add(dir, PlaySessions.Session(GameKeys.name(rawUri), began, now))
         }
     }
 

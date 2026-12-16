@@ -707,6 +707,32 @@ internal object RetroArchLaunch {
                 }
             }
         }
+        // The screenshots taken while this game played (ScreenshotGallery).
+        if (gameName != null) {
+            dialog.addButton("SCREENSHOTS") {
+                if (!ScreenshotGallery.allowed(activity)) {
+                    activity.requestPermissions(arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE),
+                        ScreenshotGallery.REQUEST)
+                    DSlotToast.makeText(activity, "Allow D-Slot to see your pictures, then press SCREENSHOTS again.",
+                        android.widget.Toast.LENGTH_LONG).show()
+                    return@addButton
+                }
+                Thread({
+                    val shots = try { ScreenshotGallery.find(activity, gameName) } catch (_: Exception) { emptyList() }
+                    activity.runOnUiThread {
+                        if (activity.isFinishing) return@runOnUiThread
+                        if (shots.isEmpty()) {
+                            DSlotToast.makeText(activity, "No screenshots of this game yet. Ones taken while it " +
+                                "plays from D-Slot gather here.", android.widget.Toast.LENGTH_LONG).show()
+                        } else {
+                            replaced = true
+                            dialog.dismiss()
+                            ScreenshotGallery.open(activity, title, shots, onClose)
+                        }
+                    }
+                }, "slot-screenshots-find").start()
+            }
+        }
         if (onScrape != null) {
             dialog.addButton("SCRAPE THIS GAME") {
                 replaced = true
