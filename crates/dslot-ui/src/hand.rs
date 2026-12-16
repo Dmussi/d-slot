@@ -187,10 +187,17 @@ impl Hand {
         let unit = |s: &str| self.shape_from(s, 100.0, seed).1 / 100.0;
         let mut best: (Vec<String>, f32) = (vec![words.join(" ")], 0.0);
         let n = words.len();
+        // Keep a sequel number with the preceding word, even when the
+        // label has enough height for a line containing only that number.
+        let suffix = words[n - 1];
+        let keep_pair = n > 1
+            && ((suffix.len() <= 2 && suffix.bytes().all(|c| c.is_ascii_digit()))
+                || matches!(suffix, "II" | "III" | "IV" | "V" | "VI" | "VII" | "VIII" | "IX" | "X"));
+        let end = if keep_pair { n - 1 } else { n };
         let mut splits: Vec<Vec<usize>> = vec![vec![]];
-        for a in (1..n).filter(|_| !one_line) {
+        for a in (1..end).filter(|_| !one_line) {
             splits.push(vec![a]);
-            for b in a + 1..n {
+            for b in a + 1..end {
                 splits.push(vec![a, b]);
             }
         }
@@ -257,6 +264,15 @@ impl Hand {
 }
 
 const INKS: [[u8; 3]; 2] = [[18, 18, 22], [250, 250, 246]];
+
+#[test]
+fn sequel_number_stays_with_its_word() {
+    for title in ["Sonic The Hedgehog 2", "Example Adventure III"] {
+        let (lines, _) = hand_font().unwrap().fit(title, 42, 180.0, 180.0, false);
+        assert!(lines.last().unwrap().contains(' '));
+        assert_eq!(lines.join(" "), title);
+    }
+}
 
 /// Black or white marker, whichever stands out more on the plastic.
 pub fn ink_for(shell: [u8; 3]) -> [u8; 3] {

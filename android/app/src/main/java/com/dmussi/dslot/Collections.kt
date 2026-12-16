@@ -37,9 +37,9 @@ internal object Collections {
         var replaced = false
         val dialog = DSlotModalDialog(activity, "COLLECTIONS",
             if (data.lists.isEmpty()) "Your own groups of games, a game in as many as you like. " +
-                "Make one here, then add games from a game's LAUNCH WITH window (its COLLECTIONS button)."
+                "Make one here, then press START on a game and choose Collections."
             else "The one picked shows on the shelf's Collection rack. Add games from a game's " +
-                "LAUNCH WITH window (its COLLECTIONS button).",
+                "Game Options menu (START, then Collections).",
             onDismiss = { if (!replaced) onClose() })
         for (entry in data.lists) {
             val mark = if (entry.name == data.shown) "  (on the shelf)" else ""

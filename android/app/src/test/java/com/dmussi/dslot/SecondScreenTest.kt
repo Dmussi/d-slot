@@ -5,6 +5,13 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class SecondScreenTest {
+    @Test fun detailsSkipRepeatedTitlesAndStudios() {
+        val info = SecondScreenArt.Info("Race", "1998", "Studio", "Studio", "Racing", "2", "Summary")
+        assertEquals("1998 · Racing\nPlayers: 2\nDeveloper: Studio", SecondScreen.detailLines(info, "RACE"))
+        assertEquals("Race\n1998 · Racing\nPlayers: 2\nDeveloper: Studio\nPublisher: Games",
+            SecondScreen.detailLines(info.copy(publisher = "Games"), "Other"))
+    }
+
     @Test fun readsTheShelfSelection() {
         assertEquals(SecondScreen.Selection("Game Boy Advance", "Zelda", "content://a/b"),
             SecondScreen.Selection.parse("Game Boy Advance\tZelda\tcontent://a/b"))

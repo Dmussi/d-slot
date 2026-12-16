@@ -548,7 +548,7 @@ internal object RetroArchLaunch {
             return send(activity, intent, "Sending $fileName to ${standalone.name}", standalone.name)
         }
         if (platform in Systems.NO_RETROARCH)
-            return "Install an emulator for this system in Library > Get Apps, or choose an app with LAUNCH WITH."
+            return "Install an emulator in Library > Get Apps, or press START and choose Launch With."
         val pkg = chosenPackage(activity)
             ?: return "Install an emulator for this system, then choose it in Library > Emulators."
         val path = pathFor(uri, activity)
@@ -573,9 +573,9 @@ internal object RetroArchLaunch {
     fun openWindow(activity: Activity, onClose: () -> Unit) {
         val present = installed(activity)
         val message = if (present.isEmpty()) {
-            "RetroArch isn't installed. Systems set to RetroArch will ask for it."
+            "Showing installed apps. Get Apps adds more emulators."
         } else {
-            "RetroArch and other emulators play with their own settings, saves and states. The shelf stays D-Slot's."
+            "Choose a default for each system. Download cores in RetroArch."
         }
         var replaced = false
         val dialog = DSlotModalDialog(activity, "EMULATORS", message, onDismiss = { if (!replaced) onClose() })
@@ -583,17 +583,39 @@ internal object RetroArchLaunch {
             val current = present.indexOf(chosenPackage(activity)).coerceAtLeast(0)
             dialog.addChoice("RETROARCH", present, current) { setPackage(activity, present[it]) }
         }
+        val missing = mutableListOf<String>()
+        var first = true
         for ((platform, name) in SYSTEM_NAMES.filter { Systems.row(it.first) != null }) {
-            val options = options(activity, platform)
-            // A system only standalone apps play, with none installed.
-            if (options.isEmpty()) continue
-            val current = optionIndex(options, platform, choice(activity, platform)).coerceAtLeast(0)
-            dialog.addChoice(name.uppercase(Locale.ROOT), options.map { it.second }, current) {
-                setChoice(activity, platform, options[it].first)
+            val options = options(activity, platform).filter { present.isNotEmpty() || !isRetroArch(it.first) }
+            if (options.isEmpty()) {
+                missing.add(name)
+                continue
+            }
+            if (first) {
+                dialog.addSection("SYSTEM DEFAULTS")
+                first = false
+            }
+            val original = choice(activity, platform)
+            val current = optionIndex(options, platform, original)
+            val labels = options.map { it.second }
+            val offset = if (current < 0) 1 else 0
+            dialog.addChoice(name.uppercase(Locale.ROOT),
+                if (current < 0) listOf("Unavailable") + labels else labels, current + offset) {
+                setChoice(activity, platform, if (it < offset) original else options[it - offset].first)
             }
         }
+        if (missing.isNotEmpty()) {
+            dialog.addSection("NO EMULATOR INSTALLED")
+            dialog.addText(missing.joinToString(", "))
+        }
+        dialog.addRow("GET APPS") {
+            replaced = true
+            dialog.dismiss()
+            AppStore.openWindow(activity) { openWindow(activity, onClose) }
+        }
+        dialog.setLegend("LEFT RIGHT" to "CHANGE", "A" to "SELECT", "B" to "BACK")
         // Any other app, for a system: the system, then the app.
-        dialog.addButton("USE ANOTHER APP") {
+        dialog.addRow("USE ANOTHER APP") {
             replaced = true
             dialog.dismiss()
             pickSystem(activity) { openWindow(activity, onClose) }
@@ -631,34 +653,20 @@ internal object RetroArchLaunch {
                        gameName: String? = null, note: String? = null, discs: List<Int> = emptyList(),
                        onScrape: (() -> Unit)? = null, onClose: () -> Unit) {
         val system = SYSTEM_NAMES.firstOrNull { it.first == platform }?.second ?: platform
-        val options = options(activity, platform)
         val own = gameChoice(activity, key)
-        val current = own?.let { optionIndex(options, platform, it) }?.takeIf { it >= 0 }
-        // Scrape This Game takes this window's place, and its close.
+        val emulator = nameOf(activity, platform, own ?: choice(activity, platform))
         var replaced = false
-        val dialog = DSlotModalDialog(activity, "LAUNCH WITH",
-            "$title\nHow this game opens. System default is the $system emulator in Library > Emulators." +
-                // The account's progress in it (RetroAchievements.lineFor).
-                note?.let { "\n$it" }.orEmpty(),
+        val dialog = DSlotModalDialog(activity, "GAME OPTIONS",
+            "$title\n$system" + note?.let { "\n$it" }.orEmpty(),
             onDismiss = { if (!replaced) onClose() })
-        fun mark(chosen: Boolean) = if (chosen) "  (chosen)" else ""
-        val rows = ArrayList<android.widget.TextView>()
-        rows.add(dialog.addRow("System default: ${nameOf(activity, platform, choice(activity, platform))}" + mark(current == null)) {
-            setGameChoice(activity, key, null)
-            dialog.dismiss()
-        })
-        options.forEachIndexed { i, (id, name) ->
-            rows.add(dialog.addRow(name + mark(current == i)) {
-                setGameChoice(activity, key, id)
-                dialog.dismiss()
-            })
-        }
-        dialog.addRow("Another app…") {
+        dialog.addSection("PLAY")
+        dialog.addRow("Launch with  ·  $emulator") {
             replaced = true
             dialog.dismiss()
-            pickApp(activity, "LAUNCH WITH", title, onClose) { packageName ->
-                rememberCustom(activity, platform, packageName)
-                setGameChoice(activity, key, customId(packageName))
+            chooseGameEmulator(activity, platform, title, key) {
+                if (!activity.isFinishing && !activity.isDestroyed)
+                    openLaunchWith(activity, platform, title, key, gameName, note, discs, onScrape, onClose)
+                else onClose()
             }
         }
         // A game on several discs is one cart: the disc it starts (Discs).
@@ -669,6 +677,7 @@ internal object RetroArchLaunch {
                 Discs.setChosen(activity, key, if (chosen == 0) 0 else discs[chosen])
             }
         }
+        if (gameName != null || onScrape != null) dialog.addSection("LIBRARY")
         // Where the game stands for its player (Backlog), counted on the
         // systems page's PROFILE tab; kept by its portable name.
         if (gameName != null) {
@@ -679,37 +688,9 @@ internal object RetroArchLaunch {
                 Thread({ Backlog.set(dir, gameName, status) }, "slot-backlog").start()
             }
         }
-        // Emulators not installed yet, when Get Apps can fetch them: the
-        // ones its lists name, or every one while no list has been loaded.
-        val kept = AppStore.kept(activity).map { it.id }.toSet()
-        fun get(name: String, packages: List<String>) {
-            if (kept.isNotEmpty() && packages.none { it in kept }) return
-            dialog.addRow("Get $name") {
-                replaced = true
-                dialog.dismiss()
-                AppStore.openFor(activity, name, packages, onClose)
-            }
-        }
-        val retroArch = chosenPackage(activity)
-        if (retroArch == null) get("RetroArch", PACKAGES)
-        for (emulator in Standalones.forPlatform(platform)) {
-            if (Standalones.installedPackage(activity, emulator) == null) get(emulator.name, emulator.packages)
-        }
-        // A core is RetroArch's own to fetch: its folder is closed to
-        // every other app, so the window can only take the player there.
-        if (retroArch != null && retroArchOptions(platform).isNotEmpty()) {
-            dialog.addButton("DOWNLOAD CORES IN RETROARCH") {
-                val open = activity.packageManager.getLaunchIntentForPackage(retroArch)
-                if (open != null) {
-                    DSlotToast.makeText(activity, "In RetroArch: Online Updater > Core Downloader " +
-                        "(or Load Core > Download a Core).", android.widget.Toast.LENGTH_LONG).show()
-                    runCatching { activity.startActivity(open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                }
-            }
-        }
         // The player's own collections it is in (Collections).
         if (gameName != null) {
-            dialog.addButton("COLLECTIONS") {
+            dialog.addRow("COLLECTIONS") {
                 replaced = true
                 dialog.dismiss()
                 Collections.forGame(activity, title, gameName, onClose)
@@ -717,13 +698,13 @@ internal object RetroArchLaunch {
         }
         // The screenshots taken while this game played (ScreenshotGallery).
         if (gameName != null) {
-            dialog.addButton("SCREENSHOTS") {
+            dialog.addRow("SCREENSHOTS") {
                 if (!ScreenshotGallery.allowed(activity)) {
                     activity.requestPermissions(arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE),
                         ScreenshotGallery.REQUEST)
                     DSlotToast.makeText(activity, "Allow D-Slot to see your pictures, then press SCREENSHOTS again.",
                         android.widget.Toast.LENGTH_LONG).show()
-                    return@addButton
+                    return@addRow
                 }
                 Thread({
                     val shots = try { ScreenshotGallery.find(activity, gameName) } catch (_: Exception) { emptyList() }
@@ -742,10 +723,80 @@ internal object RetroArchLaunch {
             }
         }
         if (onScrape != null) {
-            dialog.addButton("SCRAPE THIS GAME") {
+            dialog.addRow("SCRAPE THIS GAME") {
                 replaced = true
                 dialog.dismiss()
                 onScrape()
+            }
+        }
+        dialog.addButton("DONE") { dialog.dismiss() }
+        if (gameName != null || discs.size > 1)
+            dialog.setLegend("LEFT RIGHT" to "CHANGE", "A" to "SELECT", "B" to "BACK")
+        dialog.show()
+    }
+
+    private fun chooseGameEmulator(activity: Activity, platform: String, title: String,
+                                   key: String, onClose: () -> Unit) {
+        val retroArch = chosenPackage(activity)
+        val options = options(activity, platform).filter { retroArch != null || !isRetroArch(it.first) }
+        val own = gameChoice(activity, key)
+        val current = own?.let { optionIndex(options, platform, it) }?.takeIf { it >= 0 }
+        var replaced = false
+        val dialog = DSlotModalDialog(activity, "LAUNCH WITH",
+            "$title\nChoose an emulator for this game only.",
+            onDismiss = { if (!replaced) onClose() })
+        if (own != null && current == null) dialog.addText("Saved emulator unavailable. Choose a replacement.")
+        dialog.addSection("EMULATOR")
+        fun mark(chosen: Boolean) = if (chosen) "  (chosen)" else ""
+        val rows = ArrayList<android.widget.TextView>()
+        rows.add(dialog.addRow("System default: ${nameOf(activity, platform, choice(activity, platform))}" + mark(own == null)) {
+            setGameChoice(activity, key, null)
+            dialog.dismiss()
+        })
+        options.forEachIndexed { i, (id, name) ->
+            rows.add(dialog.addRow(name + mark(current == i)) {
+                setGameChoice(activity, key, id)
+                dialog.dismiss()
+            })
+        }
+        dialog.addRow("Another app…") {
+            replaced = true
+            dialog.dismiss()
+            pickApp(activity, "LAUNCH WITH", title, onClose) { packageName ->
+                rememberCustom(activity, platform, packageName)
+                setGameChoice(activity, key, customId(packageName))
+            }
+        }
+        // Emulators not installed yet, when Get Apps can fetch them: the
+        // ones its lists name, or every one while no list has been loaded.
+        val kept = AppStore.kept(activity).map { it.id }.toSet()
+        var downloadsShown = false
+        fun get(name: String, packages: List<String>) {
+            if (kept.isNotEmpty() && packages.none { it in kept }) return
+            if (!downloadsShown) {
+                dialog.addSection("GET APPS")
+                downloadsShown = true
+            }
+            dialog.addRow("Get $name") {
+                replaced = true
+                dialog.dismiss()
+                AppStore.openFor(activity, name, packages, onClose)
+            }
+        }
+        if (retroArch == null && platform !in Systems.NO_RETROARCH) get("RetroArch", PACKAGES)
+        for (emulator in Standalones.forPlatform(platform)) {
+            if (Standalones.installedPackage(activity, emulator) == null) get(emulator.name, emulator.packages)
+        }
+        // A core is RetroArch's own to fetch: its folder is closed to
+        // every other app, so the window can only take the player there.
+        if (retroArch != null && retroArchOptions(platform).isNotEmpty()) {
+            dialog.addRow("DOWNLOAD CORES IN RETROARCH") {
+                val open = activity.packageManager.getLaunchIntentForPackage(retroArch)
+                if (open != null) {
+                    DSlotToast.makeText(activity, "In RetroArch: Online Updater > Core Downloader " +
+                        "(or Load Core > Download a Core).", android.widget.Toast.LENGTH_LONG).show()
+                    runCatching { activity.startActivity(open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                }
             }
         }
         dialog.show()

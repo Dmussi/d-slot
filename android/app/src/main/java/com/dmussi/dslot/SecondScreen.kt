@@ -579,11 +579,40 @@ internal class SecondScreen(
             } catch (_: java.util.concurrent.RejectedExecutionException) { }
         }
 
-        private fun infoText(info: SecondScreenArt.Info?, played: String?): String =
-            gameInfoText(context, info, played)
+        private fun infoText(info: SecondScreenArt.Info?, played: String?): CharSequence {
+            factsScroll.scrollTo(0, 0)
+            val text = android.text.SpannableStringBuilder()
+            fun section(label: String, body: String?) {
+                if (body.isNullOrBlank()) return
+                if (text.isNotEmpty()) text.append("\n\n")
+                val start = text.length
+                text.append(label)
+                val flags = android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                text.setSpan(android.text.style.ForegroundColorSpan(DSlotUi.accent), start, text.length, flags)
+                text.setSpan(android.text.style.RelativeSizeSpan(.86f), start, text.length, flags)
+                text.append('\n').append(body)
+            }
+            val details = info?.takeUnless { it.isEmpty() }
+            if (details != null) {
+                section("GAME DETAILS", detailLines(details, title.text.toString()))
+            }
+            section("YOUR PLAY HISTORY", played)
+            if (details == null) section("GAME INFO", gameInfoText(context, null, null))
+            else section("ABOUT", details.synopsis)
+            return if (text.isEmpty()) info?.name.orEmpty() else text
+        }
     }
 
     companion object {
+        internal fun detailLines(info: SecondScreenArt.Info, title: String): String = buildList {
+            if (info.name.isNotBlank() && !info.name.equals(title, ignoreCase = true)) add(info.name)
+            val meta = listOf(info.year, info.genre).filter { it.isNotBlank() }
+            if (meta.isNotEmpty()) add(meta.joinToString(" · "))
+            if (info.players.isNotBlank()) add("Players: ${info.players}")
+            if (info.developer.isNotBlank()) add("Developer: ${info.developer}")
+            if (info.publisher.isNotBlank() && info.publisher != info.developer) add("Publisher: ${info.publisher}")
+        }.joinToString("\n")
+
         /** A game's play record, then what ScreenScraper says of it. */
         internal fun gameInfoText(context: Context, info: SecondScreenArt.Info?, played: String?): String {
             val head = played?.let { it + "\n\n" }.orEmpty()

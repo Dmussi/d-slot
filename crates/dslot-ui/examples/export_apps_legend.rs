@@ -66,6 +66,8 @@ fn export(destination: &std::path::Path) -> Result<(), Box<dyn std::error::Error
         ("heading-save-folder.png", heading("SAVE FOLDER")),
         ("heading-bios-folder.png", heading("BIOS FOLDER")),
         ("heading-emulators.png", heading("EMULATORS")),
+        ("heading-game-options.png", heading("GAME OPTIONS")),
+        ("heading-collections.png", heading("COLLECTIONS")),
         ("heading-launch-with.png", heading("LAUNCH WITH")),
         ("heading-screenscraper.png", heading("SCREENSCRAPER")),
         ("heading-artwork.png", heading("ARTWORK")),

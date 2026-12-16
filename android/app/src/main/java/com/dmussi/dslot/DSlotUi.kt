@@ -149,7 +149,12 @@ internal object DSlotUi {
             // Where the window opens from, as the native pages' paths.
             val path = when (title.uppercase(Locale.ROOT)) {
                 "APPS", "RETROACHIEVEMENTS" -> "MENU"
-                "ROMM", "D-SLOT FOLDER", "OLD SLOT FOLDER", "BIOS FOLDER" -> "MENU › LIBRARY"
+                "ROMM", "D-SLOT FOLDER", "OLD SLOT FOLDER", "BIOS FOLDER",
+                "EMULATORS", "COLLECTIONS" -> "MENU › LIBRARY"
+                "GAME OPTIONS" -> "SHELF"
+                "LAUNCH WITH", "SCRAPE GAME" -> "SHELF › GAME OPTIONS"
+                "SEARCH" -> "MENU"
+                "ARTWORK" -> "MENU › SETTINGS"
                 "FILTER" -> "LIBRARY › ROMM"
                 "SIGN OUT" -> "MENU › RETROACHIEVEMENTS"
                 "SAVES ALREADY IN THIS FOLDER", "STATES ALREADY IN THIS FOLDER" ->

@@ -10,7 +10,7 @@ Your games are cartridges on a shelf, with their real labels, as in slot. D-Slot
 
 ## What D-Slot adds
 
-- **Your emulators, per system and per game.** *Library › Emulators* sends each system to RetroArch (with your own `retroarch.cfg`, shaders, overlays, hotkeys and synced saves, and the core you pick) or a standalone app: melonDS, MelonDualDS, DraStic, Pizza Boy, Azahar, Borked3DS, Citra MMJ, DuckStation, M64Plus FZ, Mupen64Plus AE, PPSSPP, Flycast, Redream, Dolphin, Dolphin MMJR. **START** on a game opens *Launch With*, to give that one game its own emulator or core. D-Slot carries no cores of its own, like ES-DE.
+- **Your emulators, per system and per game.** *Library › Emulators* sends each system to RetroArch (with your own `retroarch.cfg`, shaders, overlays, hotkeys and synced saves, and the core you pick) or a standalone app: melonDS, MelonDualDS, DraStic, Pizza Boy, Azahar, Borked3DS, Citra MMJ, DuckStation, M64Plus FZ, Mupen64Plus AE, PPSSPP, Flycast, Redream, Dolphin, Dolphin MMJR. **START** on a game opens *Game Options*. Choose *Launch With* to override its emulator or core, or manage the disc, play status, collections, screenshots and artwork. D-Slot carries no cores of its own, like ES-DE.
 - **Nintendo DS and 3DS shelves**, with their own game cards, slots and wallpapers, and **PlayStation, Nintendo 64, PSP, Dreamcast and GameCube shelves**: discs with the game's cover printed on them, the Nintendo 64's cartridge and the UMD, made for D-Slot. Disc games are found in their ES-DE folders (`psx`, `n64`, `psp`, `dreamcast`, `gc`).
 - **The second screen** (AYN Thor, Retroid Pocket Dual, any Android with a second display): swipe between the selected game's label, box art, screenshot, title screen, logo and game info, and a **Guide** page that keeps a GameFAQs or Neoseeker walkthrough beside the game while you play, offline too.
 - **ScreenScraper sign-in** with your own account, for labels, art and info.
@@ -27,7 +27,7 @@ Everything else is slot.'s: the cartridge shelf and its animations, Cart Studio,
 2. Choose your ROM folder (on internal storage or an SD card, so emulators can open the games).
 3. *Library › Saves & States*: point them at your synced RetroArch folders if you use Syncthing.
 4. *Library › Get Apps*: install the emulators you need.
-5. *Library › Emulators*: pick each system's emulator.
+5. In *Library › Emulators*, use left and right or tap a system to change its default. Choose *Get Apps* for missing emulators. Download RetroArch cores in RetroArch.
 6. *Settings › Artwork*: sign in to ScreenScraper, and choose your ES-DE folder if you have one.
 
 ## Building

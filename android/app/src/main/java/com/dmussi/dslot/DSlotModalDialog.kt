@@ -93,9 +93,10 @@ internal class DSlotModalDialog(
                     }
                 }
                 KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
-                    if (event.action == KeyEvent.ACTION_DOWN &&
-                        event.repeatCount == 0 && !busy) {
-                        moveFocus(if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) 1 else -1)
+                    if (event.action == KeyEvent.ACTION_DOWN && !busy &&
+                        (event.repeatCount == 0 || event.repeatCount % 3 == 0)) {
+                        moveFocus(if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) 1 else -1,
+                            wrap = event.repeatCount == 0)
                     }
                     return true
                 }
@@ -172,13 +173,14 @@ internal class DSlotModalDialog(
     private fun focusTargets(): List<View> =
         (fields + buttons).filter { it.isEnabled && it.visibility == View.VISIBLE }
 
-    private fun moveFocus(delta: Int) {
+    private fun moveFocus(delta: Int, wrap: Boolean = true) {
         val items = focusTargets()
         if (items.isEmpty()) return
         val active = items.indexOf(dialog.currentFocus)
+        if (!wrap && active >= 0 && active + delta !in items.indices) return
         val next = if (active < 0) 0
             else (active + delta + items.size) % items.size
-        items[next].requestFocus()
+        focusStart(items[next])
         // Back on the first item: the page's top, the sentence under the
         // title in view again (Siham 2026-11-15).
         if (next == 0) scroll.post { scroll.smoothScrollTo(0, 0) }
@@ -372,8 +374,12 @@ internal class DSlotModalDialog(
                 setTextColor(if (focused) DSlotUi.menuInk else DSlotUi.menuMuted)
             }
         }
-        fun show() { row.text = "$label   < ${values[index]} >" }
+        fun show() {
+            row.text = "$label   ‹ ${values[index]} ›"
+            row.contentDescription = "$label, ${values[index]}, ${index + 1} of ${values.size}"
+        }
         show()
+        row.setOnClickListener { if (!busy) choices[row]?.invoke(1) }
         choices[row] = { step ->
             index = (index + step + values.size) % values.size
             show()
@@ -398,7 +404,17 @@ internal class DSlotModalDialog(
         fitLegend()
     }
 
-    /** The sentence under the title, for a form with several modes. */
+    /** A non-interactive heading in the scrolling list. */
+    fun addSection(label: String) {
+        addText(label).apply {
+            setTextColor(DSlotUi.menuInk)
+            textSize = 12f
+            letterSpacing = .14f
+            setPadding(DSlotUi.menuEntryInset(activity), dp(10), 0, dp(4))
+            isAccessibilityHeading = true
+        }
+    }
+
     /** A block of text in the page that scrolls (release notes): all of
      *  its lines, where the message shows five. */
     fun addText(text: String): TextView {
