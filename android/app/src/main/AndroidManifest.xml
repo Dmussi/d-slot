@@ -71,6 +71,16 @@
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:theme="@style/Theme.DSlot">
+        <!-- Quick Settings' notifications, once the player gives access. -->
+        <service
+            android:name=".DSlotNotifications"
+            android:exported="true"
+            android:label="D-Slot Quick Settings"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|keyboardHidden"

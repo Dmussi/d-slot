@@ -1087,6 +1087,30 @@ class MainActivity : Activity() {
      * own emulator. Its portable key is read off the UI thread; the window
      * sends ExternalReturn when it closes, and so does every way it can't open.
      */
+    /** Quick Settings > Swap Screens: another screen D-Slot could move to. */
+    internal fun canSwapScreens(): Boolean = SecondScreen.otherDisplay(this,
+        getSystemService(DISPLAY_SERVICE) as android.hardware.display.DisplayManager) != null
+
+    /** Quick Settings > Swap Screens (Diego 2026-12-16, after Cocoon's): the
+     *  shelf starts again on the other screen, and the second screen's
+     *  picture follows to the one it left (SecondScreen picks the screen
+     *  D-Slot isn't on). */
+    internal fun swapScreens() {
+        val other = SecondScreen.otherDisplay(this,
+            getSystemService(DISPLAY_SERVICE) as android.hardware.display.DisplayManager) ?: return
+        secondScreen.stop()
+        val intent = Intent(this, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        try {
+            startActivity(intent, android.app.ActivityOptions.makeBasic()
+                .setLaunchDisplayId(other.displayId).toBundle())
+        } catch (error: Exception) {
+            DSlotLog.e(TAG, "Cannot move to display ${other.displayId}", error)
+            secondScreen.start()
+            DSlotToast.makeText(this, "Android wouldn't move D-Slot to the other screen.", Toast.LENGTH_LONG).show()
+        }
+    }
+
     /** Collections.kt saved a change: the shelf's Collection rack follows. */
     fun collectionsChanged(show: Boolean) {
         try { nativeCollectionsChanged(show) } catch (error: UnsatisfiedLinkError) { DSlotLog.e(TAG, "No collections call", error) }
@@ -1578,11 +1602,34 @@ class MainActivity : Activity() {
      *  (QuickPanel), as a phone's shade does. The shelf hears the touch
      *  until the pull is sure, then a cancel. */
     private var pullFrom = -1f
+    /** A tap on the status corner (clock, battery) opens it too, as
+     *  Cocoon's status icons do. */
+    private var cornerAt: Pair<Float, Float>? = null
+    private var cornerTime = 0L
     private fun pullDown(event: MotionEvent): Boolean {
         val h = window.decorView.height.toFloat()
+        val w = window.decorView.width.toFloat()
         if (h <= 0f) return false
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> pullFrom = if (event.y < h * 0.06f && !QuickPanel.isOpen()) event.y else -1f
+            MotionEvent.ACTION_DOWN -> {
+                pullFrom = if (event.y < h * 0.06f && !QuickPanel.isOpen()) event.y else -1f
+                cornerAt = if (event.y < h * 0.09f && event.x > w * 0.68f && !QuickPanel.isOpen())
+                    event.x to event.y else null
+                cornerTime = event.eventTime
+            }
+            MotionEvent.ACTION_UP -> {
+                val at = cornerAt
+                cornerAt = null
+                val slop = h * 0.03f
+                if (at != null && Math.abs(event.x - at.first) < slop && Math.abs(event.y - at.second) < slop &&
+                    event.eventTime - cornerTime < 450L) {
+                    pullFrom = -1f
+                    if (::view.isInitialized) nativeTouch(3, 0f, 0f, event.eventTime)
+                    try { QuickPanel.open(this) { nativeExternalReturn() } }
+                    catch (error: Exception) { DSlotLog.e(TAG, "Cannot open Quick Settings", error) }
+                    return true
+                }
+            }
             MotionEvent.ACTION_MOVE -> if (pullFrom >= 0f && event.y - pullFrom > h * 0.12f) {
                 pullFrom = -1f
                 if (::view.isInitialized) nativeTouch(3, 0f, 0f, event.eventTime)
@@ -1590,8 +1637,9 @@ class MainActivity : Activity() {
                 catch (error: Exception) { DSlotLog.e(TAG, "Cannot open Quick Settings", error) }
                 return true
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> pullFrom = -1f
+            MotionEvent.ACTION_CANCEL -> { pullFrom = -1f; cornerAt = null }
         }
+        if (event.actionMasked == MotionEvent.ACTION_UP) pullFrom = -1f
         return false
     }
 

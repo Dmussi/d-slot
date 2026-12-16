@@ -62,9 +62,11 @@ internal object QuickPanel {
     /** Where the focus goes (pure, for the tests): tiles 0..TILES-1 on the
      *  top row, then one row per bar. */
     internal object Nav {
-        const val TILES = 4
+        const val TILES = 5
         const val BARS = 2
-        fun down(at: Int): Int = if (at < TILES) TILES else (at + 1).coerceAtMost(TILES + BARS - 1)
+        /** `rows`: the notification rows under the bars. */
+        fun down(at: Int, rows: Int = 0): Int =
+            if (at < TILES) TILES else (at + 1).coerceAtMost(TILES + BARS + rows - 1)
         fun up(at: Int, lastTile: Int): Int = when {
             at < TILES -> at
             at == TILES -> lastTile
@@ -88,6 +90,12 @@ internal object QuickPanel {
         private lateinit var clock: TextView
         private lateinit var battery: TextView
         private lateinit var hint: TextView
+        private lateinit var notesTitle: TextView
+        private lateinit var notesList: LinearLayout
+        private lateinit var notesScroll: android.widget.ScrollView
+        /** The rows under the bars: a notification each, or the one that
+         *  asks for access. */
+        private val rows = ArrayList<Pair<View, DSlotNotifications.Note?>>()
         private val tiles = ArrayList<Tile>()
         private val bars = ArrayList<Bar>()
         private fun dp(v: Int) = DSlotUi.dp(activity, v)
@@ -120,7 +128,8 @@ internal object QuickPanel {
             tiles += Tile("WI-FI") { toggleWifi() }
             tiles += Tile("BLUETOOTH") { toggleBluetooth() }
             tiles += Tile("DO NOT DISTURB") { toggleQuiet() }
-            tiles += Tile("ANDROID SETTINGS") { go(Intent(Settings.ACTION_SETTINGS)) }
+            tiles += Tile("SWAP SCREENS") { swap() }
+            tiles += Tile("SETTINGS") { go(Intent(Settings.ACTION_SETTINGS)) }
             val row = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 tiles.forEachIndexed { i, tile ->
@@ -132,9 +141,18 @@ internal object QuickPanel {
             }
             bars += Bar("BRIGHTNESS", { brightness() }, { setBrightness(it) })
             bars += Bar("VOLUME", { volume() }, { setVolume(it) })
+            notesTitle = text(12f, DSlotUi.menuMuted).apply { text = "NOTIFICATIONS" }
+            notesList = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+            // At most a third of the screen; the rest scrolls.
+            val most = (activity.resources.displayMetrics.heightPixels * 0.32f).toInt()
+            notesScroll = object : android.widget.ScrollView(activity) {
+                override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                    super.onMeasure(widthMeasureSpec, View.MeasureSpec.makeMeasureSpec(most, View.MeasureSpec.AT_MOST))
+                }
+            }.apply { addView(notesList); isVerticalScrollBarEnabled = true }
             hint = text(13f, DSlotUi.menuMuted).apply {
                 gravity = Gravity.CENTER
-                text = "A  TOGGLE      ◀ ▶  ADJUST      B  CLOSE"
+                text = "A  SELECT      ◀ ▶  ADJUST      B  CLOSE"
             }
             card = LinearLayout(activity).apply {
                 orientation = LinearLayout.VERTICAL
@@ -152,6 +170,10 @@ internal object QuickPanel {
                     addView(bar.view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(54))
                         .apply { topMargin = dp(if (i == 0) 14 else 6) })
                 }
+                addView(notesTitle, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
+                addView(notesScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
                 addView(hint, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
                 isClickable = true
@@ -174,7 +196,9 @@ internal object QuickPanel {
                 setOnClickListener { close() }
             }
             setContentView(shade)
+            DSlotNotifications.listener = { card.post { refresh() } }
             setOnDismissListener {
+                DSlotNotifications.listener = null
                 runCatching { activity.unregisterReceiver(receiver) }
                 if (open === this) open = null
                 onClose()
@@ -214,15 +238,21 @@ internal object QuickPanel {
         override fun dispatchKeyEvent(event: KeyEvent): Boolean {
             if (event.action != KeyEvent.ACTION_DOWN) return true
             when (event.keyCode) {
-                KeyEvent.KEYCODE_DPAD_DOWN -> focus = Nav.down(focus)
+                KeyEvent.KEYCODE_DPAD_DOWN -> focus = Nav.down(focus, rows.size)
                 KeyEvent.KEYCODE_DPAD_UP -> focus = Nav.up(focus, lastTile)
                 KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
                     val delta = if (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1
                     if (focus < Nav.TILES) focus = Nav.side(focus, delta)
-                    else bars[focus - Nav.TILES].nudge(delta)
+                    else if (focus < Nav.TILES + Nav.BARS) bars[focus - Nav.TILES].nudge(delta)
                 }
-                KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER ->
-                    if (focus < Nav.TILES) tiles[focus].press() else bars[focus - Nav.TILES].press()
+                KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> when {
+                    focus < Nav.TILES -> tiles[focus].press()
+                    focus < Nav.TILES + Nav.BARS -> bars[focus - Nav.TILES].press()
+                    else -> rows.getOrNull(focus - Nav.TILES - Nav.BARS)?.let { openRow(it.second) }
+                }
+                // X or Y clears the notification chosen.
+                KeyEvent.KEYCODE_BUTTON_X, KeyEvent.KEYCODE_BUTTON_Y ->
+                    rows.getOrNull(focus - Nav.TILES - Nav.BARS)?.second?.let { clearRow(it) }
                 KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BUTTON_THUMBL,
                 KeyEvent.KEYCODE_BUTTON_SELECT, KeyEvent.KEYCODE_ESCAPE -> close()
                 KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN -> return super.dispatchKeyEvent(event)
@@ -246,12 +276,83 @@ internal object QuickPanel {
             val bt = runCatching { bluetooth?.isEnabled == true }.getOrDefault(false)
             tiles[1].set(bt, if (bluetooth == null) "None" else if (bt) "On" else "Off")
             tiles[2].set(quiet(), if (quiet()) "On" else "Off")
-            tiles[3].set(false, "Open")
+            val twoScreens = (activity as? MainActivity)?.canSwapScreens() == true
+            tiles[3].set(false, if (twoScreens) "Move" else "One screen")
+            tiles[4].set(false, "Open")
             bars.forEach { it.view.invalidate() }
+            fillNotes()
             paint()
         }
 
+        /** The notifications on show now, or the row that asks for access. */
+        private fun fillNotes() {
+            notesList.removeAllViews()
+            rows.clear()
+            fun row(top: String, under: String, note: DSlotNotifications.Note?) {
+                val first = text(13f, DSlotUi.menuInk).apply {
+                    text = top; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+                }
+                val second = text(12f, DSlotUi.menuMuted).apply {
+                    text = under; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+                    visibility = if (under.isEmpty()) View.GONE else View.VISIBLE
+                }
+                val view = LinearLayout(activity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(12), dp(7), dp(12), dp(7))
+                    addView(first); addView(second)
+                    setOnClickListener { openRow(note) }
+                    setOnLongClickListener { note?.let { clearRow(it) }; true }
+                }
+                notesList.addView(view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
+                rows += view to note
+            }
+            if (!DSlotNotifications.allowed(activity)) {
+                row("Show your notifications here", "A to allow notification access", null)
+            } else {
+                val notes = DSlotNotifications.notes(activity)
+                if (notes.isEmpty()) notesTitle.text = "NO NOTIFICATIONS"
+                else {
+                    notesTitle.text = "NOTIFICATIONS  ·  A OPEN   X CLEAR"
+                    notes.take(20).forEach { n ->
+                        row(if (n.title.isBlank()) n.app else "${n.app}  ·  ${n.title}", n.text, n)
+                    }
+                }
+            }
+            focus = focus.coerceAtMost(Nav.TILES + Nav.BARS + rows.size - 1)
+        }
+
+        private fun openRow(note: DSlotNotifications.Note?) {
+            if (note == null) {
+                go(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"))
+                return
+            }
+            val sent = runCatching { note.open?.send(); note.open != null }.getOrDefault(false)
+            if (sent) close() else hint.text = "That notification has nothing to open."
+        }
+
+        private fun clearRow(note: DSlotNotifications.Note) {
+            if (!note.clearable) { hint.text = "That one can't be cleared."; return }
+            DSlotNotifications.clear(note.key)
+            card.postDelayed({ refresh() }, 150)
+        }
+
+        private fun swap() {
+            val main = activity as? MainActivity
+            if (main == null || !main.canSwapScreens()) { hint.text = "There's only one screen here."; return }
+            dismiss()
+            main.swapScreens()
+        }
+
         private fun paint() {
+            rows.forEachIndexed { i, (view, _) ->
+                val chosen = focus == Nav.TILES + Nav.BARS + i
+                view.background = GradientDrawable().apply {
+                    setColor(if (chosen) DSlotUi.selected else DSlotUi.menuSurface)
+                    setCornerRadius(dp(10).toFloat())
+                }
+                if (chosen) notesScroll.post { notesScroll.smoothScrollTo(0, (view.top - dp(4)).coerceAtLeast(0)) }
+            }
             tiles.forEachIndexed { i, t -> t.paint(i == focus) }
             bars.forEachIndexed { i, b -> b.focused = focus == Nav.TILES + i; b.view.invalidate() }
         }
