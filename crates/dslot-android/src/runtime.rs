@@ -2858,6 +2858,15 @@ impl Engine {
                     }
                     return;
                 }
+                // L3 on the shelf: Quick Settings slides down (QuickPanel.kt).
+                if code == 106 {
+                    if pressed && !self.inserted && self.progress <= 0.0 && !self.external_pending {
+                        self.shelves[self.active].release_hold();
+                        UI_ACTION.lock().unwrap_or_else(|e| e.into_inner()).push_back(155);
+                        self.external_pending = true;
+                    }
+                    return;
+                }
                 // R3 on the shelf: Shelf View, Carousel or Grid (D-Slot).
                 if code == 107 {
                     if pressed && !self.inserted && self.progress <= 0.0 && !self.lid_covered

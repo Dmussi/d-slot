@@ -987,7 +987,7 @@ class MainActivity : Activity() {
                 153 -> Community.open(this@MainActivity, discord = false)
                 154 -> Community.open(this@MainActivity, discord = true)
                 // Main menu > Quick Settings (QuickSettings).
-                155 -> try { QuickSettings.open(this@MainActivity) { nativeExternalReturn() } }
+                155 -> try { QuickPanel.open(this@MainActivity) { nativeExternalReturn() } }
                     catch (error: Exception) { DSlotLog.e(TAG, "Cannot open Quick Settings", error); nativeExternalReturn() }
                 // Main menu > Collections (Collections).
                 156 -> try { Collections.manage(this@MainActivity) { nativeExternalReturn() } }
@@ -1569,8 +1569,30 @@ class MainActivity : Activity() {
             lidCover.awake()
             return true
         }
+        if (pullDown(event)) return true
         sendTouch(event)
         return super.dispatchTouchEvent(event)
+    }
+
+    /** A finger from the top edge pulling down opens Quick Settings
+     *  (QuickPanel), as a phone's shade does. The shelf hears the touch
+     *  until the pull is sure, then a cancel. */
+    private var pullFrom = -1f
+    private fun pullDown(event: MotionEvent): Boolean {
+        val h = window.decorView.height.toFloat()
+        if (h <= 0f) return false
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> pullFrom = if (event.y < h * 0.06f && !QuickPanel.isOpen()) event.y else -1f
+            MotionEvent.ACTION_MOVE -> if (pullFrom >= 0f && event.y - pullFrom > h * 0.12f) {
+                pullFrom = -1f
+                if (::view.isInitialized) nativeTouch(3, 0f, 0f, event.eventTime)
+                try { QuickPanel.open(this) { nativeExternalReturn() } }
+                catch (error: Exception) { DSlotLog.e(TAG, "Cannot open Quick Settings", error) }
+                return true
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> pullFrom = -1f
+        }
+        return false
     }
 
     /** Touch on the carousel (runtime/touch.rs): one finger, its position
