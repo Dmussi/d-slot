@@ -27,6 +27,8 @@ internal object EsdeMedia {
     const val REQUEST = 7341
     private const val PREFS = "dslot_esde_media"
     private const val KEY_TREE = "tree"
+    /** ES-DE labels copied whole were cut out again (LabelBox). */
+    private const val KEY_LABELS_CUT = "labels_cut_v1"
     private const val LIBRARY = "rom-library-cache-v1.json"
     private val EXTENSIONS = listOf("png", "jpg", "jpeg", "webp")
 
@@ -221,40 +223,83 @@ internal object EsdeMedia {
     // ----------------------------------------------------------- labels ---
 
     /**
-     * Copies ES-DE's physical media (the cart's own label scans) to the carts
-     * that have no label yet; [onLabel] tells the shelf to show each one.
+     * Copies ES-DE's physical media to the carts that have no label yet;
+     * [onLabel] tells the shelf to show each one. ES-DE's "physicalmedia"
+     * is often a picture of the whole cartridge (ScreenScraper's
+     * support-2D), not its label: the label is cut out of it (LabelBox),
+     * else a cart was drawn inside the cart's label well (Diego
+     * 2026-12-15). Labels copied whole before that are cut out again, once.
      */
     fun fillLabels(context: Context, onLabel: (String) -> Unit) {
         tree(context) ?: return
         val file = File(context.filesDir, LIBRARY)
         if (!file.isFile) return
         val games = try { JSONObject(file.readText()).optJSONArray("games") } catch (_: Exception) { null } ?: return
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val recut = !prefs.getBoolean(KEY_LABELS_CUT, false)
         var copied = 0
+        var redone = 0
         for (i in 0 until games.length().coerceAtMost(RomLibrary.MAX_ROMS)) {
             val row = games.optJSONObject(i) ?: continue
             val uri = row.optString("uri")
             val platform = row.optString("platform")
             if (!uri.startsWith("content://") || platform !in SYSTEMS) continue
             val target = CartLabelPaths.file(context.filesDir, uri)
-            if (target.exists()) continue
+            if (target.exists() && !recut) continue
             val game = SecondScreenArt.gameName(uri)
             val scan = picture(context, platform, game, listOf("physicalmedia")) ?: continue
+            val existed = target.exists()
             try {
-                // Labels are PNGs; ES-DE keeps JPEGs too.
-                val bitmap = android.graphics.BitmapFactory.decodeByteArray(scan, 0, scan.size) ?: continue
-                val bytes = java.io.ByteArrayOutputStream().use { out ->
-                    bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
-                    bitmap.recycle()
-                    out.toByteArray()
+                if (existed) {
+                    // Only a label this copied whole before (the same bytes
+                    // it wrote then): the player's own and others stay.
+                    if (!target.readBytes().contentEquals(wholePng(scan) ?: continue)) continue
                 }
+                val bytes = labelFrom(scan, platform) ?: continue
                 target.parentFile?.mkdirs()
                 val temp = File(target.path + ".part")
                 temp.writeBytes(bytes)
                 if (!temp.renameTo(target)) { target.writeBytes(bytes); temp.delete() }
-                copied++
+                if (existed) redone++ else copied++
                 onLabel(uri)
             } catch (_: Exception) { }
         }
-        DSlotLog.i("EsdeMedia", "Labels from ES-DE's media: $copied")
+        if (recut) prefs.edit().putBoolean(KEY_LABELS_CUT, true).apply()
+        DSlotLog.i("EsdeMedia", "Labels from ES-DE's media: $copied new, $redone cut out again")
+    }
+
+    /** The picture as it was copied before: decoded and saved as a PNG. */
+    private fun wholePng(scan: ByteArray): ByteArray? {
+        val bitmap = android.graphics.BitmapFactory.decodeByteArray(scan, 0, scan.size) ?: return null
+        return try { png(bitmap) } finally { bitmap.recycle() }
+    }
+
+    private fun png(bitmap: android.graphics.Bitmap): ByteArray =
+        java.io.ByteArrayOutputStream().use { out ->
+            bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+            out.toByteArray()
+        }
+
+    /** The label out of ES-DE's picture: cut from a whole cartridge's
+     *  picture, as it is when it is a label already; fitted to the label
+     *  well for the Game Boys. */
+    internal fun labelFrom(scan: ByteArray, platform: String): ByteArray? {
+        val bitmap = android.graphics.BitmapFactory.decodeByteArray(scan, 0, scan.size) ?: return null
+        try {
+            val w = bitmap.width
+            val h = bitmap.height
+            if (w.toLong() * h > 16_000_000L) return null
+            val px = IntArray(w * h)
+            bitmap.getPixels(px, 0, w, 0, 0, w, h)
+            val box = LabelBox.find(px, w, h)
+            val bytes = if (box == null) png(bitmap) else {
+                val cut = android.graphics.Bitmap.createBitmap(bitmap, box[0], box[1], box[2] - box[0], box[3] - box[1])
+                try { png(cut) } finally { if (cut !== bitmap) cut.recycle() }
+            }
+            return if (platform in setOf(Systems.GB, Systems.GBC, Systems.GBA))
+                AutoCartLabels.cropPhysicalCartLabel(bytes, platform) ?: bytes else bytes
+        } finally {
+            bitmap.recycle()
+        }
     }
 }
