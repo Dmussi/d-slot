@@ -41,6 +41,11 @@ internal class DSlotModalDialog(
     /** Each field's label, shown and hidden with it. */
     private val fieldLabels = HashMap<EditText, View>()
     private var messageText: TextView? = null
+    /** On a two-screen handheld: D-Slot's keyboard on the other screen,
+     *  instead of Android's over the form (SecondKeyboard). */
+    private val twoScreens = SecondKeyboard.available(activity)
+    private var keyboard: SecondKeyboard? = null
+    private var lastField: EditText? = null
     /** Rows whose value Left / Right (or A) change: the value's step. */
     private val choices = HashMap<TextView, (Int) -> Unit>()
     private var onL1: (() -> Unit)? = null
@@ -109,7 +114,9 @@ internal class DSlotModalDialog(
                     if (event.action == KeyEvent.ACTION_DOWN &&
                         event.repeatCount == 0 && !busy) {
                         val focus = currentFocus
-                        if (focus is EditText) {
+                        if (focus is EditText && twoScreens) {
+                            // Typed on the other screen's keyboard.
+                        } else if (focus is EditText) {
                             focus.requestFocus()
                             val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE)
                                 as? InputMethodManager
@@ -250,6 +257,8 @@ internal class DSlotModalDialog(
         dialog.setContentView(root)
         dialog.setCanceledOnTouchOutside(false)
         dialog.setOnDismissListener {
+            keyboard?.close()
+            keyboard = null
             secretFields.forEach { it.text.clear() }
             onDismiss()
         }
@@ -285,6 +294,8 @@ internal class DSlotModalDialog(
         body.addView(field, LinearLayout.LayoutParams(-1, fieldHeight).apply {
             bottomMargin = fieldGap
         })
+        if (twoScreens) field.showSoftInputOnFocus = false
+        field.setOnFocusChangeListener { _, focused -> if (focused) lastField = field }
         fields.add(field)
         fieldLabels[field] = caption
         if (password) secretFields.add(field)
@@ -524,6 +535,11 @@ internal class DSlotModalDialog(
         // The initial focused EditText must not rely on D-pad scrolling to
         // finish its layout. Start at the top after all inputs are measured.
         scroll.post { scroll.scrollTo(0, 0) }
+        if (twoScreens && fields.isNotEmpty() && keyboard == null) {
+            keyboard = SecondKeyboard.open(activity,
+                target = { (dialog.currentFocus as? EditText) ?: lastField?.takeIf { it.visibility == View.VISIBLE } },
+                onDone = { moveFocus(1) })
+        }
         (fields.firstOrNull { it.visibility == View.VISIBLE } ?: buttons.firstOrNull())?.let { first ->
             focusStart(first)
             // A window not laid out yet can refuse it: once more after.
