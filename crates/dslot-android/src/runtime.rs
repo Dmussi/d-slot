@@ -316,7 +316,7 @@ enum ShelfOverlay {
     Romm,
 }
 
-const MENU_TEXT: [&str; 203] = [
+const MENU_TEXT: [&str; 204] = [
     "MENU",                             // 0
     "Library",                          // 1
     "Cart Studio",                      // 2
@@ -527,11 +527,14 @@ const MENU_TEXT: [&str; 203] = [
     "Bar Color",                          // 200, Wallpaper Options: the slot bar under an accent
     "Random Game",                        // 201, the main menu: a game at random (D-Slot)
     "Quick Settings",                     // 202, the main menu: Wi-Fi, Bluetooth, DND, brightness, volume
+    "Collections",                        // 203, the main menu: the player's own groups of games
 ];
 
 /// The main menu, top to bottom: Search (D-Slot), Library, Cart Studio,
 /// Apps, Settings, About.
-const MAIN_MENU_ROWS: [usize; 8] = [SEARCH_ROW, RANDOM_ROW, QUICK_ROW, 1, 2, 48, 25, 31];
+const MAIN_MENU_ROWS: [usize; 9] = [SEARCH_ROW, RANDOM_ROW, COLLECTIONS_ROW, QUICK_ROW, 1, 2, 48, 25, 31];
+/// Collections: MainActivity's window (UI action 156, Collections.kt).
+const COLLECTIONS_ROW: usize = 203;
 /// Quick Settings: MainActivity's window (UI action 155).
 const QUICK_ROW: usize = 202;
 /// Random Game (Diego 2026-12-16, after Cocoon's): the shelf moves to a
@@ -565,7 +568,7 @@ fn test_carts() -> Vec<dslot_store::Cart> {
 /// SETTING_VALUE_NAMES' "OFF".
 const OFF_VALUE: usize = 5;
 /// Every Settings value face, by index: setting_face gives these indices.
-const SETTING_VALUE_NAMES: [&str; 256] = ["2×", "3×", "4×", "6×", "ON", "OFF",
+const SETTING_VALUE_NAMES: [&str; 257] = ["2×", "3×", "4×", "6×", "ON", "OFF",
                               "LCD3x", "Grid", "Dot", "Simpletex",
                               "STANDARD", "RESPONSIVE", "1 FRAME", "2 FRAMES",
                               "DISPLAY SYNC", "TURBO A/B", "A/B",
@@ -660,8 +663,9 @@ const SETTING_VALUE_NAMES: [&str; 256] = ["2×", "3×", "4×", "6×", "ON", "OFF
                                "Accent Stripes", "Stripes",
                                "OFF", "YELLOW", "ORANGE", "RED", "PINK", "PURPLE", "BLUE", "TEAL",
                                "GREEN", "GREY", "DOODLES", "WALLPAPER", "THEME", "EACH SYSTEM",
-                               // LIST_VALUE: Shelf View's List.
-                               "LIST",
+                               // COVER_FLOW_VALUE, LIST_VALUE: Shelf View's
+                               // Cover Flow and List.
+                               "COVER FLOW", "LIST",
                                // SHELF_VIEW_VALUE: Interface > Shelf View's
                                // Carousel (its Grid is Shelves' GRID).
                                "CAROUSEL",
@@ -686,8 +690,9 @@ const ROTATE_VALUES: usize = SETTING_VALUE_NAMES.len() - 21;
 const SHELF_VIEW_VALUE: usize = ROTATE_VALUES - 1;
 /// Interface > Theme's values, just before it: SYSTEM and the nine accents,
 /// DOODLES, Bar Color's WALLPAPER and THEME, Drawing's EACH SYSTEM.
-const THEME_VALUES: usize = SHELF_VIEW_VALUE - 15;
+const THEME_VALUES: usize = SHELF_VIEW_VALUE - 16;
 const LIST_VALUE: usize = SHELF_VIEW_VALUE - 1;
+const COVER_FLOW_VALUE: usize = SHELF_VIEW_VALUE - 2;
 const DOODLES_VALUE: usize = THEME_VALUES + 10;
 /// Wallpaper's Stripes, just before the theme's values.
 const STRIPES_VALUE: usize = THEME_VALUES - 1;
@@ -900,6 +905,7 @@ fn setting_face(key: usize, settings: &Settings) -> Option<usize> {
             crate::settings::ShelfView::Carousel => SHELF_VIEW_VALUE,
             crate::settings::ShelfView::Grid => SHELVES_LAYOUT_VALUES + 1,
             crate::settings::ShelfView::List => LIST_VALUE,
+            crate::settings::ShelfView::CoverFlow => COVER_FLOW_VALUE,
         },
         28 => if settings.time_format==crate::settings::TimeFormat::TwelveHour
             {35}else{36},
@@ -1562,6 +1568,11 @@ impl Engine {
             .take(Platform::ALL.len()).map(|shelf| shelf.carts.as_slice())
             .chain(std::iter::once(video_carts.as_slice())).collect();
         let favorite_carts=crate::favorites::carts(&favorite_ids, &system_carts);
+        // The Collection rack: the player's chosen collection (collections.rs).
+        let collection = visuals_root.as_deref().and_then(crate::collections::shown);
+        let collection_carts = collection.as_ref()
+            .map(|(_, games)| crate::favorites::carts(games, &system_carts)).unwrap_or_default();
+        let collection_name = collection.map(|(name, _)| name);
         shelves.push(Shelf::new_by_title(favorite_carts));
         debug_assert_eq!(shelves.len(), VIDEO_RACK);
         shelves.push(Shelf::new_by_title(video_carts));
@@ -1569,7 +1580,7 @@ impl Engine {
         // keeps the 3.0 test shelf at its own rack (3.0.0-cartes1).
         shelves.push(Shelf::new(Vec::new()));
         debug_assert_eq!(shelves.len(), TEST_RACK);
-        shelves.push(Shelf::new(if settings.test_shelf { test_carts() } else { Vec::new() }));
+        shelves.push(Shelf::new_by_title(collection_carts));
 
         // Original Slot names, not abbreviations: Game Boy Advance,
         // Game Boy, Game Boy Color. Keep the existing 3x antialiased 16px
@@ -1592,7 +1603,7 @@ impl Engine {
             favorites_label.w);
         let video_label=platform_name_face("Game Boy Advance Video");
         let video_platform_face=Printed::new(gpu.create_face(&video_label), video_label.w);
-        let test_label=platform_name_face("3.0 TEST");
+        let test_label=platform_name_face(collection_name.as_deref().unwrap_or("COLLECTION"));
         let test_platform_face=Printed::new(gpu.create_face(&test_label), test_label.w);
 
         steps.mark("platform names");
@@ -2643,6 +2654,11 @@ impl Engine {
                                         },
                                         Some(RANDOM_ROW) => if self.select_random_cart() { ShelfOverlay::None }
                                             else { ShelfOverlay::Menu { row } },
+                                        Some(COLLECTIONS_ROW) => {
+                                            UI_ACTION.lock().unwrap_or_else(|e| e.into_inner()).push_back(156);
+                                            self.external_pending = true;
+                                            ShelfOverlay::Menu { row }
+                                        },
                                         Some(QUICK_ROW) => {
                                             UI_ACTION.lock().unwrap_or_else(|e| e.into_inner()).push_back(155);
                                             self.external_pending = true;
@@ -2851,6 +2867,7 @@ impl Engine {
                             crate::settings::ShelfView::Grid => "Shelf View: Grid",
                             crate::settings::ShelfView::List => "Shelf View: List",
                             crate::settings::ShelfView::Carousel => "Shelf View: Carousel",
+                            crate::settings::ShelfView::CoverFlow => "Shelf View: Cover Flow",
                         }.into());
                     }
                     return;
@@ -3630,16 +3647,38 @@ impl Engine {
             }
         }
     }
-    /// Interface > 3.0 Test Shelf turned on or off (3.0.0-cartes1).
+    /// The old 3.0 test shelf's rack shows the player's chosen collection
+    /// now (Diego 2026-12-16, collections.rs); Interface no longer offers
+    /// the test shelf.
     fn rebuild_test_shelf(&mut self) {
-        let carts = if self.settings.test_shelf { test_carts() } else { Vec::new() };
-        let Some(shelf) = self.shelves.get_mut(TEST_RACK) else { return };
-        if shelf.carts == carts { return; }
-        self.cart_render.invalidate_shelf(TEST_RACK);
-        let moves = self.shelves[TEST_RACK].update_carts(carts);
-        self.rekey_rack_visuals(TEST_RACK, &moves);
-        if self.active == TEST_RACK && self.shelves[TEST_RACK].carts.is_empty() {
+        self.rebuild_collection(false);
+    }
+    /// collections.json changed (Collections.kt): the Collection rack
+    /// takes the chosen collection's games and name; `show` moves the shelf
+    /// there.
+    pub(super) fn rebuild_collection(&mut self, show: bool) {
+        let Some(root) = Self::recents_root() else { return };
+        let collection = crate::collections::shown(&root);
+        let carts = collection.as_ref()
+            .map(|(_, games)| crate::favorites::carts(games, &self.system_carts())).unwrap_or_default();
+        let name = collection.map(|(name, _)| name).unwrap_or_else(|| "COLLECTION".into());
+        let face = platform_name_face(&name);
+        if let Some(tex) = self.test_platform_face.face {
+            self.gpu.update_face(tex, &face);
+            self.test_platform_face = Printed::new(tex, face.w);
+        }
+        if self.shelves.get(TEST_RACK).is_none() { return; }
+        if self.shelves[TEST_RACK].carts != carts {
+            self.cart_render.invalidate_shelf(TEST_RACK);
+            let moves = self.shelves[TEST_RACK].update_carts(carts);
+            self.rekey_rack_visuals(TEST_RACK, &moves);
+        }
+        let empty = self.shelves[TEST_RACK].carts.is_empty();
+        if self.active == TEST_RACK && empty {
             self.active = self.next_shelf(0, 1);
+        } else if show && !empty {
+            self.active = TEST_RACK;
+            self.platform_shown_at = Some(Instant::now());
         }
     }
     /// The selected cart is one of the 3.0 test shelf's.
@@ -4995,6 +5034,7 @@ impl Engine {
     }
     fn draw(&mut self, _vsync_frame_ns: i64) {
         if !self.gpu.graphics_ready() { return; }
+        dslot_ui::set_cover_flow(self.settings.shelf_view == crate::settings::ShelfView::CoverFlow);
         self.update_menu_palette();
         self.tick_menu_repeat();
         let (dim, sleep) = self.settings.rotate_delays();

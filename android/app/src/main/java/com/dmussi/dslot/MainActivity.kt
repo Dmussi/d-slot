@@ -131,6 +131,8 @@ class MainActivity : Activity() {
     external fun nativeFrameWatchFlush()
     external fun nativeJournal(): String
     external fun nativeReloadAll()
+    /** Collections.kt changed collections.json; [show] the Collection rack. */
+    external fun nativeCollectionsChanged(show: Boolean)
     external fun nativeSetRommSync(state: Int)
     external fun nativeSetRomsMissing(missing: Boolean)
     external fun nativeExternalClose()
@@ -987,6 +989,9 @@ class MainActivity : Activity() {
                 // Main menu > Quick Settings (QuickSettings).
                 155 -> try { QuickSettings.open(this@MainActivity) { nativeExternalReturn() } }
                     catch (error: Exception) { DSlotLog.e(TAG, "Cannot open Quick Settings", error); nativeExternalReturn() }
+                // Main menu > Collections (Collections).
+                156 -> try { Collections.manage(this@MainActivity) { nativeExternalReturn() } }
+                    catch (error: Exception) { DSlotLog.e(TAG, "Cannot open Collections", error); nativeExternalReturn() }
                 SEARCH_ACTION -> openSearch()
                 SETUP_WIZARD_ACTION -> openSetupWizard()
                 90 -> try {
@@ -1082,6 +1087,11 @@ class MainActivity : Activity() {
      * own emulator. Its portable key is read off the UI thread; the window
      * sends ExternalReturn when it closes, and so does every way it can't open.
      */
+    /** Collections.kt saved a change: the shelf's Collection rack follows. */
+    fun collectionsChanged(show: Boolean) {
+        try { nativeCollectionsChanged(show) } catch (error: UnsatisfiedLinkError) { DSlotLog.e(TAG, "No collections call", error) }
+    }
+
     private fun openLaunchWith() {
         val parts = nativeSelectedCart()?.split('\t')
         if (parts == null || parts.size < 4 || parts[2].isEmpty()) {

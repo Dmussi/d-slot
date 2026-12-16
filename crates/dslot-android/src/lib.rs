@@ -64,6 +64,7 @@ mod settings;
 mod controls;
 mod recents;
 mod favorites;
+mod collections;
 mod profile;
 mod community;
 mod achievements;

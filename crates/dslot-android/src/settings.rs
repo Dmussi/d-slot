@@ -154,7 +154,7 @@ pub enum Appearance { #[default] Dark, Light, Original, Oled }
 /// version doesn't know reads as Carousel (Settings::lenient).
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum ShelfView { #[default] Carousel, Grid, List }
+pub enum ShelfView { #[default] Carousel, Grid, List, CoverFlow }
 /// Interface > Theme > Mode's choices, in the order Right walks them.
 /// Light, Medium and Dark (Diego 2026-12-09; OLED and Original were let go,
 /// Settings::simplify_theme_once).

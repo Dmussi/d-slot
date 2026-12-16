@@ -707,6 +707,14 @@ internal object RetroArchLaunch {
                 }
             }
         }
+        // The player's own collections it is in (Collections).
+        if (gameName != null) {
+            dialog.addButton("COLLECTIONS") {
+                replaced = true
+                dialog.dismiss()
+                Collections.forGame(activity, title, gameName, onClose)
+            }
+        }
         // The screenshots taken while this game played (ScreenshotGallery).
         if (gameName != null) {
             dialog.addButton("SCREENSHOTS") {

@@ -1,6 +1,6 @@
 use dslot_gfx::{Draw, TexId, OUT_H, out_w};
 use dslot_store::{Cart, Platform};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use crate::cart::{body_of, label_rect, shelf_box, shelf_box_for, shelf_grow, Body, CART_H, CART_W};
 use crate::home::HomeMould;
@@ -14,6 +14,71 @@ const SIDE_ALPHA: f32 = 1.0;
 const STAR_INSET: f32 = 5.0;
 
 static SLACK: AtomicU32 = AtomicU32::new(0);
+
+/// Shelf View's Cover Flow (Diego 2026-12-16, after CocoonFE): the
+/// carousel with the carts beside the chosen one turned away from it,
+/// drawn narrower and stacked behind it, nearest on top.
+static FLOW: AtomicBool = AtomicBool::new(false);
+
+pub fn set_cover_flow(on: bool) {
+    FLOW.store(on, Ordering::Relaxed);
+}
+
+fn flow() -> bool {
+    FLOW.load(Ordering::Relaxed)
+}
+
+/// How much of its width a cart turned all the way shows.
+const FLOW_SQUASH: f32 = 0.5;
+/// How much smaller a turned cart stands.
+const FLOW_SIDE: f32 = 0.84;
+/// The first turned cart's centre from the chosen one's, in cart widths;
+/// and each one after it from the one before.
+const FLOW_FIRST: f32 = 0.74;
+const FLOW_STEP: f32 = 0.3;
+/// How much shorter a turned cart's far edge is than its near one.
+const FLOW_TILT: f32 = 0.2;
+/// The thin columns a turned cart is drawn in, each its own height.
+const FLOW_SLICES: usize = 24;
+
+/// A Cover Flow cart `offset` places from the middle, of box `cw` x `ch`:
+/// its centre's distance from the screen's middle, its width and height.
+fn flow_box(offset: f32, cw: f32, ch: f32) -> (f32, f32, f32) {
+    let a = offset.abs();
+    let near = a.min(1.0);
+    let far = (a - 1.0).max(0.0);
+    let scale = fit() * (1.0 + (FLOW_SIDE - 1.0) * near);
+    let squash = 1.0 + (FLOW_SQUASH - 1.0) * near;
+    let dx = offset.signum() * (near * FLOW_FIRST + far * FLOW_STEP) * CART_W as f32 * fit();
+    (dx, cw * scale * squash, ch * scale)
+}
+
+/// A cart `offset` places from the middle, turned away from it: drawn as
+/// thin columns (Draw::Span), its near edge full height and its far edge
+/// FLOW_TILT shorter, about its middle.
+fn push_turned(out: &mut Vec<Draw>, tex: TexId, (x, y, w, h): (f32, f32, f32, f32), alpha: f32, offset: f32) {
+    let tilt = FLOW_TILT * offset.abs().min(1.0);
+    if tilt <= 0.002 {
+        out.push(Draw::Tex { x, y, w, h, tex, alpha });
+        return;
+    }
+    let mid = y + h / 2.0;
+    for n in 0..FLOW_SLICES {
+        let (a, b) = (n as f32 / FLOW_SLICES as f32, (n + 1) as f32 / FLOW_SLICES as f32);
+        let u = (a + b) / 2.0;
+        // The right-hand carts lean back to the right, the left to the left.
+        let far = if offset > 0.0 { u } else { 1.0 - u };
+        let sh = h * (1.0 - tilt * far);
+        out.push(Draw::Span(Some(dslot_gfx::Span {
+            // Hard edges, overlapping: the shader's x is coarse, and soft
+            // edges let the ground show between columns.
+            left: x + w * a - 2.0, right: x + w * b + 2.0,
+            feather_left: 0.05, feather_right: 0.05,
+        })));
+        out.push(Draw::Tex { x, y: mid - sh / 2.0, w, h: sh, tex, alpha });
+    }
+    out.push(Draw::Span(None));
+}
 
 pub fn set_shelf_slack(px: f32) {
     SLACK.store(px.max(0.0).to_bits(), Ordering::Relaxed);
@@ -675,11 +740,15 @@ impl Shelf {
             let offset = target + slot as f32 - self.scroll + shift;
             let scale = fit() * shrink(offset);
             let (cw, ch) = shelf_box_for(cart);
-            let (w, h) = (cw * scale, ch * scale);
-            let centre = if shift > 0.0 {
+            let (mut w, mut h) = (cw * scale, ch * scale);
+            let mut centre = if shift > 0.0 {
                 let (here, next) = (self.centre(slot), self.centre(slot + 1));
                 here + (next - here) * shift
             } else { self.centre(slot) };
+            if flow() {
+                let (dx, fw, fh) = flow_box(offset, cw, ch);
+                (centre, w, h) = (out_w() as f32 / 2.0 + dx, fw, fh);
+            }
             let body = self.shells.get(i).copied().unwrap_or_else(|| body_of(cart));
             let foot = body_foot_y(body);
             // A little room around each cart, so a tap on its edge counts.
@@ -856,7 +925,13 @@ impl Shelf {
         // hidden cart not in the middle is looked for by its name.
         let middle = self.cart_at_offset(0)
             .is_some_and(|i| hidden == Some(self.carts[i].stem.as_str()));
-        for slot in -SLOTS..=SLOTS {
+        // Cover Flow stacks them: the farthest drawn first, the middle last.
+        let mut order: Vec<i32> = (-SLOTS..=SLOTS).collect();
+        if flow() {
+            let at = |slot: i32| (target + slot as f32 - self.scroll + self.shift(slot)).abs();
+            order.sort_by(|a, b| at(*b).total_cmp(&at(*a)));
+        }
+        for slot in order {
             let Some(i) = self.cart_at_offset(slot) else {
                 continue;
             };
@@ -870,12 +945,17 @@ impl Shelf {
             let scale = fit() * shrink(offset);
             let alpha = (1.0 + (SIDE_ALPHA - 1.0) * t) * (1.0 - recede);
             let (cw, ch) = shelf_box_for(cart);
-            let (w, h) = (cw * scale, ch * scale);
+            let (mut w, mut h) = (cw * scale, ch * scale);
             let away = offset.signum() * (1.0 + offset.abs());
-            let centre = if shift > 0.0 {
+            let mut centre = if shift > 0.0 {
                 let (here, next) = (self.centre(slot), self.centre(slot + 1));
                 here + (next - here) * shift
             } else { self.centre(slot) };
+            if flow() {
+                let (dx, fw, fh) = flow_box(offset, cw, ch);
+                (centre, w, h) = (out_w() as f32 / 2.0 + dx, fw, fh);
+            }
+            let (sx, sy) = (w / cw, h / ch);
             let mut x = centre - w / 2.0 + away * PART * recede;
             if let Some([left, right]) = clear {
                 if offset < 0.0 {
@@ -905,6 +985,13 @@ impl Shelf {
             }
             // Never show the old bright solid-colour placeholder. A cartridge
             // awaiting its PNG uses the original GBA/GB/GBC silhouette instead.
+            let turned = flow() && offset.abs() > 0.01;
+            if turned {
+                if let Some(tex) = self.face(i).or(backing) {
+                    push_turned(out, tex, (x, y, w, h), alpha * dim, offset);
+                    continue;
+                }
+            }
             out.push(match self.face(i) {
                 Some(tex) => Draw::Tex {
                     x, y, w, h, tex, alpha: alpha * dim,
@@ -924,9 +1011,9 @@ impl Shelf {
                 let k = shelf_grow(body);
                 let (lx, ly, lw) = (lx as f32 * k, ly as f32 * k, lw as f32 * k);
                 out.push(Draw::Tex {
-                    x: (x + (lx + lw) * scale - sw - STAR_INSET).round(),
-                    y: (y + ly * scale + STAR_INSET).round(),
-                    w: sw, h: sh, tex, alpha: alpha * dim,
+                    x: (x + (lx + lw) * sx - sw * sx / sy - STAR_INSET).round(),
+                    y: (y + ly * sy + STAR_INSET).round(),
+                    w: sw * sx / sy, h: sh, tex, alpha: alpha * dim,
                 });
             }
         }

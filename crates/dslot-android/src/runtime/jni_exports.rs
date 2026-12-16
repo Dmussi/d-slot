@@ -224,6 +224,11 @@ pub extern "system" fn Java_com_dmussi_dslot_MainActivity_nativeDrawFrame(
             }
         }
         if let Some(engine) = holder.borrow_mut().as_mut() {
+            // Collections.kt saved collections.json: 2 shows the rack too.
+            match COLLECTIONS_CHANGED.swap(0, Ordering::AcqRel) {
+                0 => {}
+                changed => engine.rebuild_collection(changed == 2),
+            }
             engine.draw(vsync_frame_ns);
             let moment = crate::frame_watch::Moment {
                 playing: false,
@@ -888,6 +893,16 @@ pub extern "system" fn Java_com_dmussi_dslot_MainActivity_nativeSetRomsMissing(
 /// Everything slot. read at start (settings, favourites, labels, controls)
 /// changed on disk: build the shelf again from it when no game is on.
 static RELOAD_ALL: AtomicBool = AtomicBool::new(false);
+static COLLECTIONS_CHANGED: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// Collections.kt changed collections.json; `show` takes the shelf to the
+/// Collection rack.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_dmussi_dslot_MainActivity_nativeCollectionsChanged(
+    _env: *mut c_void, _this: *mut c_void, show: jboolean,
+) {
+    COLLECTIONS_CHANGED.fetch_max(if show != 0 { 2 } else { 1 }, Ordering::AcqRel);
+}
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_dmussi_dslot_MainActivity_nativeReloadAll(

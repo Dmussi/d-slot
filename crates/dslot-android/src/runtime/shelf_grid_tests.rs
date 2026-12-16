@@ -116,7 +116,10 @@ fn switching_view_keeps_the_game() {
     assert_eq!(engine.settings.shelf_view, ShelfView::List);
     assert!(engine.shelf_list_on() && !engine.shelf_grid_on());
     assert_eq!(index(&engine), chosen);
-    // R3 again: the carousel, on the same game, settled there.
+    // R3 again: Cover Flow, then the carousel, on the same game, settled there.
+    press(&mut engine, 107);
+    assert_eq!(engine.settings.shelf_view, ShelfView::CoverFlow);
+    assert_eq!(index(&engine), chosen);
     press(&mut engine, 107);
     assert_eq!(engine.settings.shelf_view, ShelfView::Carousel);
     assert!(!engine.shelf_grid_on());
@@ -138,6 +141,8 @@ fn switching_view_keeps_the_game() {
     engine.overlay = ShelfOverlay::GeneralSettings { row };
     press(&mut engine, 96);
     assert_eq!(engine.settings.shelf_view, ShelfView::List);
+    press(&mut engine, 22);
+    assert_eq!(engine.settings.shelf_view, ShelfView::CoverFlow);
     press(&mut engine, 22);
     assert_eq!(engine.settings.shelf_view, ShelfView::Carousel);
     assert_eq!(index(&engine), chosen + 1);

@@ -110,7 +110,8 @@ impl Engine {
     fn touch_ready(&self) -> bool {
         self.settings.touchscreen
             // Shelf View's Grid is played with the buttons; List has its own.
-            && self.settings.shelf_view == crate::settings::ShelfView::Carousel
+            && matches!(self.settings.shelf_view,
+                crate::settings::ShelfView::Carousel | crate::settings::ShelfView::CoverFlow)
             && !self.inserted
             && self.progress <= 0.0
             && matches!(self.overlay, ShelfOverlay::None)

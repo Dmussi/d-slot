@@ -702,7 +702,10 @@ mod tests {
         menu_style::set_palette(None);
         menu_style::set_oled(false);
         let mut engine = Engine::new(1, Some(&entries)).unwrap();
-        engine.settings.shelf_view = crate::settings::ShelfView::List;
+        // $SCRATCH_FLOW: the same shelf as Cover Flow.
+        engine.settings.shelf_view = if std::env::var("SCRATCH_FLOW").is_ok() {
+            crate::settings::ShelfView::CoverFlow
+        } else { crate::settings::ShelfView::List };
         engine.active = platform as usize;
         if std::env::var("SCRATCH_STRIPES").is_ok() {
             engine.settings.wallpaper = if std::env::var("SCRATCH_ACCENT_STRIPES").is_ok() {

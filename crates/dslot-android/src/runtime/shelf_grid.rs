@@ -170,7 +170,8 @@ impl Engine {
         self.settings.shelf_view = match self.settings.shelf_view {
             ShelfView::Carousel => ShelfView::Grid,
             ShelfView::Grid => ShelfView::List,
-            ShelfView::List => ShelfView::Carousel,
+            ShelfView::List => ShelfView::CoverFlow,
+            ShelfView::CoverFlow => ShelfView::Carousel,
         };
         for shelf in &mut self.shelves {
             shelf.release_hold();
