@@ -316,7 +316,7 @@ enum ShelfOverlay {
     Romm,
 }
 
-const MENU_TEXT: [&str; 201] = [
+const MENU_TEXT: [&str; 202] = [
     "MENU",                             // 0
     "Library",                          // 1
     "Cart Studio",                      // 2
@@ -525,11 +525,15 @@ const MENU_TEXT: [&str; 201] = [
     "Wallpaper Options",                  // 198, each shelf's own, blur, import
     "Drawing",                            // 199, Wallpaper Options: whose doodles
     "Bar Color",                          // 200, Wallpaper Options: the slot bar under an accent
+    "Random Game",                        // 201, the main menu: a game at random (D-Slot)
 ];
 
 /// The main menu, top to bottom: Search (D-Slot), Library, Cart Studio,
 /// Apps, Settings, About.
-const MAIN_MENU_ROWS: [usize; 6] = [SEARCH_ROW, 1, 2, 48, 25, 31];
+const MAIN_MENU_ROWS: [usize; 7] = [SEARCH_ROW, RANDOM_ROW, 1, 2, 48, 25, 31];
+/// Random Game (Diego 2026-12-16, after Cocoon's): the shelf moves to a
+/// game of the library picked at random.
+const RANDOM_ROW: usize = 201;
 /// Search: a window over the menu (MainActivity's UI action 120) that
 /// finds a game by its title and moves the shelf to it.
 const SEARCH_ROW: usize = 192;
@@ -2634,6 +2638,8 @@ impl Engine {
                                             self.external_pending = true;
                                             ShelfOverlay::Menu { row }
                                         },
+                                        Some(RANDOM_ROW) => if self.select_random_cart() { ShelfOverlay::None }
+                                            else { ShelfOverlay::Menu { row } },
                                         Some(1) => ShelfOverlay::Library { row: 0 },
                                         // Cart Studio's library page.
                                         Some(2) => if self.open_cart_library() { ShelfOverlay::CartLibrary }
@@ -3677,6 +3683,29 @@ impl Engine {
     /// Search chose a game: the shelf moves to its system's shelf and to it,
     /// the menu closed. Not while a game is seated or played. False when
     /// no shelf holds it (rescanned away since).
+    /// Random Game: a game of the library (each system's shelf, no Recents,
+    /// Favorites or the test shelf), not the one chosen now when there are
+    /// others; false with none.
+    fn select_random_cart(&mut self) -> bool {
+        if self.inserted || self.awaiting_game { return false; }
+        let mut all: Vec<String> = Vec::new();
+        for (rack, shelf) in self.shelves.iter().enumerate() {
+            if rack == RECENTS_RACK || rack == FAVORITES_RACK || rack == TEST_RACK || rack == VIDEO_RACK { continue; }
+            all.extend(shelf.carts.iter().map(|cart| cart.rom.to_string_lossy().into_owned()));
+        }
+        all.sort();
+        all.dedup();
+        let now = self.selected_rom_uri();
+        if all.len() > 1 { all.retain(|uri| Some(uri) != now.as_ref()); }
+        if all.is_empty() { return false; }
+        let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos() as u64);
+        let mut x = seed ^ 0x9E37_79B9_7F4A_7C15;
+        x ^= x << 13; x ^= x >> 7; x ^= x << 17;
+        let uri = all[(x % all.len() as u64) as usize].clone();
+        self.select_cart_by_uri(&uri)
+    }
+
     fn select_cart_by_uri(&mut self, uri: &str) -> bool {
         if self.inserted || self.awaiting_game {
             return false;

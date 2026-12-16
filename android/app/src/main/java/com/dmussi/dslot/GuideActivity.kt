@@ -435,6 +435,18 @@ class GuideActivity : Activity() {
     }
 
     private var gamePicture: android.widget.ImageView? = null
+    private var sessionClock: TextView? = null
+    private var sessionLabel: TextView? = null
+    private val tick = object : Runnable {
+        override fun run() {
+            val clock = sessionClock ?: return
+            val playing = PlaySession.active() && gameUri.isNotBlank() && PlaySession.uri == gameUri
+            clock.visibility = if (playing) View.VISIBLE else View.GONE
+            sessionLabel?.visibility = clock.visibility
+            if (playing) clock.text = PlaySession.clock(PlaySession.elapsed())
+            if (!isDestroyed) main.postDelayed(this, 1000L)
+        }
+    }
     private var gameFacts: TextView? = null
 
     /** The Game tab: the game's box beside what is known of it. */
@@ -451,12 +463,28 @@ class GuideActivity : Activity() {
             visibility = if (system.isBlank()) View.GONE else View.VISIBLE
         }
         val facts = text(14f, DSlotUi.muted).apply { setLineSpacing(0f, 1.2f) }
+        // Now Playing: the session's live clock (PlaySession), paused while
+        // the screen is off; hidden when the game isn't the one playing.
+        val clock = text(28f, DSlotUi.ink).apply {
+            typeface = android.graphics.Typeface.create(DSlotUi.font(this@GuideActivity), android.graphics.Typeface.BOLD)
+            visibility = View.GONE
+        }
+        val clockLabel = text(12f, DSlotUi.accent).apply {
+            text = "NOW PLAYING"
+            letterSpacing = 0.1f
+            visibility = View.GONE
+        }
+        sessionClock = clock
+        sessionLabel = clockLabel
         gamePicture = picture
         gameFacts = facts
         val words = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = rounded(DSlotUi.surface, 16)
             setPadding(pad * 3, pad * 3, pad * 3, pad * 3)
+            addView(clockLabel)
+            addView(clock, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = pad * 2 })
             addView(name)
             addView(shelf)
             addView(ScrollView(this@GuideActivity).apply { addView(facts) },
@@ -480,6 +508,8 @@ class GuideActivity : Activity() {
     }
 
     private fun fillGame() {
+        main.removeCallbacks(tick)
+        main.post(tick)
         if (gameShown) return
         gameShown = true
         val app = applicationContext

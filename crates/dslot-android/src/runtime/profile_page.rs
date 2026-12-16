@@ -126,7 +126,17 @@ const HEAD: f32 = 30.0;
 const FOOT: f32 = 9.0;
 
 fn lines(s: &crate::profile::Section) -> f32 {
-    s.rows.len().max(usize::from(s.note.is_some())) as f32
+    s.rows.len().max(usize::from(s.note.is_some())) as f32 + if s.bars.is_empty() { 0.0 } else { BAR_LINES }
+}
+
+/// The rows' height a card's bars take (THIS WEEK's graph).
+const BAR_LINES: f32 = 3.2;
+
+/// The weekdays' letters under the bars, oldest first, today last.
+fn bar_letters(count: usize) -> Vec<&'static str> {
+    let today = crate::profile::local_day(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64));
+    (0..count as i64).map(|i| crate::profile::weekday_letter(today - (count as i64 - 1) + i)).collect()
 }
 
 /// Every card of the page in its place, and the height of a row.
@@ -509,6 +519,7 @@ impl Engine {
             wanted.push(page.name.clone());
             wanted.push(page.line.clone());
             for section in page.columns.iter().flatten() {
+                if !section.bars.is_empty() { wanted.extend(bar_letters(section.bars.len()).iter().map(|l| l.to_string())); }
                 wanted.push(section.title.clone());
                 wanted.extend(section.note.iter().cloned());
                 for row in &section.rows {
@@ -679,6 +690,32 @@ impl Engine {
                     words(out, face, right, y + 17.0, 14.0, true, alpha * 0.7);
                 }
                 let mut mid = y + HEAD + row_h / 2.0;
+                if !section.bars.is_empty() {
+                    // A bar a day, today's full, the tallest day the card's
+                    // height; each day's letter under it.
+                    let area = BAR_LINES * row_h;
+                    let letter_h = (row_h * 0.62).min(13.0);
+                    let top = y + HEAD;
+                    let base = top + area - letter_h - 6.0;
+                    let most = section.bars.iter().copied().max().unwrap_or(0).max(1) as f32;
+                    let n = section.bars.len() as f32;
+                    let slot = (right - left) / n;
+                    let bar_w = (slot * 0.56).max(3.0);
+                    for (i, (ms, letter)) in section.bars.iter().zip(bar_letters(section.bars.len())).enumerate() {
+                        let x = left + i as f32 * slot + (slot - bar_w) / 2.0;
+                        let today = i + 1 == section.bars.len();
+                        let h = ((base - top - 2.0) * (*ms as f32 / most)).max(if *ms > 0 { 3.0 } else { 1.5 });
+                        panel(out, corners, [x, base - h, bar_w, h], (bar_w / 2.0).min(4.0),
+                            [ink[0], ink[1], ink[2], alpha * if today { 0.95 } else if *ms > 0 { 0.55 } else { 0.18 }], None);
+                        if let Some(face) = state.face(letter) {
+                            let w = width_of(face, letter_h);
+                            words(out, face, x + (bar_w - w) / 2.0, base + 4.0 + letter_h / 2.0, letter_h, false,
+                                alpha * if today { 0.9 } else { 0.5 });
+                        }
+                    }
+                    out.push(tint(ink));
+                    mid += area;
+                }
                 if let Some(face) = section.note.as_ref().filter(|_| section.rows.is_empty()).and_then(|n| state.face(n)) {
                     // A note fits its card's width, smaller when long.
                     let note_h = text_h * 0.86;

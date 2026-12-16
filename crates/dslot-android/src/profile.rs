@@ -132,12 +132,15 @@ pub struct Row {
     pub right: String,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Default)]
 pub struct Section {
     pub title: String,
     pub rows: Vec<Row>,
     /// Said in place of rows while there is nothing to list.
     pub note: Option<String>,
+    /// A bar a day above the rows, oldest first (THIS WEEK's last seven
+    /// days, Diego 2026-12-16 after Cocoon's weekly graph); empty for none.
+    pub bars: Vec<u64>,
 }
 
 /// The page: the player's name and a line under it, then three columns.
@@ -252,6 +255,19 @@ pub struct Streaks {
 /// witness when the two disagree by the one day a time zone can make
 /// (local_day fell back to UTC, or the zone changed). A day further ahead
 /// is a clock that was once wrong, and is not believed.
+/// The play of each of the seven days up to today (as streaks reckons
+/// today), oldest first.
+pub fn week_bars(days: &BTreeMap<String, u64>, clock: i64) -> Vec<u64> {
+    let by_day: BTreeMap<i64, u64> = days.iter().filter_map(|(name, ms)| Some((day_number(name)?, *ms))).collect();
+    let today = if by_day.get(&(clock + 1)).is_some_and(|ms| *ms > 0) { clock + 1 } else { clock };
+    (today - 6..=today).map(|day| by_day.get(&day).copied().unwrap_or(0)).collect()
+}
+
+/// A weekday's first letter, Monday M (day numbers count from 1970-01-01, a Thursday).
+pub fn weekday_letter(day: i64) -> &'static str {
+    ["T", "F", "S", "S", "M", "T", "W"][day.rem_euclid(7) as usize]
+}
+
 pub fn streaks(days: &BTreeMap<String, u64>, clock: i64) -> Option<Streaks> {
     let played: std::collections::BTreeSet<(i64, u64)> = days.iter()
         .filter(|(_, ms)| **ms > 0).filter_map(|(name, ms)| Some((day_number(name)?, *ms))).collect();
@@ -381,7 +397,7 @@ pub fn page(files: &Files, title: &dyn Fn(&str) -> Option<String>, now: i64, tod
         (None, None) => "Press A to set up your profile".into(),
     };
 
-    let mut time = Section { title: "PLAY TIME".into(), rows: Vec::new(), note: None };
+    let mut time = Section { title: "PLAY TIME".into(), rows: Vec::new(), note: None, bars: Vec::new() };
     if played.is_empty() {
         time.note = Some("Play a game to start the clock.".into());
     } else {
@@ -389,17 +405,18 @@ pub fn page(files: &Files, title: &dyn Fn(&str) -> Option<String>, now: i64, tod
         time.rows.push(Row { left: "Games played".into(), right: grouped(played.len() as u64) });
         time.rows.push(Row { left: "Sessions".into(), right: grouped(sessions) });
     }
-    let mut by = Section { title: "BY SYSTEM".into(), rows: Vec::new(), note: None };
+    let mut by = Section { title: "BY SYSTEM".into(), rows: Vec::new(), note: None, bars: Vec::new() };
     for (system, ms) in systems.iter().take(3) {
         by.rows.push(Row { left: (*system).into(), right: short(*ms) });
     }
 
     // The last seven days and the streak, from the days kept since this
     // was added; before the first of them there is nothing true to say.
-    let mut week = Section { title: "THIS WEEK".into(), rows: Vec::new(), note: None };
+    let mut week = Section { title: "THIS WEEK".into(), rows: Vec::new(), note: None, bars: Vec::new() };
     match streaks(&files.days, today) {
         None => week.note = Some("Starts counting from today.".into()),
         Some(streaks) => {
+            week.bars = week_bars(&files.days, today);
             let time = if streaks.week == 0 { "None".into() } else { short(streaks.week) };
             week.rows.push(Row { left: "Play time".into(), right: time });
             week.rows.push(Row { left: "Streak".into(), right: days_words(streaks.current) });
@@ -409,7 +426,7 @@ pub fn page(files: &Files, title: &dyn Fn(&str) -> Option<String>, now: i64, tod
 
     let mut most: Vec<&(&String, &Stat)> = played.iter().filter(|(_, s)| s.ms > 0).collect();
     most.sort_by(|a, b| b.1.ms.cmp(&a.1.ms).then(a.0.cmp(b.0)));
-    let mut top = Section { title: "MOST PLAYED".into(), rows: Vec::new(), note: None };
+    let mut top = Section { title: "MOST PLAYED".into(), rows: Vec::new(), note: None, bars: Vec::new() };
     for (key, stat) in most.iter().take(5) {
         top.rows.push(Row { left: name_of(key), right: short(stat.ms) });
     }
@@ -417,12 +434,12 @@ pub fn page(files: &Files, title: &dyn Fn(&str) -> Option<String>, now: i64, tod
 
     let mut latest: Vec<&(&String, &Stat)> = played.iter().filter(|(_, s)| s.last > 0).collect();
     latest.sort_by(|a, b| b.1.last.cmp(&a.1.last).then(a.0.cmp(b.0)));
-    let mut last = Section { title: "LAST PLAYED".into(), rows: Vec::new(), note: None };
+    let mut last = Section { title: "LAST PLAYED".into(), rows: Vec::new(), note: None, bars: Vec::new() };
     for (key, stat) in latest.iter().take(4) {
         last.rows.push(Row { left: name_of(key), right: ago(stat.last, now) });
     }
 
-    let mut backlog = Section { title: BACKLOG_TITLE.into(), rows: Vec::new(), note: None };
+    let mut backlog = Section { title: BACKLOG_TITLE.into(), rows: Vec::new(), note: None, bars: Vec::new() };
     let marked = files.backlog.values().filter(|v| STATUSES.iter().any(|(id, _)| id == v)).count();
     if marked == 0 {
         backlog.note = Some("START on a game, then Status.".into());
@@ -435,13 +452,13 @@ pub fn page(files: &Files, title: &dyn Fn(&str) -> Option<String>, now: i64, tod
     // What is being played now, the last played first.
     let mut playing: Vec<&String> = files.backlog.iter().filter(|(_, v)| *v == "playing").map(|(k, _)| k).collect();
     playing.sort_by_key(|key| std::cmp::Reverse(files.stats.get(*key).map_or(0, |s| s.last)));
-    let mut now_playing = Section { title: "PLAYING NOW".into(), rows: Vec::new(), note: None };
+    let mut now_playing = Section { title: "PLAYING NOW".into(), rows: Vec::new(), note: None, bars: Vec::new() };
     for key in playing.iter().take(4) {
         let time = files.stats.get(*key).filter(|s| s.ms > 0).map_or(String::new(), |s| short(s.ms));
         now_playing.rows.push(Row { left: name_of(key), right: time });
     }
 
-    let mut ra = Section { title: "RETROACHIEVEMENTS".into(), rows: Vec::new(), note: None };
+    let mut ra = Section { title: "RETROACHIEVEMENTS".into(), rows: Vec::new(), note: None, bars: Vec::new() };
     match &files.ra {
         None => ra.note = Some("Press A to add your account.".into()),
         Some(account) => {

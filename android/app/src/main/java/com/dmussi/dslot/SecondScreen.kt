@@ -250,6 +250,7 @@ internal class SecondScreen(
         private var shelf: SystemSelection? = null
         private lateinit var picture: ImageView
         private lateinit var facts: TextView
+        private lateinit var infoShot: ImageView
         private lateinit var factsScroll: android.widget.ScrollView
         private lateinit var title: TextView
         private lateinit var system: TextView
@@ -281,8 +282,21 @@ internal class SecondScreen(
                 typeface = font; textSize = 15f; setTextColor(DSlotUi.ink)
                 setLineSpacing(0f, 1.15f)
             }
+            // GAME INFO: the game's screenshot over its play record and
+            // facts (Diego 2026-12-16, after Cocoon's info screen).
+            infoShot = ImageView(context).apply {
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                adjustViewBounds = true
+                maxHeight = (context.resources.displayMetrics.heightPixels * 0.42f).toInt()
+                visibility = View.GONE
+            }
             factsScroll = android.widget.ScrollView(context).apply {
-                addView(facts)
+                addView(LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(infoShot, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = pad / 2 })
+                    addView(facts)
+                })
                 visibility = View.GONE
             }
             systemPicture = ImageView(context).apply {
@@ -506,7 +520,7 @@ internal class SecondScreen(
             val info = page == Page.INFO
             factsScroll.visibility = if (info) View.VISIBLE else View.GONE
             picture.visibility = if (info) View.GONE else View.VISIBLE
-            if (info) facts.text = "…"
+            if (info) { facts.text = "…"; infoShot.setImageDrawable(null); infoShot.visibility = View.GONE }
             val app = context.applicationContext
             val shown = page
             try {
@@ -523,11 +537,17 @@ internal class SecondScreen(
                     } catch (_: Exception) { null }
                     // D-Slot's own record of the game's play (PlayStats).
                     val played = if (shown == Page.INFO) playedText(app, current.uri) else null
+                    val shot = if (shown != Page.INFO) null else try {
+                        SecondScreenArt.picture(app, SecondScreenArt.Kind.SCREENSHOT, current.platform, current.uri)
+                            ?.let { BitmapFactory.decodeFile(it.absolutePath) }
+                    } catch (_: Exception) { null }
                     val bitmap = (result as? File)?.let { BitmapFactory.decodeFile(it.absolutePath) }
                     main.post {
                         if (mine != token) return@post
                         if (shown == Page.INFO) {
                             facts.text = infoText(result as? SecondScreenArt.Info, played)
+                            infoShot.setImageBitmap(shot)
+                            infoShot.visibility = if (shot != null) View.VISIBLE else View.GONE
                         } else {
                             picture.setImageBitmap(bitmap)
                             if (bitmap == null) {

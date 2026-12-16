@@ -2975,6 +2975,7 @@ class MainActivity : Activity() {
     /** A game left for its emulator: last played now, one more launch. */
     private fun externalPlayStarted(rawUri: String) {
         externalPlay = rawUri to SystemClock.elapsedRealtime()
+        PlaySession.start(this, rawUri)
         val now = System.currentTimeMillis()
         val dir = filesDir
         playStats { PlayStats.update(dir, GameKeys.name(rawUri)) { PlayStats.launched(it, now) } }
@@ -2984,7 +2985,9 @@ class MainActivity : Activity() {
     private fun externalPlayEnded() {
         val (rawUri, since) = externalPlay ?: return
         externalPlay = null
-        val played = SystemClock.elapsedRealtime() - since
+        // The screen-off time (the handheld asleep) left out (PlaySession).
+        val played = if (PlaySession.active() && PlaySession.uri == rawUri) PlaySession.end()
+            else SystemClock.elapsedRealtime() - since
         val dir = filesDir
         // The day it ended on too, for the profile's week and streak.
         val now = System.currentTimeMillis()
