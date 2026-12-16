@@ -21,7 +21,7 @@ class SecondScreenHost : Activity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        setContentView(View(this).apply { setBackgroundColor(Color.BLACK) })
+        setContentView(View(this).apply { setBackgroundColor(DSlotUi.menuBackground) })
         current = WeakReference(this)
         DSlotLog.i("SecondScreen", "Second screen's host up on display ${display?.displayId}")
     }

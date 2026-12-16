@@ -256,6 +256,7 @@ internal class SecondScreen(
         private lateinit var system: TextView
         private lateinit var dots: TextView
         private lateinit var hint: TextView
+        private lateinit var column: LinearLayout
         private var cart: Selection? = null
         private var page = Page.BOX
         /** Bumped by every change, so a late answer for another cart or page is dropped. */
@@ -362,7 +363,7 @@ internal class SecondScreen(
                 typeface = font; textSize = 15f; setTextColor(DSlotUi.muted)
                 gravity = Gravity.CENTER
             }
-            val column = LinearLayout(context).apply {
+            column = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
                 setPadding(pad, pad, pad, pad / 2)
@@ -410,7 +411,24 @@ internal class SecondScreen(
             column.setOnTouchListener(swipe)
             factsScroll.setOnTouchListener(swipe)
             setContentView(column)
+            paint()
             render()
+        }
+
+        /** The theme's colours (Diego 2026-12-16: the bottom screen stayed
+         *  dark on Light): its ground and text, as the menus take them
+         *  (DSlotUi.updateMenuPalette). Again on every change, so a theme
+         *  picked later reaches it. */
+        private fun paint() {
+            val ground = DSlotUi.menuBackground
+            val ink = DSlotUi.menuInk
+            val lightGround = ink != DSlotUi.ink
+            window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(ground))
+            column.setBackgroundColor(ground)
+            for (view in listOf(facts, systemFacts, title)) view.setTextColor(ink)
+            for (view in listOf(dots, hint)) view.setTextColor(DSlotUi.menuMuted)
+            // The gold is too pale on a light ground: drawn deeper there.
+            system.setTextColor(if (lightGround) android.graphics.Color.rgb(150, 112, 30) else DSlotUi.accent)
         }
 
         override fun onStop() {
@@ -489,6 +507,7 @@ internal class SecondScreen(
         }
 
         private fun render() {
+            paint()
             val mine = ++token
             shelf?.let { renderSystem(it, mine); return }
             systemRow.visibility = View.GONE
