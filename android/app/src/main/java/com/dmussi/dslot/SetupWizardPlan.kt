@@ -64,6 +64,18 @@ internal object SetupWizardPlan {
         return seen.toList()
     }
 
+    /** Each system's games in a library (the ROM cache's "games"), in the
+     *  order the systems first appear. */
+    fun countsOf(games: String): Map<String, Int> {
+        val array = JSONArray(games)
+        val counts = LinkedHashMap<String, Int>()
+        for (i in 0 until array.length()) {
+            val platform = array.optJSONObject(i)?.optString("platform").orEmpty()
+            if (platform.isNotBlank()) counts[platform] = (counts[platform] ?: 0) + 1
+        }
+        return counts
+    }
+
     /** Systems in the order of `order` (Library > Emulators'), any others after, by name. */
     fun ordered(platforms: Collection<String>, order: List<String>): List<String> {
         val known = order.filter { it in platforms }

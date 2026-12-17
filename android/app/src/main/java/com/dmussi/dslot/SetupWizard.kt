@@ -1,26 +1,38 @@
 package com.dmussi.dslot
 
+import android.app.Dialog
 import android.content.Context
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import com.dmussi.dslot.SetupWizardPlan.Step
 import java.util.Locale
 import java.util.concurrent.Executors
 
 /**
  * The setup wizard (D-Slot): shown the first time D-Slot runs, and from
- * Settings > Setup Wizard. One window a step, each over the shelf like
- * D-Slot's other windows, driving the existing flows: the ROM folder and
- * Save Folder pickers (MainActivity's own result handling), Get Apps,
- * Library > Emulators' choices (RetroArchLaunch.setChoice) and Settings >
- * Artwork. Its decisions are SetupWizardPlan's.
+ * Settings > Setup Wizard. One checklist page (Diego 2026-12-17, after
+ * JUMP's and FITA's): a card a step, each turning green with a tick once
+ * done, the next one's button lit and focused. Steps: the ROM folder; the
+ * games found, by system; the emulators (missing ones to get, defaults to
+ * choose); an optional save backup folder; artwork; the second screen.
+ * Meanwhile the second screen shows D-Slot's name and the library found.
+ * It drives the existing flows: the ROM and Save Folder pickers
+ * (MainActivity's own result handling), Get Apps, Library > Emulators'
+ * choices (RetroArchLaunch.setChoice) and Settings > Artwork. Its
+ * decisions are SetupWizardPlan's.
  *
- * [open]'s close runs exactly once, when the wizard finishes (FINISH, or
- * SKIP FOR NOW / B on its first page); every other window it opens comes
- * back to it. The step is kept, so a first run Android closed behind a
- * picker comes back where it was.
+ * [open]'s close runs exactly once, when the wizard ends (OPEN MY SHELF,
+ * SKIP FOR NOW or B).
  */
 internal class SetupWizard(private val activity: MainActivity) {
     companion object {
@@ -36,8 +48,7 @@ internal class SetupWizard(private val activity: MainActivity) {
     private val worker = Executors.newSingleThreadExecutor()
     /** The open wizard's close, null while closed. */
     private var onClose: (() -> Unit)? = null
-    private var dialog: DSlotModalDialog? = null
-    private var step = Step.WELCOME
+    private var page: Page? = null
     /** Each window and each look at the library counts up: an answer for an
      *  older one is dropped. */
     private var shown = 0
@@ -52,6 +63,7 @@ internal class SetupWizard(private val activity: MainActivity) {
         val options: Map<String, List<Pair<String, String>>>,
         val defaults: Map<String, Int>,
         val missing: List<String>,
+        val counts: Map<String, Int> = emptyMap(),
     )
 
     fun startDecision(): SetupWizardPlan.Start = SetupWizardPlan.onStart(
@@ -66,22 +78,32 @@ internal class SetupWizard(private val activity: MainActivity) {
     fun open(resume: Boolean, close: () -> Unit) {
         if (onClose != null) { close(); return }
         onClose = close
-        goTo(if (resume) SetupWizardPlan.resumeStep(prefs.getString(KEY_STEP, null)) else Step.WELCOME)
+        prefs.edit().putString(KEY_STEP, "PAGE").apply()
+        try {
+            page = Page().also { it.show() }
+            refresh()
+        } catch (error: Exception) {
+            // A page that can't open ends the wizard rather than leaving
+            // the shelf waiting for it.
+            DSlotLog.e(TAG, "Cannot show the setup wizard", error)
+            finish(false)
+        }
     }
 
     /** A picker the wizard opened answered (MainActivity.onActivityResult,
      *  after its own handling): the step again, showing the folder. */
     fun pickerReturned() {
-        if (onClose != null) goTo(step)
+        if (onClose != null) refresh()
     }
 
     private fun finish(finished: Boolean) {
         val close = onClose ?: return
         onClose = null
         shown++
-        val old = dialog
-        dialog = null
+        val old = page
+        page = null
         old?.dismiss()
+        SecondScreen.setupLine = null
         prefs.edit().putString(KEY_STATE, SetupWizardPlan.stateAfter(prefs.getString(KEY_STATE, null), finished))
             .remove(KEY_STEP).apply()
         if (!finished) DSlotToast.makeText(activity, "Run setup any time from Settings > Setup Wizard.",
@@ -90,15 +112,6 @@ internal class SetupWizard(private val activity: MainActivity) {
     }
 
     private fun alive(): Boolean = onClose != null && !activity.isDestroyed && !activity.isFinishing
-
-    /** A step, with the library looked at first where it needs it (the
-     *  window before waits, its keys off, for that short look). */
-    private fun goTo(next: Step) {
-        if (!alive()) return
-        if (!SetupWizardPlan.needsLibrary(next)) { show(next, null); return }
-        dialog?.setBusy(true)
-        detect { found -> show(next, found) }
-    }
 
     private fun detect(then: (Found) -> Unit) {
         val token = ++shown
@@ -136,267 +149,273 @@ internal class SetupWizard(private val activity: MainActivity) {
         }
         val missing = SetupWizardPlan.missingEmulators(platforms, retroArch,
             (RetroArchLaunch.RETROARCH_CORES.keys + Systems.PLATFORMS) - Systems.NO_RETROARCH, standalones)
-        return Found(folder, scanning, platforms, retroArch, options, defaults, missing)
+        val counts = if (!folder) emptyMap() else activity.wizardLibraryCounts().orEmpty()
+        return Found(folder, scanning, platforms, retroArch, options, defaults, missing, counts)
     }
 
     private fun systemName(platform: String): String =
         RetroArchLaunch.SYSTEM_NAMES.firstOrNull { it.first == platform }?.second ?: platform
 
-    /** The window of a step, in place of the one before. */
-    private fun show(next: Step, found: Found?) {
+    /** The page again: the library and emulators looked at, then every
+     *  card drawn as it now stands. While games are still being read, again
+     *  each second. */
+    private fun refresh() {
         if (!alive()) return
-        val token = ++shown
-        step = next
-        prefs.edit().putString(KEY_STEP, next.name).apply()
-        val old = dialog
-        dialog = null
-        old?.dismiss()
-        try {
-            build(next, found, token)
-        } catch (error: Exception) {
-            // A window that can't open ends the wizard rather than leaving
-            // the shelf waiting for it.
-            DSlotLog.e(TAG, "Cannot show setup step $next", error)
-            finish(false)
+        detect { found ->
+            page?.fill(found)
+            if (found.scanning) main.postDelayed({ if (alive()) refresh() }, SCAN_POLL_MS)
         }
     }
 
-    private fun build(next: Step, found: Found?, token: Int) {
-        val heading = when (next) {
-            Step.WELCOME -> "Welcome to D-Slot"
-            Step.ROMS -> "Find your games"
-            Step.GET_EMULATORS -> "Check your emulators"
-            Step.CHOOSE_EMULATORS -> "Choose defaults"
-            Step.SAVES -> "Optional save backup"
-            Step.ARTWORK -> "Artwork & game details"
-            Step.DONE -> "Setup summary"
+    /** The checklist: a full-screen window over the shelf in the theme's colours. */
+    private inner class Page : Dialog(activity, android.R.style.Theme_DeviceDefault_NoActionBar_Fullscreen) {
+        private val column = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(26), dp(18), dp(26), dp(26))
         }
-        val message = SetupWizardPlan.progress(next)?.let { "$it  ·  $heading" } ?: heading
-        var window: DSlotModalDialog? = null
-        val created = DSlotModalDialog(activity, "SETUP", message, onDismiss = {
-            // B (or Android) closed the window itself, not a step change:
-            // the step before, and on the first page, setup put off.
-            if (window != null && dialog === window) {
-                dialog = null
-                if (next == Step.WELCOME) finish(false) else goTo(SetupWizardPlan.back(next))
+        private val font = DSlotUi.font(activity)
+        private val bold = Typeface.create(font, Typeface.BOLD)
+        private val lightGround = DSlotUi.menuInk != DSlotUi.ink
+        private val green = Color.rgb(94, 200, 112)
+        private val amber = if (lightGround) Color.rgb(196, 146, 52) else Color.rgb(232, 176, 74)
+        private var lit: View? = null
+        private fun dp(v: Int) = DSlotUi.dp(activity, v)
+
+        init {
+            window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(DSlotUi.menuBackground))
+            setContentView(ScrollView(activity).apply {
+                isFillViewport = true
+                addView(column, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT))
+            })
+            column.addView(text("D-SLOT", 30f, DSlotUi.menuInk, bold).apply { letterSpacing = .2f })
+            column.addView(text("Getting ready…", 15f, DSlotUi.menuMuted, null))
+        }
+
+        /** B: setup put off, as SKIP FOR NOW. */
+        override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+            if (event.action == KeyEvent.ACTION_UP &&
+                (event.keyCode == KeyEvent.KEYCODE_BUTTON_B || event.keyCode == KeyEvent.KEYCODE_BACK)) {
+                finish(false); return true
             }
-        })
-        window = created
-        dialog = created
-        var focus: TextView? = null
-        when (next) {
-            Step.WELCOME -> {
-                created.addSection("GET READY TO PLAY")
-                created.addText("Choose your games folder. D-Slot will check for emulator apps and help you install missing ones.")
-                created.addSection("MAKE IT YOURS")
-                created.addText("Add save backups and artwork now or later. No account required.")
-                created.addText("Moving devices? Skip setup and restore from Library > D-Slot Folder.")
-                created.addButton("FIND MY GAMES") { goTo(SetupWizardPlan.next(next)) }
-                created.addButton("SKIP FOR NOW") { finish(false) }
+            if (event.keyCode == KeyEvent.KEYCODE_BUTTON_B || event.keyCode == KeyEvent.KEYCODE_BACK) return true
+            return super.dispatchKeyEvent(event)
+        }
+
+        fun fill(f: Found) {
+            val focused = currentFocus?.tag
+            column.removeAllViews()
+            lit = null
+            column.addView(text("D-SLOT", 30f, DSlotUi.menuInk, bold).apply { letterSpacing = .2f })
+            column.addView(text("Set up your shelf. Each step ticks green when it's done.", 15f,
+                DSlotUi.menuMuted, null).apply { setPadding(0, dp(2), 0, dp(8)) })
+
+            // 1. The ROM folder.
+            val folder = if (f.folder) activity.romFolderPath() ?: "Storage root" else null
+            step(f.folder, folder ?: "Your ROM folder",
+                if (f.folder) null else "The folder with your system folders: gba, snes, psx…") {
+                button(if (f.folder) "CHOOSE ANOTHER FOLDER" else "CHOOSE ROM FOLDER", !f.folder, "roms") {
+                    if (!activity.wizardPickRomFolder()) toast("Couldn't open Android's folder picker.")
+                }
             }
-            Step.ROMS -> {
-                created.addSection("SELECT THE PARENT FOLDER")
-                created.addText("Choose the folder containing your system folders, such as gba, snes, psx or n64.\n\nRoms / gba / Golden Sun.gba\nRoms / snes / Super Metroid.sfc")
-                val chosen = activity.hasRomFolder()
-                created.addText("Chosen: " + if (chosen) (activity.romFolderPath() ?: "Storage root") else "nothing yet")
-                if (chosen && activity.wizardScanRunning()) {
-                    created.addText("D-Slot is reading your games. The shelf fills in behind this window.")
-                }
-                val pick = created.addRow(if (chosen) "CHOOSE ANOTHER FOLDER" else "CHOOSE ROM FOLDER") {
-                    if (!activity.wizardPickRomFolder()) created.setError("Couldn't open Android's folder picker.")
-                }
-                focus = if (chosen) null else pick
-                addSteps(created, next)
+
+            // 2. The games found.
+            val games = f.counts.values.sum()
+            if (f.folder) step(games > 0 && !f.scanning, when {
+                f.scanning && games == 0 -> "Reading your games…"
+                f.scanning -> "Reading your games…  $games so far"
+                games > 0 -> "Found $games games"
+                else -> "No games found"
+            }, if (!f.scanning && games == 0) "D-Slot looks for system folders (gba, snes, psx…) inside the folder you chose." else null) {
+                if (games > 0) addView(text(f.counts.entries.joinToString("    ") { (p, n) -> "$p $n" },
+                    14f, DSlotUi.menuInk, bold).apply { setPadding(dp(40), dp(8), 0, 0); setLineSpacing(dp(4).toFloat(), 1f) })
             }
-            Step.GET_EMULATORS -> {
-                val f = found
-                if (f != null && !f.scanning && f.platforms.isNotEmpty())
-                    created.addSection("${f.platforms.size - f.missing.size} OF ${f.platforms.size} SYSTEMS COVERED")
-                when {
-                    f == null || !f.folder -> created.addText("No ROM folder yet, so D-Slot can't tell which " +
-                        "systems you need. You can still get emulator apps now.")
-                    f.scanning -> created.addText("Still reading your games...")
-                    f.platforms.isEmpty() -> created.addText("No games found in your ROM folder yet. " +
-                        "Check its folders are named like gba, snes or psx.")
-                    f.missing.isEmpty() -> created.addText("Every system in your library has an emulator: " +
-                        f.platforms.joinToString(", ") { systemName(it) } + ".")
-                    else -> created.addText("These systems have games but no emulator installed yet: " +
-                        f.missing.joinToString(", ") { systemName(it) } + ".")
-                }
-                val needsApps = f != null && !f.scanning && f.missing.isNotEmpty()
-                if (f?.retroArch == true) created.addText("RetroArch needs a core for each system you use.")
-                if (needsApps && f != null) {
-                    created.addSection("SUGGESTED DOWNLOADS")
-                    created.addText("Choose an app to see its download. Android confirms each install.")
-                    val suggestions = linkedMapOf<String, List<String>>()
-                    if (!f.retroArch && f.missing.any { it !in Systems.NO_RETROARCH })
-                        suggestions["RetroArch"] = RetroArchLaunch.PACKAGES
-                    for (platform in f.missing) Standalones.forPlatform(platform).firstOrNull()?.let {
-                        suggestions[it.name] = it.packages
-                    }
-                    for ((name, ids) in suggestions) {
-                        val row = created.addRow("GET $name") {
-                            created.setBusy(true)
-                            AppStore.openFor(activity, name, ids) { if (alive() && step == next) goTo(next) }
+
+            // 3. Emulators.
+            if (f.folder && !f.scanning && f.platforms.isNotEmpty()) {
+                val ready = f.platforms.size - f.missing.size
+                step(f.missing.isEmpty(), if (f.missing.isEmpty())
+                    "Emulators ready for " + (if (f.platforms.size == 1) "your system" else "all ${f.platforms.size} systems")
+                    else "Emulators: $ready of ${f.platforms.size} systems ready",
+                    if (f.missing.isEmpty()) null else "Still missing: " + f.missing.joinToString(", ") { systemName(it) }) {
+                    if (f.missing.isNotEmpty()) {
+                        val suggestions = linkedMapOf<String, List<String>>()
+                        if (!f.retroArch && f.missing.any { it !in Systems.NO_RETROARCH })
+                            suggestions["RetroArch"] = RetroArchLaunch.PACKAGES
+                        for (platform in f.missing) Standalones.forPlatform(platform).firstOrNull()?.let {
+                            suggestions[it.name] = it.packages
                         }
-                        if (focus == null) focus = row
-                    }
-                }
-                val getApps = created.addRow("BROWSE ALL APPS") { openGetApps(created) }
-                if (needsApps && focus == null) focus = getApps
-                addSteps(created, next)
-                if (f?.scanning == true) pollScan(token, next)
-            }
-            Step.CHOOSE_EMULATORS -> {
-                val f = found
-                val picks = LinkedHashMap<String, Int>()
-                when {
-                    f == null || !f.folder -> created.addText("No ROM folder yet. Choose emulators later in " +
-                        "Library > Emulators.")
-                    f.scanning -> created.addText("Still reading your games...")
-                    f.platforms.isEmpty() -> created.addText("No games found yet. Choose emulators later in " +
-                        "Library > Emulators.")
-                    else -> {
-                        for (platform in f.platforms) {
-                            val options = f.options[platform].orEmpty()
-                            val first = f.defaults[platform] ?: -1
-                            if (options.isEmpty() || first < 0) continue
-                            picks[platform] = first
-                            created.addChoice(systemName(platform).uppercase(Locale.ROOT),
-                                options.map { it.second }, first) { picks[platform] = it }
+                        for ((name, ids) in suggestions) button("GET $name", true, "get:$name") {
+                            AppStore.openFor(activity, name, ids) { if (alive()) refresh() }
                         }
-                        if (f.missing.isNotEmpty()) created.addText("No emulator installed yet for " +
-                            f.missing.joinToString(", ") { systemName(it) } +
-                            ". Get one in Library > Get Apps, then choose it in Library > Emulators.")
-                        if (picks.isNotEmpty()) created.addText("Use left and right to change an app. Save Defaults applies these choices. START on a game overrides its default.")
+                    }
+                    if (f.retroArch) addView(text("RetroArch needs a core for each system you use.", 13f,
+                        DSlotUi.menuMuted, null).apply { setPadding(dp(40), dp(6), 0, 0) })
+                    button("CHOOSE DEFAULTS", false, "defaults") { chooseDefaults(f) }
+                    button("BROWSE ALL APPS", false, "apps") { openGetApps() }
+                }
+            }
+
+            // 4. Save backup, optional.
+            val saves = activity.saveFolderPath()
+            step(saves != null, if (saves != null) "Save backup: $saves" else "Save backup (optional)",
+                if (saves != null) null else "A copy of RetroArch's saves, for RomM or Syncthing to carry to your other devices.") {
+                button(if (saves != null) "CHOOSE ANOTHER FOLDER" else "CHOOSE SAVE FOLDER", false, "saves") {
+                    if (!activity.wizardPickSaveFolder()) toast("Couldn't open Android's folder picker.")
+                }
+            }
+
+            // 5. Artwork: free sources already on; the rest optional.
+            step(true, "Artwork: Libretro, GameTDB and GameDB", artworkState()) {
+                button("CUSTOMIZE ARTWORK", false, "artwork") { openArtwork() }
+            }
+
+            // 6. The second screen, on a two-screen handheld.
+            if (SecondScreen.available(activity)) {
+                val on = SecondScreen.enabled(activity)
+                step(on, "Second screen: " + if (on) "on" else "off",
+                    "Box art, details and the game's guide on the other screen.") {
+                    button(if (on) "TURN OFF" else "TURN ON", false, "second") {
+                        SecondScreen.setEnabled(activity, !on)
+                        activity.restartSecondScreen()
+                        refresh()
                     }
                 }
-                addSteps(created, next) {
-                    val options = f?.options.orEmpty()
-                    for ((platform, index) in picks) {
-                        options[platform]?.getOrNull(index)?.let { RetroArchLaunch.setChoice(activity, platform, it.first) }
+            }
+
+            val ready = f.folder && games > 0
+            column.addView(View(activity), LinearLayout.LayoutParams(1, dp(6)))
+            button("OPEN MY SHELF", ready && lit == null, "done", column) { finish(true) }
+            button("SKIP FOR NOW", false, "skip", column) { finish(false) }
+            column.addView(text(SetupWizardPlan.HINTS, 13f, DSlotUi.menuMuted, null).apply { setPadding(0, dp(12), 0, 0) })
+
+            // The second screen: D-Slot and the library so far.
+            SecondScreen.setupLine = when {
+                !f.folder -> "Setting up"
+                games > 0 -> "$games games · ${f.counts.size} systems"
+                f.scanning -> "Reading your games…"
+                else -> "Setting up"
+            }
+
+            column.post {
+                val again = focused?.let { column.findViewWithTag<View>(it) }
+                (again ?: lit ?: column.findViewWithTag("done"))?.requestFocus()
+            }
+        }
+
+        private fun toast(message: String) = DSlotToast.makeText(activity, message, Toast.LENGTH_LONG).show()
+
+        private fun step(done: Boolean, title: String, detail: String?, body: LinearLayout.() -> Unit) {
+            val tick = text(if (done) "✓" else "", 16f, Color.WHITE, bold).apply {
+                gravity = Gravity.CENTER
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    if (done) setColor(green) else { setColor(Color.TRANSPARENT); setStroke(dp(2), DSlotUi.menuMuted) }
+                }
+            }
+            val head = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(tick, LinearLayout.LayoutParams(dp(28), dp(28)))
+                addView(text(title, 17f, if (done && title.startsWith("Found")) green else DSlotUi.menuInk, bold),
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(12) })
+            }
+            val box = LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(16), dp(14), dp(16), dp(14))
+                background = GradientDrawable().apply { setColor(DSlotUi.menuSurface); setCornerRadius(dp(16).toFloat()) }
+                addView(head)
+                if (detail != null) addView(text(detail, 14f, DSlotUi.menuMuted, null).apply { setPadding(dp(40), dp(4), 0, 0) })
+                body()
+            }
+            column.addView(box, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
+        }
+
+        private fun LinearLayout.button(label: String, light: Boolean, tag: String, action: () -> Unit) =
+            button(label, light, tag, this, action)
+
+        /** A wide button; the first lit one is the step to do next and takes the focus. */
+        private fun button(label: String, light: Boolean, tag: String, into: LinearLayout, action: () -> Unit) {
+            val view = text(label, 15f, if (light) Color.rgb(29, 22, 6) else DSlotUi.menuInk, bold).apply {
+                this.tag = tag
+                isFocusable = true
+                isClickable = true
+                setPadding(dp(16), dp(12), dp(16), dp(12))
+                fun paint(focused: Boolean) {
+                    background = GradientDrawable().apply {
+                        setColor(if (light) amber else DSlotUi.selected)
+                        setCornerRadius(dp(12).toFloat())
+                        if (focused) setStroke(dp(3), DSlotUi.menuInk)
                     }
                 }
-                if (f?.scanning == true) pollScan(token, next)
+                paint(false)
+                setOnFocusChangeListener { _, has -> paint(has) }
+                setOnClickListener { action() }
             }
-            Step.SAVES -> {
-                created.addText("D-Slot keeps a copy of RetroArch's saves there, so RomM can sync them " +
-                    "or Syncthing can carry them to your other devices. Not sure? Skip it.")
-                val path = activity.saveFolderPath()
-                created.addText("Chosen: " + (path ?: "nothing yet"))
-                focus = created.addRow(if (path != null) "CHOOSE ANOTHER FOLDER" else "CHOOSE SAVE FOLDER") {
-                    if (!activity.wizardPickSaveFolder()) created.setError("Couldn't open Android's folder picker.")
-                }
-                if (path != null) focus = null
-                addSteps(created, next)
-            }
-            Step.ARTWORK -> {
-                created.addSection("NO ACCOUNT REQUIRED")
-                created.addText("Libretro, GameTDB and GameDB fill missing images and details where available. ScreenScraper and ES-DE are optional.")
-                ArtworkOptions.controls(activity, created, simple = true)
-                created.addSection("YOUR SOURCES")
-                created.addText(artworkState())
-                created.addRow("CUSTOMIZE ARTWORK") { openArtwork(created) }
-                addSteps(created, next)
-            }
-            Step.DONE -> {
-                val f = found
-                val esde = if (EsdeMedia.tree(activity) == null) null
-                    else runCatching { EsdeMedia.folderName(activity) }.getOrDefault("").ifBlank { "Storage root" }
-                val facts = SetupWizardPlan.Facts(
-                    romFolder = if (activity.hasRomFolder()) activity.romFolderPath() ?: "Storage root" else null,
-                    systems = f?.platforms.orEmpty().map { systemName(it) },
-                    missing = f?.missing.orEmpty().map { systemName(it) },
-                    saveFolder = activity.saveFolderPath(),
-                    screenScraper = ScreenScraperAccount.user(activity).ifBlank { null },
-                    esdeFolder = esde,
-                    secondScreen = if (SecondScreen.available(activity)) SecondScreen.enabled(activity) else null,
-                    scanning = f?.scanning == true,
-                    automatic = ArtworkOptions.enabled(activity, "auto"))
-                created.addText(SetupWizardPlan.summary(facts).joinToString("\n"))
-                created.addText(SetupWizardPlan.HINTS)
-                SetupWizardPlan.recovery(facts)?.let { target ->
-                    val label = if (target == Step.ROMS) "CHOOSE ROM FOLDER" else "GET EMULATORS"
-                    focus = created.addButton(label) { goTo(target) }
-                }
-                created.addButton("OPEN MY SHELF") { finish(true) }
-                created.addButton("BACK") { goTo(SetupWizardPlan.back(next)) }
-                if (facts.scanning) pollScan(token, next)
-            }
+            if (light && lit == null) lit = view
+            into.addView(view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
         }
-        if (next == Step.CHOOSE_EMULATORS || next == Step.ARTWORK)
-            created.setLegend("LEFT RIGHT" to "CHANGE", "A" to "SELECT", "B" to "BACK")
-        else created.setShoulders("UP", "DOWN", { created.scrollPage(-1) }, { created.scrollPage(1) })
-        created.show()
-        created.focusFirst()
-        // A step already done starts on NEXT; one to do, on its own row.
-        val start = focus ?: nextButton
-        nextButton = null
-        start?.let { view -> view.post { if (dialog === created) view.requestFocus() } }
+
+        private fun text(s: String, size: Float, colour: Int, face: Typeface?) = TextView(activity).apply {
+            text = s; textSize = size; setTextColor(colour); typeface = face ?: font
+        }
     }
 
-    /** The step's NEXT, focused first once the step is done. */
-    private var nextButton: TextView? = null
-
-    /** NEXT, SKIP and BACK. `keep` runs on NEXT only (the step's choices). */
-    private fun addSteps(window: DSlotModalDialog, current: Step, keep: () -> Unit = {}) {
-        val label = when (current) {
-            Step.CHOOSE_EMULATORS -> "SAVE DEFAULTS"
-            Step.ARTWORK -> "REVIEW SETUP"
-            else -> "CONTINUE"
+    /** CHOOSE DEFAULTS: each system's emulator, as Library > Emulators. */
+    private fun chooseDefaults(f: Found) {
+        val picks = LinkedHashMap<String, Int>()
+        val window = DSlotModalDialog(activity, "SETUP", "Choose defaults", onDismiss = { if (alive()) refresh() })
+        for (platform in f.platforms) {
+            val options = f.options[platform].orEmpty()
+            val first = f.defaults[platform] ?: -1
+            if (options.isEmpty() || first < 0) continue
+            picks[platform] = first
+            window.addChoice(systemName(platform).uppercase(Locale.ROOT), options.map { it.second }, first) { picks[platform] = it }
         }
-        nextButton = window.addButton(label) {
-            keep()
-            goTo(SetupWizardPlan.next(current))
-        }
-        if (current == Step.CHOOSE_EMULATORS)
-            window.addButton("KEEP EXISTING DEFAULTS") { goTo(SetupWizardPlan.next(current)) }
-        window.addButton("BACK") { goTo(SetupWizardPlan.back(current)) }
-    }
-
-    /** The games still being read: the step again once they're in. */
-    private fun pollScan(token: Int, at: Step) {
-        main.postDelayed(object : Runnable {
-            override fun run() {
-                if (token != shown || step != at || !alive()) return
-                if (activity.wizardScanRunning()) main.postDelayed(this, SCAN_POLL_MS) else goTo(at)
+        if (picks.isEmpty()) window.addText("No emulators installed yet. Get one first.")
+        else window.addText("Use left and right to change an app. START on a game overrides its default.")
+        window.addButton("SAVE DEFAULTS") {
+            for ((platform, index) in picks) {
+                f.options[platform]?.getOrNull(index)?.let { RetroArchLaunch.setChoice(activity, platform, it.first) }
             }
-        }, SCAN_POLL_MS)
+            window.dismiss()
+        }
+        window.addButton("BACK") { window.dismiss() }
+        window.setLegend("LEFT RIGHT" to "CHANGE", "A" to "SELECT", "B" to "BACK")
+        window.show()
+        window.focusFirst()
     }
 
     private fun artworkState(): String = buildString {
-        append("ScreenScraper: ").append(ScreenScraperAccount.user(activity).ifBlank { "not signed in" })
+        append("No account needed. ScreenScraper: ").append(ScreenScraperAccount.user(activity).ifBlank { "not signed in" })
         append("\nES-DE folder: ")
         append(if (EsdeMedia.tree(activity) == null) "not chosen"
             else runCatching { EsdeMedia.folderName(activity) }.getOrDefault("").ifBlank { "Storage root" })
-        if (SecondScreen.available(activity)) {
-            append("\nSecond screen: ").append(if (SecondScreen.enabled(activity)) "on" else "off")
-        }
     }
 
-    /** Get Apps over the wizard; this step again when its last window closes. */
-    private fun openGetApps(window: DSlotModalDialog) {
-        val at = step
+    /** Get Apps over the wizard; the page again when its last window closes. */
+    private fun openGetApps() {
         try {
-            AppStore.openWindow(activity) { if (alive() && step == at) goTo(at) }
+            AppStore.openWindow(activity) { if (alive()) refresh() }
         } catch (error: Exception) {
             DSlotLog.e(TAG, "Cannot open Get Apps", error)
-            window.setError("Couldn't open Get Apps.")
+            DSlotToast.makeText(activity, "Couldn't open Get Apps.", Toast.LENGTH_LONG).show()
         }
     }
 
     /** Settings > Artwork over the wizard, as from Settings (the second
      *  screen starts again with its choice). */
-    private fun openArtwork(window: DSlotModalDialog) {
-        val at = step
+    private fun openArtwork() {
         try {
             ArtworkSettings.openWindow(activity) {
                 activity.restartSecondScreen()
-                if (alive() && step == at) goTo(at)
+                if (alive()) refresh()
             }
         } catch (error: Exception) {
             DSlotLog.e(TAG, "Cannot open Artwork", error)
-            window.setError("Couldn't open Artwork.")
+            DSlotToast.makeText(activity, "Couldn't open Artwork.", Toast.LENGTH_LONG).show()
         }
     }
 }

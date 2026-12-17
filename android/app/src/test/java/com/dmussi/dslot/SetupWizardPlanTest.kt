@@ -64,6 +64,7 @@ class SetupWizardPlanTest {
         assertEquals(listOf("GBA", "PSX", "AAA", "ZZZ"),
             SetupWizardPlan.ordered(SetupWizardPlan.platformsOf(games), listOf("GBA", "GB", "PSX")))
         assertEquals(emptyList<String>(), SetupWizardPlan.platformsOf("[]"))
+        assertEquals(listOf("PSX" to 2, "GBA" to 1, "ZZZ" to 1, "AAA" to 1), SetupWizardPlan.countsOf(games).toList())
     }
 
     @Test fun aSystemLacksAnEmulatorWithoutRetroArchOrAnApp() {

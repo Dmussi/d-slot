@@ -638,6 +638,20 @@ class MainActivity : Activity() {
     /** The systems of the library the shelf last took (its cache), off the
      *  UI thread; null without a ROM folder. Read on the scanner after any
      *  cache write it has queued. */
+    /** The setup wizard's "Found N games": each system's games in the cache. */
+    internal fun wizardLibraryCounts(): Map<String, Int>? {
+        val saved = getSharedPreferences(PREFS, MODE_PRIVATE).getString(ROM_ROOT, null) ?: return null
+        val root = Uri.parse(saved)
+        val read = java.util.concurrent.Callable {
+            cachedLibraryGames(root)?.let { SetupWizardPlan.countsOf(it) } ?: emptyMap<String, Int>()
+        }
+        return try {
+            scanner.submit(read).get(3, TimeUnit.SECONDS)
+        } catch (_: java.util.concurrent.TimeoutException) {
+            read.call()
+        }
+    }
+
     internal fun wizardLibraryPlatforms(): List<String>? {
         val saved = getSharedPreferences(PREFS, MODE_PRIVATE).getString(ROM_ROOT, null) ?: return null
         val root = Uri.parse(saved)

@@ -162,6 +162,14 @@ internal class SecondScreen(
         // DS's Dual-Screen switch): the picture goes to the one left.
         if (panel?.shownOn?.displayId == ownDisplayId(activity)) detach()
         val view = panel ?: run { attach(); panel } ?: return
+        // The setup wizard is open: D-Slot and the library so far.
+        setupLine?.let { setup ->
+            val line = "setup:$setup"
+            if (line == shown) return
+            shown = line
+            view.showSetup(setup)
+            return
+        }
         val line = try { selected() } catch (_: Throwable) { null }
         if (line == shown) return
         shown = line
@@ -439,12 +447,21 @@ internal class SecondScreen(
 
 
         fun show(selection: Selection?) {
+            setup = null
             shelf = null
             cart = selection
             if (::picture.isInitialized) render()
         }
 
+        /** The setup wizard's line under D-Slot's name (SetupWizard). */
+        private var setup: String? = null
+        fun showSetup(line: String) {
+            setup = line
+            if (::picture.isInitialized) render()
+        }
+
         fun showSystem(selection: SystemSelection) {
+            setup = null
             shelf = selection
             cart = null
             if (::picture.isInitialized) render()
@@ -510,6 +527,16 @@ internal class SecondScreen(
         private fun render() {
             paint()
             val mine = ++token
+            setup?.let { line ->
+                systemRow.visibility = View.GONE
+                factsScroll.visibility = View.GONE
+                picture.setImageDrawable(null)
+                dots.text = ""
+                hint.visibility = View.GONE
+                title.text = "D-SLOT"
+                system.text = line
+                return
+            }
             shelf?.let { renderSystem(it, mine); return }
             systemRow.visibility = View.GONE
             val current = cart
@@ -717,6 +744,9 @@ internal class SecondScreen(
         /** The Guide page is up: a game going to a one-screen emulator
          *  opens its guide on this screen beside it. */
         fun guideWanted(context: Context): Boolean = enabled(context) && savedPage(context) == Page.GUIDE
+
+        /** While the setup wizard is open, its line for this screen. */
+        @Volatile var setupLine: String? = null
 
         fun enabled(context: Context): Boolean =
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ON, true)
