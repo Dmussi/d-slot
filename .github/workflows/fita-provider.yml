@@ -1,0 +1,41 @@
+name: Configure FITA ScreenScraper
+on:
+  push:
+    branches: [maintenance/fita-provider-087]
+permissions: {}
+jobs:
+  configure:
+    if: github.repository == 'Dmussi/d-slot' && github.run_attempt == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verify destination access
+        env:
+          GH_TOKEN: ${{ secrets.FITA_TRANSFER_TOKEN }}
+        run: |
+          set -eu
+          test -n "$GH_TOKEN"
+          gh secret list -R Dmussi/FITA --json name >/dev/null
+      - name: Configure only ScreenScraper client credentials
+        env:
+          GH_TOKEN: ${{ secrets.FITA_TRANSFER_TOKEN }}
+          SCREENSCRAPER_DEV_ID: ${{ secrets.SCREENSCRAPER_DEV_ID }}
+          SCREENSCRAPER_DEV_PASSWORD: ${{ secrets.SCREENSCRAPER_DEV_PASSWORD }}
+          SCREENSCRAPER_SOFTNAME: ${{ secrets.SCREENSCRAPER_SOFTNAME }}
+        run: |
+          set -eu
+          test -n "$SCREENSCRAPER_DEV_ID"
+          test -n "$SCREENSCRAPER_DEV_PASSWORD"
+          test -n "$SCREENSCRAPER_SOFTNAME"
+          for key in SCREENSCRAPER_DEV_ID SCREENSCRAPER_DEV_PASSWORD SCREENSCRAPER_SOFTNAME; do
+            printf '%s' "${!key}" | gh secret set "$key" -R Dmussi/FITA
+          done
+      - name: Confirm all three names on FITA
+        env:
+          GH_TOKEN: ${{ secrets.FITA_TRANSFER_TOKEN }}
+        run: |
+          set -eu
+          names=$(gh secret list -R Dmussi/FITA --json name --jq '.[].name')
+          for key in SCREENSCRAPER_DEV_ID SCREENSCRAPER_DEV_PASSWORD SCREENSCRAPER_SOFTNAME; do
+            grep -Fxq "$key" <<< "$names"
+          done
