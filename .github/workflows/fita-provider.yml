@@ -1,3 +1,4 @@
+# Retry after configuring the FITA transfer token.
 name: Configure FITA ScreenScraper
 on:
   push:
