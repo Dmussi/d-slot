@@ -24,7 +24,8 @@ internal object SecondScreenArt {
         /** The box in 3D when ScreenScraper has it, else its front. */
         BOX("Named_Boxarts", listOf("box-3D", "box-2D")),
         SCREENSHOT("Named_Snaps", listOf("ss")),
-        LOGO(null, listOf("wheel-hd", "wheel")),
+        LOGO("Named_Logos", listOf("wheel-hd", "wheel")),
+        TITLE("Named_Titles", listOf("sstitle")),
     }
 
     /** What ScreenScraper says of a game, for the info page. */
@@ -96,7 +97,7 @@ internal object SecondScreenArt {
         return "$THUMBS${enc(system)}/$folder/${enc(libretroFile(game))}.png"
     }
 
-    private fun dir(context: Context) = File(context.filesDir, "SecondScreen").apply { mkdirs() }
+    internal fun dir(context: Context) = File(context.filesDir, "SecondScreen").apply { mkdirs() }
     private fun key(platform: String, game: String): String =
         java.security.MessageDigest.getInstance("SHA-256")
             .digest("$platform/${game.lowercase(Locale.ROOT)}".toByteArray())
@@ -114,34 +115,101 @@ internal object SecondScreenArt {
 
     private fun freshMiss(file: File) = missFile(file).let { it.isFile && System.currentTimeMillis() - it.lastModified() < MISS_MS }
 
-    /** A page's picture, from the cache or fetched (network: off the UI thread). */
-    fun picture(context: Context, kind: Kind, platform: String, uri: String): File? {
+    /** Explicit matches use separate cache keys, preserving the original artwork. */
+    private fun alias(context: Context, uri: String) =
+        ArtworkOptions.prefs(context).getString("match:$uri", null)
+
+    fun candidates(name: String, region: String, release: String? = null): List<String> {
+        val base = name.replace(Regex("""\s*\((USA|Europe|Japan|World|Australia|Canada|En,|Rev )[^)]*\)"""), "").trim()
+        val preferred = listOf("USA", "Europe", "Japan").firstOrNull { name.contains("($it", true) } ?: region
+        return listOfNotNull(name, release, "$base ($preferred)", "$base (World)", base)
+            .filter { it.isNotBlank() }.distinct()
+    }
+
+    private fun catalog(context: Context, platform: String, name: String, online: Boolean, crc: String?) =
+        LIBRETRO[platform]?.firstOrNull()?.let { ArtworkCatalog.lookup(context, platform, it, name, crc, online) }
+
+    fun picture(context: Context, kind: Kind, platform: String, uri: String,
+                manual: Boolean = false, crc: String? = null, override: String? = null): File? {
+        val custom = override ?: alias(context, uri)
         val game = gameName(uri)
-        val file = pictureFile(context, kind, platform, game)
+        val name = custom ?: game
+        val file = pictureFile(context, kind, platform, if (custom == null) game else "$game|$name")
         if (file.isFile && file.length() > 0) return file
-        // An ES-DE install's own scrape first (Settings > Artwork > ES-DE folder).
-        EsdeMedia.picture(context, kind, platform, game)?.let { write(file, it); return file }
-        if (freshMiss(file)) return null
-        screenScraper(context, platform, uri)
+        if (!ArtworkOptions.enabled(context, kind.name)) return null
+        if (custom == null) EsdeMedia.picture(context, kind, platform, game)?.let { write(file, it); return file }
+        if ((!manual && freshMiss(file)) || !ArtworkOptions.network(context, manual)) return null
+        if (custom == null && ArtworkOptions.enabled(context, "ss")) screenScraper(context, platform, uri)
         if (file.isFile && file.length() > 0) return file
+        val prefs = ArtworkOptions.prefs(context)
+        val region = prefs.getString("region", "USA") ?: "USA"
+        if (kind == Kind.BOX && custom == null && ArtworkOptions.enabled(context, "tdb")) {
+            val id = ArtworkCatalog.tdbId(context, platform, uri)
+            if (id != null) {
+                val code = when (id[3]) { 'E' -> "US"; 'J' -> "JA"; else -> "EN" }
+                for (type in if (ArtworkOptions.enabled(context, "3d")) listOf("cover3D", "cover") else listOf("cover")) {
+                    for (country in listOf(code, "EN").distinct()) {
+                        get("https://art.gametdb.com/wii/$type/$country/$id.png", MAX_IMAGE)?.let {
+                            write(file, it); return file
+                        }
+                    }
+                }
+            }
+        }
+        if (!ArtworkOptions.enabled(context, "libretro")) return null
         for (system in LIBRETRO[platform].orEmpty()) {
-            val url = libretroUrl(system, kind, game) ?: break
-            val bytes = get(url, MAX_IMAGE) ?: continue
-            write(file, bytes)
-            return file
+            fun tryName(title: String): File? {
+                val url = libretroUrl(system, kind, title) ?: return null
+                val path = url.removePrefix(THUMBS).substringAfter('/')
+                val repo = system.replace(" ", "_")
+                val bytes = get("https://raw.githubusercontent.com/libretro-thumbnails/$repo/master/$path", MAX_IMAGE)
+                    ?: return null
+                write(file, bytes)
+                return file
+            }
+            if (crc == null || custom != null) tryName(name)?.let { return it }
+            val release = catalog(context, platform, name, true, if (custom == null) crc else null)?.release
+            val order = candidates(name, region, release)
+            val retries = if (crc != null && custom == null) (listOfNotNull(release) + order).distinct()
+                else order.drop(1)
+            for (candidate in retries) {
+                if (!ArtworkOptions.network(context, manual)) return null
+                tryName(candidate)?.let { return it }
+            }
         }
         write(missFile(file), ByteArray(0))
         return null
     }
 
-    /** The info page's facts, from the cache or ScreenScraper. */
-    fun info(context: Context, platform: String, uri: String): Info? {
+    fun info(context: Context, platform: String, uri: String, manual: Boolean = false,
+             crc: String? = null, override: String? = null): Info? {
         val game = gameName(uri)
-        EsdeMedia.info(context, platform, game)?.takeIf { !it.isEmpty() }?.let { return it }
+        val custom = override ?: alias(context, uri)
+        val online = ArtworkOptions.network(context, manual)
+        val prefs = ArtworkOptions.prefs(context)
+        val local = if (custom == null) EsdeMedia.info(context, platform, game)?.takeUnless { it.isEmpty() } else null
         val file = infoFile(context, platform, game)
-        if (!file.isFile) screenScraper(context, platform, uri)
-        if (!file.isFile) return null
-        return try { parseInfo(JSONObject(file.readText())) } catch (_: Exception) { null }
+        if (custom == null && !file.isFile && local == null && online && ArtworkOptions.enabled(context, "ss"))
+            screenScraper(context, platform, uri)
+        val primary = local ?: if (custom == null && file.isFile) runCatching {
+            parseInfo(JSONObject(file.readText()), prefs.getString("language", "en") ?: "en")
+        }.getOrNull() else null
+        if (primary != null && primary.year.isNotBlank() && primary.genre.isNotBlank() &&
+            primary.developer.isNotBlank() && primary.publisher.isNotBlank() && primary.players.isNotBlank() &&
+            primary.synopsis.isNotBlank()) return primary
+        if (custom == null && ArtworkOptions.enabled(context, "tdb")) {
+            ArtworkCatalog.tdbId(context, platform, uri)?.let { id ->
+                GameTdb.info(context, id, online)?.let { return ArtworkCatalog.merge(primary, it) }
+            }
+        }
+        val match = catalog(context, platform, custom ?: game, online, if (custom == null) crc else null)
+        return (match?.info?.let { ArtworkCatalog.merge(primary, it) } ?: primary)?.takeUnless { it.isEmpty() }
+    }
+
+    fun hasPicture(context: Context, platform: String, uri: String): Boolean {
+        val game = gameName(uri)
+        val name = alias(context, uri)?.let { "$game|$it" } ?: game
+        return Kind.values().any { pictureFile(context, it, platform, name).length() > 0 }
     }
 
     /** One jeuInfos request a game: its facts and every page's picture. */
@@ -156,8 +224,8 @@ internal object SecondScreenArt {
                 val medias = JSONObject(info.readText()).optJSONArray("medias") ?: return
                 for (kind in Kind.values()) {
                     val target = pictureFile(context, kind, platform, game)
-                    if (target.isFile || freshMiss(target)) continue
-                    val media = pickMedia(medias, kind) ?: continue
+                    if (target.isFile || freshMiss(target) || !ArtworkOptions.enabled(context, kind.name)) continue
+                    val media = preferredMedia(context, medias, kind) ?: continue
                     get(media, MAX_IMAGE)?.let { write(target, it) }
                 }
             } catch (_: Exception) { }
@@ -185,8 +253,8 @@ internal object SecondScreenArt {
                     val medias = jeu.optJSONArray("medias") ?: JSONArray()
                     for (kind in Kind.values()) {
                         val target = pictureFile(context, kind, platform, game)
-                        if (target.isFile) continue
-                        val media = pickMedia(medias, kind) ?: continue
+                        if (target.isFile || !ArtworkOptions.enabled(context, kind.name)) continue
+                        val media = preferredMedia(context, medias, kind) ?: continue
                         get(media, MAX_IMAGE)?.let { write(target, it) }
                     }
                 }
@@ -205,6 +273,7 @@ internal object SecondScreenArt {
      *  "jeu") becomes this game's info and pages' pictures, over whatever
      *  was kept. Network: off the UI thread. */
     fun applyChosen(context: Context, platform: String, uri: String, jeu: JSONObject) {
+        ArtworkOptions.prefs(context).edit().remove("match:$uri").apply()
         val game = gameName(uri)
         val info = infoFile(context, platform, game)
         write(info, jeu.toString().toByteArray())
@@ -222,9 +291,18 @@ internal object SecondScreenArt {
 
     /** The first of a page's media types ScreenScraper has, the world's or
      *  the USA's or Europe's picture first. */
-    internal fun pickMedia(medias: JSONArray, kind: Kind): String? {
-        val order = listOf("wor", "us", "eu", "ss", "jp", "")
-        for (type in kind.screenScraper) {
+    private fun preferredMedia(context: Context, medias: JSONArray, kind: Kind): String? {
+        val region = when (ArtworkOptions.prefs(context).getString("region", "USA")) {
+            "Europe" -> "eu"
+            "Japan" -> "jp"
+            else -> "us"
+        }
+        return pickMedia(medias, kind, region, ArtworkOptions.enabled(context, "3d"))
+    }
+
+    internal fun pickMedia(medias: JSONArray, kind: Kind, region: String = "wor", threeD: Boolean = true): String? {
+        val order = listOf(region, "wor", "us", "eu", "ss", "jp", "")
+        for (type in if (threeD) kind.screenScraper else kind.screenScraper.filterNot { it == "box-3D" }) {
             val all = (0 until medias.length()).mapNotNull { medias.optJSONObject(it) }
                 .filter { it.optString("type") == type && it.optString("url").startsWith("https://") }
             val best = order.firstNotNullOfOrNull { region -> all.firstOrNull { it.optString("region") == region } }
@@ -235,11 +313,12 @@ internal object SecondScreenArt {
     }
 
     /** The facts of jeuInfos' "jeu", English first. */
-    internal fun parseInfo(jeu: JSONObject): Info {
+    internal fun parseInfo(jeu: JSONObject, language: String = "en"): Info {
         fun localized(array: JSONArray?, field: String, langField: String = "langue"): String {
             if (array == null) return ""
             val items = (0 until array.length()).mapNotNull { array.optJSONObject(it) }
-            return (items.firstOrNull { it.optString(langField) == "en" }
+            return (items.firstOrNull { it.optString(langField) == language }
+                ?: items.firstOrNull { it.optString(langField) == "en" }
                 ?: items.firstOrNull { it.optString("region") in setOf("wor", "us", "ss") }
                 ?: items.firstOrNull())?.optString(field).orEmpty()
         }
@@ -283,7 +362,7 @@ internal object SecondScreenArt {
         return out.toByteArray()
     }
 
-    private fun write(file: File, bytes: ByteArray) {
+    @Synchronized private fun write(file: File, bytes: ByteArray) {
         try {
             val temp = File(file.path + ".part")
             temp.writeBytes(bytes)

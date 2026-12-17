@@ -640,7 +640,8 @@ internal object HomeCartLabels {
             Log.w(TAG, "Own art set lookup failed for Cart Studio", error)
         }
         if (platform == Systems.NEOGEO) return null
-        account = ScreenScraperAccount.login(context)
+        account = if (ArtworkOptions.enabled(context, "ss")) ScreenScraperAccount.login(context) else null
+        if (!ArtworkOptions.enabled(context, "ss")) return null
         val creds = credentials() ?: return null
         if (android.os.SystemClock.elapsedRealtime() < closedUntil) return null
         val rom = Rom("", platform, name, name, -1, -1, "", "")
@@ -776,6 +777,7 @@ internal object HomeCartLabels {
      */
     fun announce(context: Context) {
         loadShells(context)
+        if (!ArtworkOptions.enabled(context, "ss")) return
         try {
             credentials() ?: return
             if (android.os.SystemClock.elapsedRealtime() < closedUntil) return
@@ -865,8 +867,8 @@ internal object HomeCartLabels {
         retireCaseCovers(context)
         retireUmdLabels(context)
         retireSwitchLabels(context)
-        account = ScreenScraperAccount.login(context)
-        val creds = credentials()
+        account = if (ArtworkOptions.enabled(context, "ss")) ScreenScraperAccount.login(context) else null
+        val creds = if (ArtworkOptions.enabled(context, "ss")) credentials() else null
         val now = android.os.SystemClock.elapsedRealtime()
         if ((!ownOnly && (creds == null || now < closedUntil)) || !shouldContinue()) return false
         val state = state(context)

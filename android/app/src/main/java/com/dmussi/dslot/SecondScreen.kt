@@ -213,6 +213,7 @@ internal class SecondScreen(
     enum class Page(val title: String, val art: SecondScreenArt.Kind?) {
         BOX("BOX ART", SecondScreenArt.Kind.BOX),
         SCREENSHOT("SCREENSHOT", SecondScreenArt.Kind.SCREENSHOT),
+        TITLE("TITLE SCREEN", SecondScreenArt.Kind.TITLE),
         LOGO("LOGO", SecondScreenArt.Kind.LOGO),
         INFO("GAME INFO", null),
         /** Tap to open the game's guide (GuideActivity); with this page up, a
@@ -617,9 +618,7 @@ internal class SecondScreen(
         internal fun gameInfoText(context: Context, info: SecondScreenArt.Info?, played: String?): String {
             val head = played?.let { it + "\n\n" }.orEmpty()
             if (info == null || info.isEmpty()) {
-                return head + if (ScreenScraperAccount.login(context) == null)
-                    "Sign in to ScreenScraper in Settings > Artwork for game info."
-                else "No game info found."
+                return head + "No game details found. Check Settings > Artwork or try START > Scrape This Game."
             }
             return head + buildString {
                 if (info.name.isNotBlank()) appendLine(info.name)

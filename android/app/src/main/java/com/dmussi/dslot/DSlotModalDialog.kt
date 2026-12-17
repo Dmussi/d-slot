@@ -565,5 +565,6 @@ internal class DSlotModalDialog(
 
     fun dismiss() = dialog.dismiss()
     fun isShowing(): Boolean = dialog.isShowing
+    fun hasWindowFocus(): Boolean = dialog.window?.decorView?.hasWindowFocus() == true
     private fun dp(amount: Int) = DSlotUi.dp(activity, amount)
 }

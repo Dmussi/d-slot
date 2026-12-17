@@ -103,6 +103,7 @@ internal object SetupWizardPlan {
         /** Null without a second display. */
         val secondScreen: Boolean?,
         val scanning: Boolean = false,
+        val automatic: Boolean? = null,
     )
 
     /** A direct route back to the unfinished step, without blocking Finish. */
@@ -131,7 +132,8 @@ internal object SetupWizardPlan {
         })
         add(if (facts.saveFolder != null) "Save folder: ${facts.saveFolder}. Change it in Library > Saves & States."
             else "Save folder: skipped (optional). Library > Saves & States.")
-        val artwork = listOfNotNull(facts.screenScraper?.let { "ScreenScraper as $it" },
+        val artwork = listOfNotNull(facts.automatic?.let { if (it) "automatic" else "manual" },
+            facts.screenScraper?.let { "ScreenScraper as $it" },
             facts.esdeFolder?.let { "ES-DE folder $it" })
         add(if (artwork.isEmpty()) "Artwork: skipped (optional). Settings > Artwork."
             else "Artwork: ${artwork.joinToString(", ")}. Settings > Artwork.")

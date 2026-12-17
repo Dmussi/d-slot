@@ -45,7 +45,7 @@ internal object CartStudioCatalog {
     }
 
     /** Use the same ROM index already accepted by nativeSetLibrary. */
-    fun games(context: Context): List<Rom> {
+    fun games(context: Context, allPlatforms: Boolean = false): List<Rom> {
         val file = File(context.filesDir, LIBRARY)
         if (!file.isFile || file.length() !in 1..MAX_LIBRARY_BYTES) return emptyList()
         val root = JSONObject(file.readText(Charsets.UTF_8))
@@ -56,7 +56,7 @@ internal object CartStudioCatalog {
             val row = entries.optJSONObject(i) ?: continue
             val uri = row.optString("uri")
             val platform = row.optString("platform")
-            if (!uri.startsWith("content://") || platform !in STUDIO_PLATFORMS) continue
+            if (!uri.startsWith("content://") || (!allPlatforms && platform !in STUDIO_PLATFORMS)) continue
             result.add(Rom(uri, platform, row.optString("title"),
                 row.optLong("size", -1), row.optLong("modified", -1),
                 row.optString("filename")))

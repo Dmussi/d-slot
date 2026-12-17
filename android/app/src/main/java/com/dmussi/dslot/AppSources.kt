@@ -124,7 +124,10 @@ internal object AppSources {
 
     private fun app(o: JSONObject): StoreApp {
         val s = settings(o)
-        val url = o.getString("url")
+        val raw = o.getString("url")
+        val stable = raw.trimEnd('/') == "https://buildbot.libretro.com/stable" &&
+            s.optString("customLinkFilterRegex").contains("RetroArch_aarch64")
+        val url = if (stable) raw.trimEnd('/') + "/" else raw
         val cats = o.optJSONArray("categories")?.let { a -> (0 until a.length()).map { a.getString(it) } }
             .orEmpty()
         val steps = s.optJSONArray("intermediateLink")?.let { a ->
@@ -141,7 +144,7 @@ internal object AppSources {
                 .filter { it.first.isNotBlank() }
         }.orEmpty()
         return StoreApp(
-            id = o.optString("id"),
+            id = if (stable) "com.retroarch.aarch64" else o.optString("id"),
             name = o.optString("name").ifBlank { s.optString("appName") }.ifBlank { url }.trim(),
             author = o.optString("author").ifBlank { s.optString("appAuthor") }.trim(),
             url = url,
@@ -189,10 +192,10 @@ internal object AppSources {
             val r = Regex(filter)
             apks = apks.filter { r.containsMatchIn(it.first) != invert }
         }
-        if (apks.size > 1) {
+        if (apks.isNotEmpty() && abis.isNotEmpty()) {
             val fits = apks.filter { abiOf(it.first) == null || abiOf(it.first) in abis }
             val best = abis.firstNotNullOfOrNull { abi -> fits.filter { abiOf(it.first) == abi }.ifEmpty { null } }
-            apks = best ?: fits.filter { abiOf(it.first) == null }.ifEmpty { fits }.ifEmpty { apks }
+            apks = best ?: fits.filter { abiOf(it.first) == null }
         }
         return (apks.getOrNull(index) ?: apks.firstOrNull())?.second
     }

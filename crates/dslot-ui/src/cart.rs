@@ -287,6 +287,17 @@ fn mask_of(s: &Spec) -> std::borrow::Cow<'static, [u8]> {
 /// The cart's own label, at its well's size in texels.
 fn label_art(cart: &Cart, w: u32, h: u32) -> Option<Vec<u8>> {
     let path = cart.label.as_deref()?;
+    // Cover substitutes are separate from authentic and hand-edited labels.
+    if !path.is_file() && !matches!(body_of(cart), Body::Home(HomeMould::Pico8)) {
+        let labels = path.parent()?;
+        if labels.ends_with("Labels") {
+            let dir = labels.parent()?.join("FallbackLabels");
+            if dir.join(".enabled").is_file() {
+                return art::cover(&dir.join(path.file_name()?), w, h);
+            }
+        }
+        return None;
+    }
     match body_of(cart) {
         Body::Home(HomeMould::Pico8) => {
             let (src, sw, sh) = art::decode(path)?;

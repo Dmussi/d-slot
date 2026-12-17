@@ -156,7 +156,8 @@ internal object AppStore {
                 readTimeout = 20_000
                 instanceFollowRedirects = false
                 setRequestProperty("User-Agent", UA)
-                headers.forEach { (k, v) -> setRequestProperty(k, v) }
+                if (current.host == URL(url).host && current.port == URL(url).port)
+                    headers.forEach { (k, v) -> setRequestProperty(k, v) }
             }
             val code = c.responseCode
             if (code in 300..399) {
@@ -194,6 +195,8 @@ internal object AppStore {
     /** The app's newest release and APK. */
     fun latest(app: StoreApp): StoreRelease {
         val u = Uri.parse(app.url)
+        if (u.scheme == "https" && u.path.orEmpty().endsWith(".apk", true))
+            return StoreRelease(u.lastPathSegment ?: "APK", app.url, app.url)
         val host = u.host?.lowercase(Locale.ROOT).orEmpty()
         val parts = u.pathSegments
         return when {
@@ -301,13 +304,60 @@ internal object AppStore {
         return AppSources.newer(release.version, name)
     }
 
-    // ---- Getting an app ------------------------------------------------
-    //
-    // D-Slot no longer downloads or installs apps itself (Diego 2026-12-13:
-    // Google Play Protect warned "This app can install potentially harmful
-    // apps without your permission" over its install permission and APK
-    // downloads). An app's release page opens in the browser; the player
-    // downloads and installs it there, with Android's own prompts.
+    private const val MAX_APK = 1024L * 1024 * 1024
+    private fun download(activity: Activity, app: StoreApp, release: StoreRelease,
+                         cancelled: java.util.concurrent.atomic.AtomicBoolean,
+                         progress: (String) -> Unit): Pair<File, android.content.pm.PackageInfo> {
+        val dir = File(activity.cacheDir, "slot-updates/apps").apply { mkdirs() }
+        dir.listFiles()?.filter { it.lastModified() < System.currentTimeMillis() - 86400000L }
+            ?.forEach { it.delete() }
+        val file = File.createTempFile("get-", ".apk", dir)
+        try {
+            val url = requireNotNull(release.apk)
+            val conn = open(url, if (URL(url).host == URL(app.url).host) app.headers else emptyList())
+            try {
+                val length = conn.contentLengthLong
+                require(length <= MAX_APK) { "APK exceeds 1 GB." }
+                conn.inputStream.use { input ->
+                    file.outputStream().buffered().use { out ->
+                        val buffer = ByteArray(65536)
+                        var total = 0L
+                        var next = 0L
+                        while (true) {
+                            if (cancelled.get()) error("Cancelled")
+                            val n = input.read(buffer)
+                            if (n < 0) break
+                            total += n
+                            require(total <= MAX_APK) { "APK exceeds 1 GB." }
+                            out.write(buffer, 0, n)
+                            if (total >= next) {
+                                progress(if (length > 0) "${total * 100 / length}%" else "${total / 1048576} MB")
+                                next = total + 1048576
+                            }
+                        }
+                        require(length < 0 || total == length) { "Incomplete download." }
+                    }
+                }
+            } finally { conn.disconnect() }
+            val pm = activity.packageManager
+            val flags = android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
+            val info = pm.getPackageArchiveInfo(file.path, flags) ?: error("Not a valid Android APK.")
+            require(!info.signingInfo?.apkContentsSigners.isNullOrEmpty()) { "Missing APK signature." }
+            require(info.packageName != activity.packageName) { "Use D-Slot Updates for this package." }
+            require(app.id.isBlank() || app.id == info.packageName) { "Unexpected package: ${info.packageName}" }
+            installed(activity, info.packageName)?.let { (_, code) ->
+                require(info.longVersionCode >= code) { "This APK is older than your installed version." }
+                val old = pm.getPackageInfo(info.packageName, flags).signingInfo?.apkContentsSigners
+                require(!old.isNullOrEmpty() && old.toSet() == info.signingInfo?.apkContentsSigners?.toSet()) {
+                    "Signature differs from the installed app."
+                }
+            }
+            return file to info
+        } catch (e: Exception) {
+            file.delete()
+            throw e
+        }
+    }
 
     /** Called when D-Slot comes back: an install Get Apps started that
      *  went through remembers its release. */
@@ -424,32 +474,85 @@ internal object AppStore {
             if (app.about.isNotBlank()) append(". ").append(app.about.trim().trimEnd('.')).append('.')
             append(if (have != null) " Installed: ${have.first.ifBlank { "yes" }}." else " Not installed.")
         }
-        var replaced = false
-        val dialog = DSlotModalDialog(activity, "GET APPS", "$head Looking for the newest release…",
-            onDismiss = { if (!replaced) back() })
+        val cancelled = java.util.concurrent.atomic.AtomicBoolean()
+        val dialog = DSlotModalDialog(activity, "GET APPS", "$head Checking releases…",
+            onDismiss = { cancelled.set(true); back() })
         var release: StoreRelease? = null
-        // The release page, in the browser: the APK is downloaded and
-        // installed there, not by D-Slot.
-        val action = dialog.addButton("OPEN RELEASE PAGE") {
-            val r = release ?: return@addButton
-            runCatching { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(r.page))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                .onFailure { dialog.setError("No browser to open ${r.page}") }
+        var ready: Pair<File, android.content.pm.PackageInfo>? = null
+        lateinit var action: android.widget.TextView
+        fun install() {
+            val (file, info) = ready ?: return
+            if (!dialog.isShowing() || activity.isDestroyed || activity.isFinishing) return
+            try {
+                if (!activity.packageManager.canRequestPackageInstalls()) {
+                    dialog.setMessage("Allow installs from D-Slot in Android settings. Return here to continue.")
+                    val intent = Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:${activity.packageName}"))
+                    if (activity is MainActivity) activity.requestAppInstallAccess(intent) {
+                        if (dialog.isShowing() && activity.packageManager.canRequestPackageInstalls()) install()
+                    } else activity.startActivity(intent)
+                    return
+                }
+                val uri = androidx.core.content.FileProvider.getUriForFile(activity, "${activity.packageName}.updates", file)
+                val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                activity.startActivity(intent)
+                if (app.id.isBlank()) setCustomId(activity, app.url, info.packageName)
+                prefs(activity).edit().putString("pending_${info.packageName}", release?.version)
+                    .putLong("pendingcode_${info.packageName}", info.longVersionCode).apply()
+                dialog.setMessage("Finish installing ${app.name} in Android. Press Back to return to the list.")
+            } catch (e: Exception) { dialog.setError("Could not open the Android installer. Try the release page.") }
         }
-        action.isEnabled = false
-        if (have != null) {
-            activity.packageManager.getLaunchIntentForPackage(app.id)?.let { launch ->
-                dialog.addButton("OPEN") {
-                    runCatching { activity.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        action = dialog.addRow("CHECKING RELEASES…") {
+            if (ready != null) { install(); return@addRow }
+            val r = release ?: return@addRow
+            if (r.apk == null || app.trackOnly || !action.isEnabled) return@addRow
+            action.isEnabled = false
+            action.text = "DOWNLOADING…"
+            action.contentDescription = action.text
+            dialog.setError("")
+            dialog.setMessage("Downloading ${app.name}… Back cancels.")
+            worker.execute {
+                val result = runCatching {
+                    download(activity, app, r, cancelled) { amount ->
+                        main.post { if (dialog.isShowing()) dialog.setMessage("Downloading ${app.name}  ·  $amount\nBack cancels.") }
+                    }
+                }
+                main.post {
+                    if (cancelled.get() || !dialog.isShowing() || activity.isDestroyed || activity.isFinishing) {
+                        result.getOrNull()?.first?.delete()
+                    } else {
+                        action.isEnabled = true
+                        result.onSuccess { pair ->
+                            ready = pair
+                            action.text = "INSTALL ${pair.second.packageName}"
+                            action.contentDescription = action.text
+                            dialog.setMessage("Ready to install ${pair.second.packageName} from ${Uri.parse(r.apk).host}.")
+                            if (app.id.isNotBlank() && dialog.hasWindowFocus()) install()
+                            else action.requestFocus()
+                        }.onFailure {
+                            action.text = "RETRY DOWNLOAD"
+                            action.contentDescription = action.text
+                            dialog.setMessage("Download failed. Retry or open the release page.")
+                            dialog.setError(it.message ?: "Check your connection.")
+                        }
+                    }
                 }
             }
         }
-        dialog.addButton("PROJECT PAGE") {
-            runCatching { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(app.url))) }
+        action.isEnabled = false
+        action.alpha = .55f
+        if (have != null) activity.packageManager.getLaunchIntentForPackage(app.id)?.let { launch ->
+            dialog.addRow("OPEN INSTALLED APP") { runCatching { activity.startActivity(launch) } }
         }
+        val browser = dialog.addRow("OPEN RELEASE PAGE") {
+            val page = release?.page ?: app.url
+            if (page.startsWith("https://")) runCatching { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(page))) }
+                .onFailure { dialog.setError("No browser available.") }
+        }
+        browser.isEnabled = false
         if (AppSources.MY_APPS in app.categories) {
-            // Only leaves the list: an installed app stays installed.
-            dialog.addButton("REMOVE FROM MY APPS") {
+            dialog.addRow("REMOVE FROM MY APPS") {
                 removeCustom(activity, app.url)
                 listed = listed.filter { it !== app && it.url != app.url }
                 dialog.dismiss()
@@ -457,31 +560,32 @@ internal object AppStore {
         }
         dialog.addButton("BACK") { dialog.dismiss() }
         dialog.show()
-        dialog.focusFirst()
         worker.execute {
             val result = runCatching { latest(app) }
             main.post {
-                if (!dialog.isShowing()) return@post
-                result.onSuccess { r ->
+                if (dialog.isShowing()) result.onSuccess { r ->
                     release = r
                     found[key(app)] = r
-                    val update = have != null && updateAvailable(activity, app, r)
-                    action.text = when {
-                        have == null -> "GET ${r.version}"
-                        update -> "GET UPDATE ${r.version}"
-                        else -> "OPEN RELEASE PAGE"
+                    if (r.apk?.startsWith("https://") == true && !app.trackOnly) {
+                        action.text = when {
+                            have == null -> "DOWNLOAD ${r.version}"
+                            updateAvailable(activity, app, r) -> "UPDATE TO ${r.version}"
+                            else -> "DOWNLOAD AGAIN  ·  ${r.version}"
+                        }
+                        action.isEnabled = true
+                        action.alpha = 1f
+                        dialog.setMessage("${app.name}  ·  ${Uri.parse(r.apk).host}\nAndroid will ask before installation.\n$head")
+                        dialog.focusFirst()
+                    } else {
+                        action.text = "NO DIRECT APK"
+                        dialog.setMessage("$head This source only offers a project page.")
                     }
-                    action.isEnabled = true
-                    action.alpha = 1f
-                    dialog.setMessage("$head Newest: ${r.version}." +
-                        " Its release page opens in your browser: download the APK there and install it.")
-                    if (update || have == null) action.requestFocus()
                 }.onFailure {
-                    action.text = "OPEN RELEASE PAGE"
-                    release = StoreRelease("?", null, app.url)
-                    action.isEnabled = true
-                    dialog.setMessage("$head Couldn't find its newest release (${it.message}).")
+                    action.text = "NO DIRECT APK"
+                    dialog.setMessage("$head Could not find a compatible APK. ${it.message.orEmpty()}")
                 }
+                browser.isEnabled = true
+                action.contentDescription = action.text
             }
         }
     }

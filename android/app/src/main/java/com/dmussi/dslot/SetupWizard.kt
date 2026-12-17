@@ -163,12 +163,12 @@ internal class SetupWizard(private val activity: MainActivity) {
 
     private fun build(next: Step, found: Found?, token: Int) {
         val heading = when (next) {
-            Step.WELCOME -> "Welcome to D-Slot."
-            Step.ROMS -> "Choose the folder that holds your games."
-            Step.GET_EMULATORS -> "Get an emulator app for each system you play."
-            Step.CHOOSE_EMULATORS -> "Choose which app opens each system's games."
-            Step.SAVES -> "Optional: a folder for RetroArch's saves."
-            Step.ARTWORK -> "Optional: cartridge labels, box art and game info."
+            Step.WELCOME -> "Welcome to D-Slot"
+            Step.ROMS -> "Find your games"
+            Step.GET_EMULATORS -> "Check your emulators"
+            Step.CHOOSE_EMULATORS -> "Choose defaults"
+            Step.SAVES -> "Optional save backup"
+            Step.ARTWORK -> "Artwork & game details"
             Step.DONE -> "Setup summary"
         }
         val message = SetupWizardPlan.progress(next)?.let { "$it  ·  $heading" } ?: heading
@@ -186,18 +186,17 @@ internal class SetupWizard(private val activity: MainActivity) {
         var focus: TextView? = null
         when (next) {
             Step.WELCOME -> {
-                created.addText("D-Slot shows your games as cartridges on a shelf. It has no emulators " +
-                    "of its own: each game opens in an emulator app you choose, such as RetroArch.")
-                created.addText("This setup takes a minute: your games folder, emulators, saves and " +
-                    "artwork. Every step can be skipped.")
-                created.addText("Coming from another handheld with a D-Slot Folder? Skip for now and " +
-                    "choose it in Library > D-Slot Folder to get everything back.")
-                created.addButton("START SETUP") { goTo(SetupWizardPlan.next(next)) }
+                created.addSection("GET READY TO PLAY")
+                created.addText("Choose your games folder. D-Slot will check for emulator apps and help you install missing ones.")
+                created.addSection("MAKE IT YOURS")
+                created.addText("Add save backups and artwork now or later. No account required.")
+                created.addText("Moving devices? Skip setup and restore from Library > D-Slot Folder.")
+                created.addButton("FIND MY GAMES") { goTo(SetupWizardPlan.next(next)) }
                 created.addButton("SKIP FOR NOW") { finish(false) }
             }
             Step.ROMS -> {
-                created.addText("Inside it, give each system its own folder, named as ES-DE names them: " +
-                    "gba, snes, psx, megadrive, n64... For example Roms/gba/Golden Sun.gba.")
+                created.addSection("SELECT THE PARENT FOLDER")
+                created.addText("Choose the folder containing your system folders, such as gba, snes, psx or n64.\n\nRoms / gba / Golden Sun.gba\nRoms / snes / Super Metroid.sfc")
                 val chosen = activity.hasRomFolder()
                 created.addText("Chosen: " + if (chosen) (activity.romFolderPath() ?: "Storage root") else "nothing yet")
                 if (chosen && activity.wizardScanRunning()) {
@@ -211,6 +210,8 @@ internal class SetupWizard(private val activity: MainActivity) {
             }
             Step.GET_EMULATORS -> {
                 val f = found
+                if (f != null && !f.scanning && f.platforms.isNotEmpty())
+                    created.addSection("${f.platforms.size - f.missing.size} OF ${f.platforms.size} SYSTEMS COVERED")
                 when {
                     f == null || !f.folder -> created.addText("No ROM folder yet, so D-Slot can't tell which " +
                         "systems you need. You can still get emulator apps now.")
@@ -224,9 +225,25 @@ internal class SetupWizard(private val activity: MainActivity) {
                 }
                 val needsApps = f != null && !f.scanning && f.missing.isNotEmpty()
                 if (f?.retroArch == true) created.addText("RetroArch needs a core for each system you use.")
-                else if (needsApps) created.addText("RetroArch supports many systems. Find it in Get Apps.")
-                val getApps = created.addRow("OPEN GET APPS") { openGetApps(created) }
-                if (needsApps) focus = getApps
+                if (needsApps && f != null) {
+                    created.addSection("SUGGESTED DOWNLOADS")
+                    created.addText("Choose an app to see its download. Android confirms each install.")
+                    val suggestions = linkedMapOf<String, List<String>>()
+                    if (!f.retroArch && f.missing.any { it !in Systems.NO_RETROARCH })
+                        suggestions["RetroArch"] = RetroArchLaunch.PACKAGES
+                    for (platform in f.missing) Standalones.forPlatform(platform).firstOrNull()?.let {
+                        suggestions[it.name] = it.packages
+                    }
+                    for ((name, ids) in suggestions) {
+                        val row = created.addRow("GET $name") {
+                            created.setBusy(true)
+                            AppStore.openFor(activity, name, ids) { if (alive() && step == next) goTo(next) }
+                        }
+                        if (focus == null) focus = row
+                    }
+                }
+                val getApps = created.addRow("BROWSE ALL APPS") { openGetApps(created) }
+                if (needsApps && focus == null) focus = getApps
                 addSteps(created, next)
                 if (f?.scanning == true) pollScan(token, next)
             }
@@ -251,8 +268,7 @@ internal class SetupWizard(private val activity: MainActivity) {
                         if (f.missing.isNotEmpty()) created.addText("No emulator installed yet for " +
                             f.missing.joinToString(", ") { systemName(it) } +
                             ". Get one in Library > Get Apps, then choose it in Library > Emulators.")
-                        if (picks.isNotEmpty()) created.addText("Left and right change an app. NEXT keeps " +
-                            "these; each game can still have its own with START on the shelf.")
+                        if (picks.isNotEmpty()) created.addText("Use left and right to change an app. Save Defaults applies these choices. START on a game overrides its default.")
                     }
                 }
                 addSteps(created, next) {
@@ -275,11 +291,12 @@ internal class SetupWizard(private val activity: MainActivity) {
                 addSteps(created, next)
             }
             Step.ARTWORK -> {
-                created.addText("Sign in to ScreenScraper (a free account at screenscraper.fr), or choose " +
-                    "an ES-DE folder you already scraped." +
-                    if (SecondScreen.available(activity)) " The second screen can show the cart and its info." else "")
+                created.addSection("NO ACCOUNT REQUIRED")
+                created.addText("Libretro, GameTDB and GameDB fill missing images and details where available. ScreenScraper and ES-DE are optional.")
+                ArtworkOptions.controls(activity, created, simple = true)
+                created.addSection("YOUR SOURCES")
                 created.addText(artworkState())
-                focus = created.addRow("OPEN ARTWORK SETTINGS") { openArtwork(created) }
+                created.addRow("CUSTOMIZE ARTWORK") { openArtwork(created) }
                 addSteps(created, next)
             }
             Step.DONE -> {
@@ -294,19 +311,22 @@ internal class SetupWizard(private val activity: MainActivity) {
                     screenScraper = ScreenScraperAccount.user(activity).ifBlank { null },
                     esdeFolder = esde,
                     secondScreen = if (SecondScreen.available(activity)) SecondScreen.enabled(activity) else null,
-                    scanning = f?.scanning == true)
+                    scanning = f?.scanning == true,
+                    automatic = ArtworkOptions.enabled(activity, "auto"))
                 created.addText(SetupWizardPlan.summary(facts).joinToString("\n"))
                 created.addText(SetupWizardPlan.HINTS)
                 SetupWizardPlan.recovery(facts)?.let { target ->
                     val label = if (target == Step.ROMS) "CHOOSE ROM FOLDER" else "GET EMULATORS"
                     focus = created.addButton(label) { goTo(target) }
                 }
-                created.addButton("FINISH") { finish(true) }
+                created.addButton("OPEN MY SHELF") { finish(true) }
                 created.addButton("BACK") { goTo(SetupWizardPlan.back(next)) }
                 if (facts.scanning) pollScan(token, next)
             }
         }
-        created.setShoulders("UP", "DOWN", { created.scrollPage(-1) }, { created.scrollPage(1) })
+        if (next == Step.CHOOSE_EMULATORS || next == Step.ARTWORK)
+            created.setLegend("LEFT RIGHT" to "CHANGE", "A" to "SELECT", "B" to "BACK")
+        else created.setShoulders("UP", "DOWN", { created.scrollPage(-1) }, { created.scrollPage(1) })
         created.show()
         created.focusFirst()
         // A step already done starts on NEXT; one to do, on its own row.
@@ -320,11 +340,17 @@ internal class SetupWizard(private val activity: MainActivity) {
 
     /** NEXT, SKIP and BACK. `keep` runs on NEXT only (the step's choices). */
     private fun addSteps(window: DSlotModalDialog, current: Step, keep: () -> Unit = {}) {
-        nextButton = window.addButton("NEXT") {
+        val label = when (current) {
+            Step.CHOOSE_EMULATORS -> "SAVE DEFAULTS"
+            Step.ARTWORK -> "REVIEW SETUP"
+            else -> "CONTINUE"
+        }
+        nextButton = window.addButton(label) {
             keep()
             goTo(SetupWizardPlan.next(current))
         }
-        window.addButton("SKIP") { goTo(SetupWizardPlan.next(current)) }
+        if (current == Step.CHOOSE_EMULATORS)
+            window.addButton("KEEP EXISTING DEFAULTS") { goTo(SetupWizardPlan.next(current)) }
         window.addButton("BACK") { goTo(SetupWizardPlan.back(current)) }
     }
 

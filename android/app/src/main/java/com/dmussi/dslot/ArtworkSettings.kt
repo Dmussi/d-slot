@@ -48,13 +48,18 @@ internal object ArtworkSettings {
     /** [onClose] when the window closes. */
     fun openWindow(activity: Activity, onClose: () -> Unit) {
         val dialog = DSlotModalDialog(activity, "ARTWORK",
-            "Labels, box art and game info come from your ES-DE folder first, then from ScreenScraper. " +
-                "The wallpaper rows style Interface > Wallpaper's Default.",
+            "Local files come first. Public sources work without an account. Downloaded art stays available offline.",
             onDismiss = {
                 esdeRow = null
                 accountRow = null
                 onClose()
             })
+        dialog.addRow("SCRAPE MISSING ARTWORK") { ArtworkOptions.scan(activity, dialog, false) }
+        dialog.addRow("REVIEW UNMATCHED GAMES") { ArtworkOptions.scan(activity, dialog, true) }
+        dialog.addRow("MANAGE DOWNLOADED MEDIA") { ArtworkOptions.manage(activity) }
+        dialog.addSection("DOWNLOAD SETTINGS")
+        ArtworkOptions.controls(activity, dialog)
+        dialog.addSection("LOCAL MEDIA & ACCOUNT")
         val esde = dialog.addRow(esdeLabel(activity)) { EsdeMedia.pick(activity) }
         // The account's own window, over this one.
         val account = dialog.addRow(accountLabel(activity)) {
@@ -69,6 +74,7 @@ internal object ArtworkSettings {
             }
         }
         // The wallpaper's drawing, colour and bar are Interface > Theme's now.
+        dialog.setLegend("LEFT RIGHT" to "CHANGE", "A" to "SELECT", "B" to "BACK")
         dialog.addButton("DONE") { dialog.dismiss() }
         dialog.show()
         dialog.focusFirst()

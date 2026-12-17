@@ -28,7 +28,20 @@ Everything else is slot.'s: the cartridge shelf and its animations, Cart Studio,
 3. *Library › Saves & States*: point them at your synced RetroArch folders if you use Syncthing.
 4. *Library › Get Apps*: install the emulators you need.
 5. In *Library › Emulators*, use left and right or tap a system to change its default. Choose *Get Apps* for missing emulators. Download RetroArch cores in RetroArch.
-6. *Settings › Artwork*: sign in to ScreenScraper, and choose your ES-DE folder if you have one.
+6. In *Settings › Artwork*, choose your sources and select **Scrape Missing Artwork**. ScreenScraper sign-in and an ES-DE folder are optional.
+
+### Artwork without an account
+
+The second screen fetches missing images and details as you browse. Use **Scrape Missing Artwork** for a library pass, including on single-screen devices. **Wi-Fi Only** restricts online artwork downloads. Large libraries can take time and storage. Back stops the media pass. The usual cartridge label queue runs independently.
+
+- Choose a preferred region, info language and media types. Coverage varies by game and system. Public image lookups send the requested title or disc ID to the artwork host. Catalogs are downloaded per system and matched locally.
+- Open **Review Unmatched Games** for games without cached pictures. Press START on a game and choose **Scrape This Game** to correct a match. Without ScreenScraper, enter the release name and region used by Libretro.
+- **Missing Labels › Use Covers** prepares substitutes during a library pass. Custom and authentic labels take priority. Switch back to handwriting and restart to refresh cached cartridges.
+- Wii and GameCube covers and details use a six-character disc ID in the filename, such as `[GMSE01]`, or the header of supported disc images.
+
+### Installing from Get Apps
+
+Choose a trusted project and press **Download**. D-Slot checks the APK package and compares signatures for updates. Android may ask you to allow installs from D-Slot and confirms the installation. If a source only tracks releases or has no compatible standalone APK, **Open Release Page** remains available. Split packages and ZIP bundles require the publisher's own instructions.
 
 ## Building
 
@@ -41,7 +54,7 @@ Every push to `retroarch-launch` builds a signed ARM64 APK and publishes it as a
 - Get Apps reads **[Obtainium](https://github.com/ImranR98/Obtainium)**'s list format; its default list is RJNY's **[Obtainium Emulation Pack](https://github.com/RJNY/Obtainium-Emulation-Pack)**.
 - The second screen's console photos are **Evan Amos**'s photographs from Wikimedia Commons, which he released into the public domain (`assets/consoles/photos/PHOTOS.md`).
 - Emulator launch rules follow **[Argosy](https://github.com/rommapp/argosy-launcher)** and ES-DE.
-- Game art and info: ScreenScraper, libretro-thumbnails, and your own ES-DE scrape.
+- Game artwork and metadata come from ScreenScraper, local ES-DE media, [Libretro Thumbnails](https://github.com/libretro-thumbnails/libretro-thumbnails), [Libretro Database](https://github.com/libretro/libretro-database), [GameTDB](https://www.gametdb.com/) and [Niema Moshiri’s GameDB](https://github.com/niemasd/GameDB). GameDB’s per-system repositories credit their original data contributors, including No-Intro and Redump. See the Sources sections linked from the GameDB index.
 
 D-Slot is free software under the GPL-3.0, like slot. for Android. Console names and logos belong to their makers.
 

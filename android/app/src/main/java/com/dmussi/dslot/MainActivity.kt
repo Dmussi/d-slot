@@ -1913,7 +1913,7 @@ class MainActivity : Activity() {
     private fun autoLabelsMayRun(): Boolean =
         resumed && !isDestroyed
 
-    private fun requestArtworkRefresh() {
+    internal fun requestArtworkRefresh() {
         manualArtworkRefresh.set(true)
         artworkRefreshRequested.set(true)
         startAutoCartLabels()
@@ -1928,6 +1928,8 @@ class MainActivity : Activity() {
 
     private fun startAutoCartLabels() {
         if (!autoLabelsMayRun()) return
+        if (!ArtworkOptions.enabled(this, "labels") ||
+            !ArtworkOptions.network(this, manualArtworkRefresh.get())) return
         // A new handheld's labels come from its slot. folder first; only
         // those it hasn't are searched for (3.0.1-beta11).
         if (!slotFolder.artworkSettled()) {
@@ -1968,7 +1970,8 @@ class MainActivity : Activity() {
                     // Exactly the production 1.2.0 callback: enqueue a
                     // successful saved label for an idle carousel repaint.
                     // Status/UI snapshots are completely separate.
-                    val keepGoing = { autoLabelsMayRun() }
+                    val keepGoing = { autoLabelsMayRun() && ArtworkOptions.enabled(this, "labels") &&
+                        (manualArtworkRefresh.get() || ArtworkOptions.enabled(this, "auto")) }
                     if (artworkRefreshRequested.getAndSet(false)) {
                         PortableArtwork.beginRefresh(applicationContext)
                         AutoCartLabels.resetForRefresh()
@@ -2524,9 +2527,21 @@ class MainActivity : Activity() {
         }
     }
 
+    private var afterInstallAccess: (() -> Unit)? = null
+    internal fun requestAppInstallAccess(intent: Intent, resume: () -> Unit) {
+        afterInstallAccess = resume
+        startActivityForResult(intent, 46712)
+    }
+
     @Deprecated("Android 12 SAF activity result")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 46712) {
+            val resume = afterInstallAccess
+            afterInstallAccess = null
+            resume?.let { uiHandler.post { it() } }
+            return
+        }
         // The setup wizard's picker: handled as Library's below, then the
         // wizard's step again (it keeps the shelf waiting until it closes).
         val forWizard = requestCode != 0 && requestCode == wizardRequest
@@ -3215,6 +3230,7 @@ class MainActivity : Activity() {
             nativeExternalReturn()
         }
         resumed = true
+        AppStore.noteInstalls(this)
         // The slot. folder: what another handheld changed comes in (B2),
         // out of a game only.
         uiHandler.removeCallbacks(slotFolderPush)

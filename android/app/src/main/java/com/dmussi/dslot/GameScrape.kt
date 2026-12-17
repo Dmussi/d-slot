@@ -72,8 +72,7 @@ internal object GameScrape {
         val main = Handler(Looper.getMainLooper())
         val app = activity.applicationContext
         val rows = ArrayList<TextView>()
-        val prompt = "Search ScreenScraper by name, then pick the right game. " +
-            "Its label, pictures and info replace this game's."
+        val prompt = "Search by game title. Without a ScreenScraper account, try a Libretro filename including the region."
         val dialog = DSlotModalDialog(activity, "SCRAPE GAME", "$title\n$prompt", onDismiss = {
             main.removeCallbacksAndMessages(null)
             onClose()
@@ -137,9 +136,31 @@ internal object GameScrape {
                 dialog.setError("Type at least two letters.")
                 return
             }
-            val who = asker(app)
+            if (!ArtworkOptions.network(app, true)) {
+                dialog.setError("Check your connection and Wi-Fi settings.")
+                return
+            }
+            val who = if (ArtworkOptions.enabled(app, "ss")) asker(app) else null
             if (who == null) {
-                dialog.setError("Sign in to ScreenScraper in Settings > Artwork first.")
+                busy = true
+                dialog.setBusy(true)
+                dialog.setMessage("Checking artwork for $text…")
+                Thread({
+                    val matched = runCatching {
+                        SecondScreenArt.Kind.values().any {
+                            SecondScreenArt.picture(app, it, platform, uri, manual = true, override = text) != null
+                        }
+                    }.getOrDefault(false)
+                    main.post {
+                        if (!dialog.isShowing()) return@post
+                        busy = false
+                        dialog.setBusy(false)
+                        if (matched) {
+                            ArtworkOptions.prefs(app).edit().putString("match:$uri", text).apply()
+                            dialog.dismiss()
+                        } else dialog.setMessage("No images found. Try the full release name, including (USA) or (Europe).")
+                    }
+                }, "artwork-match").start()
                 return
             }
             (activity.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)
@@ -176,6 +197,12 @@ internal object GameScrape {
         }
 
         field.setOnEditorActionListener { _, _, _ -> search(); true }
+        if (ArtworkOptions.prefs(app).contains("match:$uri")) {
+            dialog.addRow("RESTORE ORIGINAL MATCH") {
+                ArtworkOptions.prefs(app).edit().remove("match:$uri").apply()
+                dialog.dismiss()
+            }
+        }
         dialog.addButton("SEARCH") { search() }
         dialog.addButton("CANCEL") { dialog.dismiss() }
         dialog.show()
