@@ -4,8 +4,17 @@ on:
   pull_request:
     paths:
       - 'android/**'
-      - 'crates/dslot-android/**'
-      - 'crates/dslot-gfx/**'
+      - 'crates/**'
+      - 'Cargo.lock'
+      - '.github/workflows/checks.yml'
+      - 'tools/**'
+  # Commits pushed straight to the branch are checked too, not only pull requests.
+  push:
+    branches: [retroarch-launch]
+    paths:
+      - 'android/**'
+      - 'crates/**'
+      - 'Cargo.lock'
       - '.github/workflows/checks.yml'
       - 'tools/**'
   workflow_dispatch:
