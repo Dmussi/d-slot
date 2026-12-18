@@ -12,7 +12,9 @@ class SystemsTest {
         assertEquals("SNES", Systems.platformFor("smc"))
         assertEquals("MD", Systems.platformFor("gen"))
         assertEquals("GB", Systems.platformFor("gb"))
-        assertEquals(null, Systems.platformFor("iso"))
+        // A disc image's shelf is its folder's (Systems.discFile), whatever this says.
+        assertTrue(Systems.folderDecided("iso"))
+        assertEquals(null, Systems.platformFor("exe"))
     }
 
     @Test fun coreFoldersFollowTheNativePickOnlyWhenItRunsTheSystem() {
@@ -129,15 +131,18 @@ class SystemsTest {
             val p = row.platform
             assertTrue(p, row.extensions.isNotEmpty() && row.folders.isNotEmpty() && row.romm.isNotEmpty())
             assertEquals(p, 2, row.cores.size)
-            for (core in row.cores) assertEquals(p, core, Systems.keyForFolder(Systems.folderForKey(core)))
+            // The Wii's key shares the GameCube's Dolphin folder, so its folder leads back to "dolphin".
+            for (core in row.cores) assertEquals(p, if (core == "dolphin_wii") "dolphin" else core,
+                Systems.keyForFolder(Systems.folderForKey(core)))
             // A Neo Geo set's "zip" is the whole ZIP (RomSource.NeoGeoSet).
             for (ext in row.extensions) assertTrue("$p .$ext", ext in Systems.ROM_EXTENSIONS || ext == Systems.NEOGEO_SET)
             for (slug in row.romm) assertEquals("$p $slug", p, Romm.platformOf(slug))
             assertEquals(p, row.home, p in Systems.HOME_PLATFORMS)
-            // PICO-8 has no RetroAchievements set (0).
-            assertTrue(p, (row.retroAchievements > 0 || p == Systems.PICO8) && row.screenScraper > 0)
+            // PICO-8 and the Switch have no RetroAchievements set (0).
+            assertTrue(p, (row.retroAchievements > 0 || p in setOf(Systems.PICO8, Systems.SWITCH)) && row.screenScraper > 0)
         }
-        assertEquals(Systems.TABLE.size, Systems.TABLE.map { it.retroAchievements }.toSet().size)
+        val achievements = Systems.TABLE.map { it.retroAchievements }.filter { it > 0 }
+        assertEquals(achievements.size, achievements.toSet().size)
         assertEquals(Systems.TABLE.size, Systems.TABLE.map { it.screenScraper }.toSet().size)
     }
 
@@ -186,7 +191,7 @@ class SystemsTest {
         // The Switch's, by their own extensions wherever they are; RetroArch has no core for it.
         assertEquals(Systems.SWITCH, Systems.platformFor("nsp"))
         assertEquals(Systems.SWITCH, Systems.platformFor("XCI"))
-        assertEquals(Systems.SWITCH, Systems.platformForFolder("switch"))
+        assertEquals(Systems.SWITCH, Systems.platformFor("nup"))
         assertTrue(Systems.SWITCH in Systems.NO_RETROARCH && Systems.SWITCH in Systems.EXTERNAL_ONLY)
         assertFalse(Systems.SWITCH in Systems.FOLDER_SYSTEMS)
         // The PlayStation 2's and the Wii's discs, by their folders: their
@@ -283,7 +288,7 @@ class SystemsTest {
     @Test fun theTableKeepsTheSixSystemsAsTheyWere() {
         assertEquals(setOf("gba", "gb", "gbc", "nes", "fc", "unf", "unif", "sfc", "smc", "md", "gen", "smd", "bin",
             "sms", "gg", "ngp", "ngc", "ngpc", "ws", "wsc", "lnx", "lyx", "min", "p8", "png", "neo", "pce", "sgx",
-            "nds", "3ds", "cci", "cxi", "z3ds", "cue", "chd", "pbp", "m3u", "iso", "z64", "n64", "v64", "cso", "gdi", "cdi", "rvz", "gcz", "ciso", "gcm", "nsp", "xci", "nsz", "xcz", "nro",
+            "nds", "3ds", "cci", "cxi", "z3ds", "cue", "chd", "pbp", "m3u", "iso", "z64", "n64", "v64", "cso", "gdi", "cdi", "rvz", "gcz", "ciso", "gcm", "nsp", "xci", "nsz", "xcz", "nro", "nup",
             "zso", "wbfs", "wad", "wia"),
             Systems.ROM_EXTENSIONS)
         assertEquals(setOf("NES", "SNES", "MD", "SMS", "GG", "NGP", "WS", "LYNX", "POKEMINI", "PICO8", "NEOGEO", "PCE",

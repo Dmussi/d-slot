@@ -84,7 +84,7 @@ class RetroArchLaunchTest {
         assertEquals("android.intent.category.LEANBACK_LAUNCHER", dolphin.category)
         assertEquals(listOf("dolphin", "dolphinmmjr"), Standalones.forPlatform(Systems.GC).map { it.id })
         // The Switch's, started as ES-DE starts Eden and Yuzu.
-        assertEquals(listOf("eden", "citron", "sudachi", "yuzu"), Standalones.forPlatform(Systems.SWITCH).map { it.id })
+        assertEquals(listOf("eden", "citron", "sudachi", "yuzu", "peanuts"), Standalones.forPlatform(Systems.SWITCH).map { it.id })
         val eden = Standalones.byId("eden")!!
         assertEquals("android.nfc.action.TECH_DISCOVERED", eden.action)
         assertEquals("org.yuzu.yuzu_emu.activities.EmulationActivity", Standalones.activityFor(eden, "dev.eden.eden_emulator"))
@@ -133,8 +133,8 @@ class RetroArchLaunchTest {
         assertEquals(1, RetroArchLaunch.optionIndex(gb, Systems.GB, "retroarch"))
         assertEquals(2, RetroArchLaunch.optionIndex(gb, Systems.GB, "retroarch:sameboy"))
         assertEquals(-1, RetroArchLaunch.optionIndex(gb, Systems.GB, "melonds"))
-        // Every system offers RetroArch, its own core among them.
-        for (platform in Systems.PLATFORMS) {
+        // Every system RetroArch runs offers it, its own core among them.
+        for (platform in Systems.PLATFORMS - Systems.NO_RETROARCH) {
             val cores = RetroArchLaunch.retroArchCores(platform).map { it.first }
             assertEquals(platform, true, cores.isNotEmpty())
             assertEquals(platform, cores.size, cores.toSet().size)

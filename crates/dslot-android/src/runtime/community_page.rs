@@ -428,7 +428,9 @@ mod tests {
         // X and Y ask Android to open the post and the Discord.
         engine.community_key(99);
         engine.community_key(100);
-        assert_eq!(UI_ACTION.lock().unwrap().iter().copied().collect::<Vec<_>>(), vec![GOTX_POST_ACTION, GOTX_DISCORD_ACTION]);
+        // Tests running beside this one queue their own actions: only this page's are checked.
+        let gotx = [GOTX_POST_ACTION, GOTX_DISCORD_ACTION];
+        assert_eq!(UI_ACTION.lock().unwrap().iter().copied().filter(|a| gotx.contains(a)).collect::<Vec<_>>(), gotx);
         // Down, A: the GBC shelf, on Wario Land 2, the page closed.
         engine.community_key(20);
         engine.community_key(96);

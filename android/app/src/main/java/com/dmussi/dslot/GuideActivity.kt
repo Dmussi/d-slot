@@ -1301,7 +1301,7 @@ class GuideActivity : Activity() {
         private const val EXTRA_TAB = "tab"
         private const val KEY_TAB = "beside_tab"
         /** The open tab and a pressed card: the same on every theme. */
-        private val RAISED = Color.rgb(60, 60, 68)
+        private val RAISED = 0xFF3C3C44.toInt() // Color.rgb(60, 60, 68), which unit tests can't call
         private const val NOT_ANSWERING = "RetroArch isn't answering"
         private const val FIX_OFFER_NOTE = "Its Network Commands are off. D-Slot can turn them on: it " +
             "starts RetroArch with a small settings file of its own (dslot-retroarch.cfg, in your ROM " +

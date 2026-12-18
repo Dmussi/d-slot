@@ -26,7 +26,8 @@ class RommTest {
         assertEquals(Systems.NES, Romm.platformOf("famicom"))
         assertEquals(Systems.SNES, Romm.platformOf("sfam"))
         assertEquals(Systems.MD, Romm.platformOf("genesis"))
-        assertNull(Romm.platformOf("psx"))
+        assertEquals(Systems.PSX, Romm.platformOf("psx"))
+        assertNull(Romm.platformOf("saturn"))
     }
 
     @Test
