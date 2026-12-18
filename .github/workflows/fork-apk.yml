@@ -9,29 +9,36 @@ name: D-Slot APK
 # installs over the last: FORK_KEYSTORE_BASE64, FORK_KEYSTORE_PASSWORD,
 # FORK_KEY_ALIAS. Without them every build gets a fresh debug key and the
 # previous fork APK must be uninstalled first.
+#
+# Two jobs so the signing key never shares a runner with third-party code:
+# "build" runs the toolchain actions, crates and Gradle plugins with no
+# signing key and a read-only token, and leaves a debug-key APK.
+# "sign-and-publish" runs only GitHub's own actions, re-signs that APK with
+# the permanent key and publishes it.
 on:
   workflow_dispatch:
   push:
     branches: [retroarch-launch]
 
 permissions:
-  # Publishing the build as a release, which D-Slot's updater reads.
-  contents: write
+  contents: read
 
 jobs:
-  fork-apk:
+  build:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    outputs:
+      version_name: ${{ steps.version.outputs.name }}
     env:
       ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
       ANDROID_HOME: /usr/local/lib/android/sdk
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           # The whole history and its tags: the release notes list the
           # commits since the last release.
           fetch-depth: 0
-      - uses: actions/setup-java@v6
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '17'
@@ -57,7 +64,7 @@ jobs:
             echo "::warning::Transient SDK/NDK download error, retry $attempt of 4"
             sleep $((attempt * 5))
           done
-      - uses: dtolnay/rust-toolchain@master
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master, 2026-12-17
         with:
           # Match rust-toolchain.toml (channel = "1.96") exactly.
           # "1.96.0" and "1.96" can install into DISTINCT rustup homes;
@@ -66,13 +73,14 @@ jobs:
           targets: aarch64-linux-android
       # Faster builds (3.0.1-beta13): Rust's compiled crates, cargo-ndk and
       # Gradle's caches come back from the last run of the same lock file.
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: arm64-apk
-      - uses: gradle/actions/setup-gradle@v5
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
         with:
           gradle-version: '8.7'
       - name: Read app version
+        id: version
         run: |
           set -euo pipefail
           gradle=android/app/build.gradle.kts
@@ -87,6 +95,7 @@ jobs:
           grep -E '^ *version(Code|Name) = ' "$gradle"
           echo "VERSION_CODE=$code" >> "$GITHUB_ENV"
           echo "VERSION_NAME=$name" >> "$GITHUB_ENV"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
           echo "D-Slot $name ($code)"
       - name: Export Slot keycap graphics for Android Apps
         run: |
@@ -103,39 +112,15 @@ jobs:
               print(f'Verified Slot legend {name}: {width}x{height}')
           PY
       - name: Install cargo-ndk
-        run: cargo install cargo-ndk --locked
+        run: cargo install cargo-ndk --locked --version 4.1.2
       - name: Assemble the side-by-side APK
         env:
-          FORK_KEYSTORE_BASE64: ${{ secrets.FORK_KEYSTORE_BASE64 }}
-          FORK_KEYSTORE_PASSWORD: ${{ secrets.FORK_KEYSTORE_PASSWORD }}
-          FORK_KEY_ALIAS: ${{ secrets.FORK_KEY_ALIAS }}
           SCREENSCRAPER_DEV_ID: ${{ secrets.SCREENSCRAPER_DEV_ID }}
           SCREENSCRAPER_DEV_PASSWORD: ${{ secrets.SCREENSCRAPER_DEV_PASSWORD }}
           SCREENSCRAPER_SOFTNAME: ${{ secrets.SCREENSCRAPER_SOFTNAME }}
           SLOT_RELAY_ADDR: ${{ vars.SLOT_RELAY_ADDR }}
         run: |
           set -euo pipefail
-          if [ -n "$FORK_KEYSTORE_BASE64" ]; then
-            # A pasted secret often brings a space or line break along.
-            FORK_KEYSTORE_PASSWORD="$(printf '%s' "$FORK_KEYSTORE_PASSWORD" | tr -d '[:space:]')"
-            FORK_KEY_ALIAS="$(printf '%s' "$FORK_KEY_ALIAS" | tr -d '[:space:]')"
-            export SLOT_SIGNING_STORE_FILE="$RUNNER_TEMP/fork-signing.jks"
-            (umask 077; printf '%s' "$FORK_KEYSTORE_BASE64" | base64 -d > "$SLOT_SIGNING_STORE_FILE")
-            export SLOT_SIGNING_STORE_PASSWORD="$FORK_KEYSTORE_PASSWORD"
-            export SLOT_SIGNING_KEY_PASSWORD="$FORK_KEYSTORE_PASSWORD"
-            export SLOT_SIGNING_KEY_ALIAS="$FORK_KEY_ALIAS"
-            # Only builds with the permanent key are published as updates.
-            echo "SIGNED=1" >> "$GITHUB_ENV"
-            # The secrets checked before the build: a bad paste says so here.
-            if ! keytool -list -keystore "$SLOT_SIGNING_STORE_FILE" -storepass "$FORK_KEYSTORE_PASSWORD" \
-                -alias "$FORK_KEY_ALIAS" > "$RUNNER_TEMP/keytool.log" 2>&1; then
-              echo "::error::FORK_KEYSTORE_* secrets don't open the key: $(tail -1 "$RUNNER_TEMP/keytool.log")"
-              echo "::error::Keystore: $(wc -c < "$SLOT_SIGNING_STORE_FILE") bytes (expect 3468); alias: ${#FORK_KEY_ALIAS} characters (expect 8); password: ${#FORK_KEYSTORE_PASSWORD} characters (expect 24)"
-              exit 1
-            fi
-          else
-            echo "::warning::No FORK_KEYSTORE_BASE64: this APK has a one-off debug key"
-          fi
           export ANDROID_NDK_HOME="$ANDROID_SDK_ROOT/ndk/27.2.12479018"
           # Errors become annotations, readable without the full log.
           if ! bash scripts/build-konkr-android.sh 2>&1 | tee "$RUNNER_TEMP/build.log"; then
@@ -146,6 +131,69 @@ jobs:
           APK=android/app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='com.dmussi.dslot'"
           mv "$APK" "$RUNNER_TEMP/D-Slot-${VERSION_NAME}.apk"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: debug-key-apk
+          path: ${{ runner.temp }}/D-Slot-${{ env.VERSION_NAME }}.apk
+          if-no-files-found: error
+          retention-days: 1
+
+  sign-and-publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      # Publishing the build as a release, which D-Slot's updater reads.
+      contents: write
+    env:
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+      VERSION_NAME: ${{ needs.build.outputs.version_name }}
+    # Only GitHub's own actions below: this job holds the signing key.
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          # The whole history and its tags: the release notes list the
+          # commits since the last release.
+          fetch-depth: 0
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: debug-key-apk
+          path: ${{ runner.temp }}/in
+      - name: Sign with the permanent key
+        env:
+          FORK_KEYSTORE_BASE64: ${{ secrets.FORK_KEYSTORE_BASE64 }}
+          FORK_KEYSTORE_PASSWORD: ${{ secrets.FORK_KEYSTORE_PASSWORD }}
+          FORK_KEY_ALIAS: ${{ secrets.FORK_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          in="$RUNNER_TEMP/in/D-Slot-${VERSION_NAME}.apk"
+          out="$RUNNER_TEMP/D-Slot-${VERSION_NAME}.apk"
+          if [ -z "$FORK_KEYSTORE_BASE64" ]; then
+            echo "::warning::No FORK_KEYSTORE_BASE64: this APK has a one-off debug key"
+            mv "$in" "$out"
+            exit 0
+          fi
+          # A pasted secret often brings a space or line break along.
+          export FORK_KEYSTORE_PASSWORD="$(printf '%s' "$FORK_KEYSTORE_PASSWORD" | tr -d '[:space:]')"
+          FORK_KEY_ALIAS="$(printf '%s' "$FORK_KEY_ALIAS" | tr -d '[:space:]')"
+          ks="$RUNNER_TEMP/fork-signing.jks"
+          trap 'rm -f "$ks"' EXIT
+          (umask 077; printf '%s' "$FORK_KEYSTORE_BASE64" | base64 -d > "$ks")
+          # The secrets checked first: a bad paste says so here.
+          if ! keytool -list -keystore "$ks" -storepass:env FORK_KEYSTORE_PASSWORD \
+              -alias "$FORK_KEY_ALIAS" > "$RUNNER_TEMP/keytool.log" 2>&1; then
+            echo "::error::FORK_KEYSTORE_* secrets don't open the key: $(tail -1 "$RUNNER_TEMP/keytool.log")"
+            exit 1
+          fi
+          tools="$(find "$ANDROID_SDK_ROOT/build-tools" -maxdepth 2 -name apksigner | sort -V | tail -1)"
+          test -n "$tools"
+          # v2 as Gradle signed it before; apksigner would otherwise write v3 only.
+          "$tools" sign --v2-signing-enabled true --ks "$ks" --ks-key-alias "$FORK_KEY_ALIAS" \
+            --ks-pass env:FORK_KEYSTORE_PASSWORD --key-pass env:FORK_KEYSTORE_PASSWORD \
+            --out "$out" "$in"
+          "$tools" verify --print-certs "$out" | grep -F 'Signer #1 certificate SHA-256'
+          # Only builds with the permanent key are published as updates.
+          echo "SIGNED=1" >> "$GITHUB_ENV"
       - name: Publish the release D-Slot updates from
         if: env.SIGNED == '1'
         env:
@@ -170,7 +218,7 @@ jobs:
             --repo "${{ github.repository }}" --target "${{ github.sha }}" \
             --title "D-Slot ${VERSION_NAME}" \
             --notes-file "$RUNNER_TEMP/notes.md"
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: D-Slot-${{ env.VERSION_NAME }}-arm64
           path: ${{ runner.temp }}/D-Slot-${{ env.VERSION_NAME }}.apk

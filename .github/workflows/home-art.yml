@@ -66,7 +66,7 @@ jobs:
       R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
       R2_BUCKET: ${{ secrets.R2_BUCKET }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - name: Pillow
         run: python3 -m pip install --quiet Pillow numpy
       - name: Tests
@@ -144,7 +144,7 @@ jobs:
         if: always() && github.event_name == 'workflow_dispatch' && !inputs.manual_only
         run: python3 tools/home-art/preview.py --out art --platform "$PLATFORM" | tail -5 || true
       # Non-publishing manual trials are kept as artifacts.
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: always() && (env.PUBLISH != 'true')
         with:
           name: cart-art-trial-${{ github.run_number }}

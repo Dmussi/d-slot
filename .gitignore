@@ -25,6 +25,7 @@
 /android/app/build/
 /android/local.properties
 /android/app/src/main/jniLibs/
+/android/app/src/main/assets/apps_controls/
 
 # Local Android core build products.
 # The signed APK bundles only the selected packaged assets and native libs.
