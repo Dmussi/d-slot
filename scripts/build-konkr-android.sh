@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Linux/macOS KONKR native build plus debug APK; CI also assembles signed Release.
+# Linux/macOS KONKR native build plus debug APK; fork-apk.yml then signs it with the permanent key.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"

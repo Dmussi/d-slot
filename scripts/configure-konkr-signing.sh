@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
-# One-time KONKR APK signing setup. Run on your own trusted Mac/Linux shell.
+# One-time release signing setup for fork-apk.yml. Run on your own trusted Mac/Linux shell.
 # Never upload the private keystore or its password to GitHub source control.
 set -euo pipefail
 umask 077
 
-REPO="${SLOT_GITHUB_REPO:-Baggio94/slot-konkr}"
 SAFE_HOME="${XDG_CONFIG_HOME:-$HOME/.config}/slot-konkr-signing"
 STORE="$SAFE_HOME/slot-konkr-signing.p12"
 PASSWORD_FILE="$SAFE_HOME/store-password"
@@ -14,6 +13,8 @@ for bin in gh keytool openssl base64; do
   command -v "$bin" >/dev/null || { echo "Missing tool: $bin" >&2; exit 1; }
 done
 gh auth status >/dev/null || { echo "Run gh auth login first" >&2; exit 1; }
+# The repository this checkout's gh points at, unless named.
+REPO="${SLOT_GITHUB_REPO:-$(gh repo view --json nameWithOwner -q .nameWithOwner)}"
 mkdir -p "$SAFE_HOME"
 chmod 700 "$SAFE_HOME"
 
@@ -43,12 +44,12 @@ keytool -list -storetype PKCS12 -keystore "$STORE" \
   -storepass "$PASSWORD" -alias "$ALIAS" >/dev/null
 
 # GitHub encrypts these as Actions secrets; no secret values are printed.
-gh secret set SLOT_KEYSTORE_BASE64 -R "$REPO" \
+# The key's password is the store's (PKCS12), as fork-apk.yml signs with.
+gh secret set FORK_KEYSTORE_BASE64 -R "$REPO" \
   --body "$(base64 < "$STORE" | tr -d '\n\r')"
-gh secret set SLOT_SIGNING_STORE_PASSWORD -R "$REPO" --body "$PASSWORD"
-gh secret set SLOT_SIGNING_KEY_ALIAS -R "$REPO" --body "$ALIAS"
-gh secret set SLOT_SIGNING_KEY_PASSWORD -R "$REPO" --body "$PASSWORD"
+gh secret set FORK_KEYSTORE_PASSWORD -R "$REPO" --body "$PASSWORD"
+gh secret set FORK_KEY_ALIAS -R "$REPO" --body "$ALIAS"
 
-echo "Four encrypted GitHub Actions secrets have been configured for $REPO."
+echo "Three encrypted GitHub Actions secrets have been configured for $REPO."
 echo "Private signing material stays on your computer at $SAFE_HOME."
 echo "Back up that directory securely: losing it prevents signing future updates."
