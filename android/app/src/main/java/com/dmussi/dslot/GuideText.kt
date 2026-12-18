@@ -3,6 +3,8 @@ package com.dmussi.dslot
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.security.SecureRandom
+import java.util.Base64
 
 /**
  * The Guide's saved guides and their reader pages (D-Slot), with no Android
@@ -118,9 +120,12 @@ internal object GuideText {
     }
 
     /** The reader's whole page: dark, readable, images within the screen,
-     *  back at [position] (0 top, 1 end) once laid out. */
-    fun document(page: Page, title: String, position: Float): String = """<!DOCTYPE html>
+     *  back at [position] (0 top, 1 end) once laid out. A saved guide comes
+     *  from any website, so only D-Slot's own script runs (its nonce, new for
+     *  every page): the guide's scripts, handlers and javascript: links don't. */
+    fun document(page: Page, title: String, position: Float, nonce: String = nonce()): String = """<!DOCTYPE html>
 <html><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: http: data:; style-src 'unsafe-inline'; script-src 'nonce-$nonce'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
 html,body{background:#17161a;color:#ece9e2;margin:0}
@@ -136,7 +141,7 @@ body{font-family:sans-serif;font-size:1em;line-height:1.55;padding:10px 14px 45v
 .t{color:#aeabb4;font-size:.85em;margin:0 0 1em}
 </style></head><body><p class="t">${escape(title)}</p><div class="g">
 ${page.body}
-</div><script>
+</div><script nonce="$nonce">
 var P=${position.coerceIn(0f, 1f)};
 function room(){return document.documentElement.scrollHeight-window.innerHeight;}
 function back(){var h=room();if(h>0)window.scrollTo(0,P*h);}
@@ -145,6 +150,9 @@ var t=0;window.addEventListener('scroll',function(){if(t)return;t=setTimeout(fun
 if(window.Guide)Guide.position(h>0?window.scrollY/h:0);},300);});
 function go(id){var e=document.getElementById(id);if(e)e.scrollIntoView();}
 </script></body></html>"""
+
+    private val random = SecureRandom()
+    private fun nonce(): String = ByteArray(16).also(random::nextBytes).let(Base64.getEncoder()::encodeToString)
 
     /** A link to a web page as the reader shows a shortcut guide. */
     fun isWebAddress(text: String): Boolean =

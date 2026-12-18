@@ -52,4 +52,20 @@ eighty columns.
         again.remove(again.list().single().id)
         assertTrue(GuideStore(dir).isEmpty())
     }
+
+    @Test fun onlyTheReadersOwnScriptRuns() {
+        val hostile = GuideText.html("""<h2>Boss</h2><img src=x onerror=alert(1)><a href="javascript:alert(2)">x</a><script>alert(3)</script>""")
+        val doc = GuideText.document(hostile, "Guide", 0f, nonce = "N0nce")
+        val csp = Regex("""<meta http-equiv="Content-Security-Policy" content="([^"]+)">""").find(doc)!!.groupValues[1]
+        // No 'unsafe-inline' or host for scripts: handlers, javascript: and the guide's own <script> are blocked.
+        assertTrue(csp.contains("default-src 'none'"))
+        assertEquals("script-src 'nonce-N0nce'", csp.split("; ").single { it.startsWith("script-src") })
+        // The policy comes before the guide; D-Slot's script carries the nonce, the guide's doesn't.
+        assertTrue(doc.indexOf("Content-Security-Policy") < doc.indexOf("<h2"))
+        assertEquals(1, Regex("""<script nonce="N0nce">""").findAll(doc).count())
+        // A fresh nonce each time it's built.
+        val a = GuideText.document(hostile, "Guide", 0f)
+        val b = GuideText.document(hostile, "Guide", 0f)
+        assertTrue(Regex("""nonce="([^"]+)"""").find(a)!!.groupValues[1] != Regex("""nonce="([^"]+)"""").find(b)!!.groupValues[1])
+    }
 }
