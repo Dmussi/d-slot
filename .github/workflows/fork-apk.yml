@@ -191,7 +191,7 @@ jobs:
           "$tools" sign --v2-signing-enabled true --ks "$ks" --ks-key-alias "$FORK_KEY_ALIAS" \
             --ks-pass env:FORK_KEYSTORE_PASSWORD --key-pass env:FORK_KEYSTORE_PASSWORD \
             --out "$out" "$in"
-          "$tools" verify --print-certs "$out" | grep -F 'Signer #1 certificate SHA-256'
+          "$tools" verify --print-certs "$out" | grep -m1 -F 'certificate SHA-256 digest'
           # Only builds with the permanent key are published as updates.
           echo "SIGNED=1" >> "$GITHUB_ENV"
       - name: Publish the release D-Slot updates from
