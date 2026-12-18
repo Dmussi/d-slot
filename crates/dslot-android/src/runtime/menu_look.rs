@@ -6,8 +6,17 @@ use crate::controls::VISIBLE_ROWS;
 
 /// The paths over the menus' pages, drawn ahead (prepare_menu_look).
 const MENU_PATHS_AHEAD: [&str; 7] = ["D-Slot", "Menu", "Menu \u{203a} Library", "Menu \u{203a} Settings",
-    "Settings \u{203a} Interface", "Settings \u{203a} Controls",
-    "Menu \u{203a} Cart Studio"];
+    "Settings \u{203a} Home Screen", "Settings \u{203a} Controls",
+    "Library \u{203a} Cart Studio"];
+
+/// Every legend in one order (Diego 2026-12-18): the page's own keys as
+/// listed, then A, then B last, as the menus and D-Slot's windows show them.
+pub(super) fn legend_order<'a>(keys: &[(&'a str, &'a str)]) -> Vec<(&'a str, &'a str)> {
+    let rank = |key: &str| match key { "A" => 1, "B" => 2, _ => 0 };
+    let mut out = keys.to_vec();
+    out.sort_by_key(|(key, _)| rank(key));
+    out
+}
 
 /// An unselected row's ink, against the selected row's.
 pub(super) const ROW_REST: f32 = 0.58;
@@ -197,7 +206,8 @@ impl Engine {
         let key = |k: &str, l: &str| Key(k.into(), l.into());
         let mut hints = vec![
             (self.menu_hints[0].0, key("A", "Select")), (self.menu_hints[1].0, key("B", "Back")),
-            (self.settings_hints[0].0, key("B", "Back")), (self.settings_hints[1].0, Arrows("Change".into())),
+            (self.settings_hints[0].0, Arrows("Change".into())), (self.settings_hints[1].0, key("A", "Select")),
+            (self.settings_hints[2].0, key("B", "Back")),
         ];
         hints.push((self.about_logs_hint.0, key("X", "Logs")));
         for (white, spec) in hints { self.register_ink_hint(white, spec); }
@@ -286,9 +296,9 @@ impl Engine {
             5 => "Menu",
             151 => "Menu \u{203a} Library",
             26 => "Menu",
-            59 | 195 => "Settings \u{203a} Interface",
-            148 => "Interface \u{203a} Theme",
-            82 | 147 => "Menu \u{203a} Settings",
+            59 => "Settings \u{203a} Home Screen",
+            148 => "Settings \u{203a} Theme",
+            82 | 147 | 195 => "Menu \u{203a} Settings",
             _ => "",
         }
     }
@@ -308,10 +318,10 @@ impl Engine {
         match heading {
             // The main menu and Settings.
             0 | 26 => true,
-            // Library's Saves & States and RomM Server.
-            5 => matches!(item, 135 | 150),
-            // Interface's Theme and Status Bar; Theme's Wallpaper Options.
-            82 => matches!(item, 85 | 58),
+            // Library's Saves & States, RomM Server and Cart Studio.
+            5 => matches!(item, 135 | 150 | 2),
+            // Interface's Status Bar; Theme's Wallpaper Options.
+            82 => item == 58,
             195 => item == 198,
             _ => false,
         }
@@ -394,10 +404,10 @@ impl Engine {
 
     pub(super) fn studio_page_path(&self) -> &'static str {
         match self.overlay {
-            ShelfOverlay::CartLibrary => "Menu",
-            // From Menu > Cart Studio's shelves, or X on a cart of the home.
+            ShelfOverlay::CartLibrary => "Menu \u{203a} Library",
+            // From Library > Cart Studio's shelves, or X on a cart of the home.
             ShelfOverlay::CartStudio if self.studio.as_ref().is_some_and(|s| s.from_library) =>
-                "Menu \u{203a} Cart Studio",
+                "Library \u{203a} Cart Studio",
             ShelfOverlay::CartStudio => "D-Slot",
             ShelfOverlay::Romm => "Menu \u{203a} Library",
             _ => "",
@@ -479,7 +489,7 @@ mod render {
         assert_eq!(engine.studio_page_path(), "D-Slot");
         let cart = engine.shelves[engine.active].carts[0].clone();
         engine.open_cart_studio_on(cart, None, true);
-        assert_eq!(engine.studio_page_path(), "Menu \u{203a} Cart Studio");
+        assert_eq!(engine.studio_page_path(), "Library \u{203a} Cart Studio");
     }
 
     /// Bright ink columns of the selected row, grouped into glyphs:
@@ -520,7 +530,7 @@ mod render {
             engine.handle(Input::Key(key, true));
             engine.handle(Input::Key(key, false));
         };
-        engine.overlay = ShelfOverlay::GeneralSettings { row: INTERFACE_THEME_ROW };
+        engine.overlay = ShelfOverlay::Settings { row: settings_row(85) };
         press(&mut engine, 96);
         assert!(matches!(engine.overlay, ShelfOverlay::ThemeSettings { row: 0 }));
         // Mode: Dark, then Light to the right (Light, Medium, Dark round),
@@ -550,7 +560,7 @@ mod render {
         press(&mut engine, 97);
         assert!(matches!(engine.overlay, ShelfOverlay::ThemeSettings { row: THEME_OPTIONS_ROW }));
         press(&mut engine, 97);
-        assert!(matches!(engine.overlay, ShelfOverlay::GeneralSettings { row: INTERFACE_THEME_ROW }));
+        assert_eq!(engine.overlay, ShelfOverlay::Settings { row: settings_row(85) });
         dslot_ui::set_mosaic_style(dslot_ui::MosaicStyle::default());
     }
 
@@ -756,7 +766,8 @@ mod render {
         let mut engine = Engine::new(1, Some(&entries())).unwrap();
         assert_eq!(MAIN_MENU_ROWS[0], SEARCH_ROW);
         assert_eq!(MENU_TEXT[SEARCH_ROW], "Search");
-        assert_eq!(main_menu_row(31), MAIN_MENU_ROWS.len() - 1, "About stays last");
+        assert!(!MAIN_MENU_ROWS.contains(&31), "About is Settings' row");
+        assert!(MAIN_MENU_ROWS.len() <= 6, "the main menu never scrolls");
         engine.publish_search_index();
         let index = SEARCH_INDEX.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default();
         let fusion = "content://roms/Metroid Fusion.gba";

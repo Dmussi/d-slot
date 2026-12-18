@@ -105,27 +105,27 @@ class SetupWizardPlanTest {
         val all = SetupWizardPlan.summary(Facts("Roms", listOf("Game Boy Advance", "PlayStation"),
             emptyList(), "RetroArch/saves", "diego", "ES-DE", true))
         assertEquals(listOf(
-            "ROM folder: Roms. Change it in Library > Choose ROM Folder.",
-            "Emulators: ready for all 2 systems. Change them in Library > Emulators.",
+            "ROM folder: Roms. Change it in Library > ROM Folder.",
+            "Emulators: ready for all 2 systems. Change them in Apps > Emulators.",
             "Save folder: RetroArch/saves. Change it in Library > Saves & States.",
             "Artwork: ScreenScraper as diego, ES-DE folder ES-DE. Settings > Artwork.",
             "Second screen: on. Settings > Artwork.",
         ), all)
         val none = SetupWizardPlan.summary(Facts(null, emptyList(), emptyList(), null, null, null, null))
         assertEquals(listOf(
-            "ROM folder: skipped. Choose it in Library > Choose ROM Folder.",
-            "Emulators: choose a ROM folder first, then Library > Emulators.",
+            "ROM folder: skipped. Choose it in Library > ROM Folder.",
+            "Emulators: choose a ROM folder first, then Apps > Emulators.",
             "Save folder: skipped (optional). Library > Saves & States.",
             "Artwork: skipped (optional). Settings > Artwork.",
         ), none)
         val some = SetupWizardPlan.summary(Facts("Roms", listOf("Game Boy Advance", "PSP", "GameCube"),
             listOf("PSP", "GameCube"), null, null, null, false))
-        assertEquals("Emulators: 1 of 3 systems ready. Still missing: PSP, GameCube. Get them in Library > Get Apps.",
+        assertEquals("Emulators: 1 of 3 systems ready. Still missing: PSP, GameCube. Get them in Apps > Get Apps.",
             some[1])
         assertEquals("Second screen: off. Settings > Artwork.", some.last())
         val empty = SetupWizardPlan.summary(Facts("Roms", emptyList(), emptyList(), null, null, null, null))
         assertTrue(empty[1].startsWith("Emulators: no games found yet."))
         val one = SetupWizardPlan.summary(Facts("Roms", listOf("NES"), emptyList(), null, null, null, null))
-        assertEquals("Emulators: ready for your system. Change them in Library > Emulators.", one[1])
+        assertEquals("Emulators: ready for your system. Change them in Apps > Emulators.", one[1])
     }
 }

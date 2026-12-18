@@ -392,11 +392,13 @@ internal class DSlotModalDialog(
         return row
     }
 
-    /** The legend's keys, in place of A SELECT and B BACK. */
+    /** The legend's keys, in place of A SELECT and B BACK, in every
+     *  legend's order: the page's own keys, then A, then B last. */
     fun setLegend(vararg keys: Pair<String, String>) {
         legend.removeAllViews()
         legendKeys.clear()
-        keys.forEachIndexed { i, (key, action) ->
+        val ordered = keys.sortedBy { (key, _) -> when (key) { "A" -> 1; "B" -> 2; else -> 0 } }
+        ordered.forEachIndexed { i, (key, action) ->
             legend.addView(DSlotUi.nativeHint(activity, key, action),
                 LinearLayout.LayoutParams(-2, -2).apply { if (i > 0) leftMargin = dp(35) })
             legendKeys.add(key)
@@ -493,20 +495,13 @@ internal class DSlotModalDialog(
             { onPick((selected - 1 + count) % count) }, { onPick((selected + 1) % count) })
     }
 
-    /** L1 and R1 switch a form's modes; the legend names them in place of
-     *  A, an obvious key, so it still fits narrow screens. */
+    /** L1 and R1 switch a form's modes. The legend keeps every legend's
+     *  order, the page's keys then A then B (Diego 2026-12-18); a narrow
+     *  screen drops A first (fitLegend). */
     fun setShoulders(left: String, right: String, onLeft: () -> Unit, onRight: () -> Unit) {
         onL1 = onLeft
         onR1 = onRight
-        legend.removeAllViews()
-        legend.addView(DSlotUi.nativeHint(activity, "L1", left))
-        legend.addView(DSlotUi.nativeHint(activity, "R1", right),
-            LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(35) })
-        legend.addView(DSlotUi.nativeHint(activity, "B", "BACK"),
-            LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(35) })
-        legendKeys.clear()
-        legendKeys.addAll(listOf("L1", "R1", "B"))
-        fitLegend()
+        setLegend("L1" to left, "R1" to right, "A" to "SELECT", "B" to "BACK")
     }
 
     /** The first field or button shown, focused. */

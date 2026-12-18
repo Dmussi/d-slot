@@ -323,8 +323,8 @@ const MENU_TEXT: [&str; 204] = [
     "RetroAchievements",               // 3
     "A Select     B Back",              // 4
     "LIBRARY",                          // 5
-    "Choose ROM Folder",               // 6
-    "Choose Save Folder",              // 7
+    "ROM Folder",                      // 6, "Choose ROM Folder" until 2026-12-18
+    "Save Folder",                     // 7, "Choose Save Folder" until 2026-12-18
     "Choose Save State Folder",        // 8
     "Refresh Library",                 // 9
     "RetroArch core folders",           // 10
@@ -398,12 +398,12 @@ const MENU_TEXT: [&str; 204] = [
     "Eject to play solo",               // 78
     "Share Core Saves",                 // 79
     "",                                  // 80 retired: value rendered at right
-    "Interface",                          // 81, Slot v1.7's General (Siham 2026-11-09)
-    "INTERFACE",                          // 82
+    "Home Screen",                        // 81, Slot v1.7's General; "Interface" until 2026-12-18
+    "HOME SCREEN",                        // 82
     "Wallpaper",                          // 83
     "Wallpaper Tint",                     // 84
     "Theme",                              // 85
-    "Recents",                            // 86
+    "Recent Games",                       // 86
     "Game Titles",                        // 87
     "GBC Shader",                         // 88
     "GB Shader",                          // 89
@@ -445,9 +445,9 @@ const MENU_TEXT: [&str; 204] = [
     "Controls",                          // 125, Settings > Controls
     "Frame Blending",                    // 126, Systems / in-game Screen
     "Clock & Battery",                   // 127, Status Bar
-    "Icons",                             // 128
+    "Icon Row",                          // 128, Status Bar: top or bottom
     "Wi-Fi & Bluetooth",                 // 129
-    "Apps",                              // 130
+    "App Icons",                         // 130, Status Bar: running apps
     "LCD Effect",                        // 131, Game Boys (Siham 2026-11-09)
     "Dither Blending",                    // 132, Mega Drive GDAPT
     "Shelf",                              // 133, Interface: whose wallpaper
@@ -515,7 +515,7 @@ const MENU_TEXT: [&str; 204] = [
     "Get Apps",                           // 190, Library: install and update apps (Obtainium lists)
     "Artwork",                            // 191, Settings: ES-DE media, ScreenScraper, second screen
     "Search",                             // 192, the main menu's first row (D-Slot)
-    "Setup Wizard",                       // 193, Settings: the first-run setup again (D-Slot)
+    "Run Setup Again",                    // 193, Settings: the first-run setup again (D-Slot)
     "Shelf View",                         // 194, Interface: Carousel or Grid (D-Slot)
     // 195-200: Interface > Theme (D-Slot, Dmussi 2026-12-06): the mode,
     // the wallpaper and its colour on one page.
@@ -525,21 +525,20 @@ const MENU_TEXT: [&str; 204] = [
     "Wallpaper Options",                  // 198, each shelf's own, blur, import
     "Drawing",                            // 199, Wallpaper Options: whose doodles
     "Bar Color",                          // 200, Wallpaper Options: the slot bar under an accent
-    "Random Game",                        // 201, the main menu: a game at random (D-Slot)
+    "Random Game",                        // 201, retired: a button in Search now (2026-12-18)
     "Quick Settings",                     // 202, the main menu: Wi-Fi, Bluetooth, DND, brightness, volume
     "Collections",                        // 203, the main menu: the player's own groups of games
 ];
 
-/// The main menu, top to bottom: Search (D-Slot), Library, Cart Studio,
-/// Apps, Settings, About.
-const MAIN_MENU_ROWS: [usize; 9] = [SEARCH_ROW, RANDOM_ROW, COLLECTIONS_ROW, QUICK_ROW, 1, 2, 48, 25, 31];
+/// The main menu, six rows so it never scrolls (Diego 2026-12-18): Search
+/// (Random Game is a button in its window), Collections, Library (Cart Studio's
+/// library is one of its rows), Apps (Get Apps and Emulators lead its
+/// grid), Settings (About is its row) and Quick Settings.
+const MAIN_MENU_ROWS: [usize; 6] = [SEARCH_ROW, COLLECTIONS_ROW, 1, 48, 25, QUICK_ROW];
 /// Collections: MainActivity's window (UI action 156, Collections.kt).
 const COLLECTIONS_ROW: usize = 203;
 /// Quick Settings: MainActivity's window (UI action 155).
 const QUICK_ROW: usize = 202;
-/// Random Game (Diego 2026-12-16, after Cocoon's): the shelf moves to a
-/// game of the library picked at random.
-const RANDOM_ROW: usize = 201;
 /// Search: a window over the menu (MainActivity's UI action 120) that
 /// finds a game by its title and moves the shelf to it.
 const SEARCH_ROW: usize = 192;
@@ -990,10 +989,11 @@ const HALO_WALLPAPER_VALUE: usize = 124;
 /// wallpaper (GENERAL when it shows General's), or General's.
 const WALLPAPER_PICK_KEY: usize = 103;
 
-/// Settings: Interface, Artwork, Controls, Setup Wizard, then Handheld on a
+/// Settings (Diego 2026-12-18): Theme (one page up from Interface),
+/// Interface, Artwork, Controls, About, Setup Wizard, then Handheld on a
 /// console with a page of its own (the RG Rotate). Status Bar is under
 /// Interface (Siham 2026-11-14).
-const SETTINGS_ROWS: [usize; 5] = [81, ARTWORK_ROW, 125, SETUP_WIZARD_ROW, 146];
+const SETTINGS_ROWS: [usize; 7] = [85, 81, ARTWORK_ROW, 125, 31, SETUP_WIZARD_ROW, 146];
 /// Settings > Setup Wizard: the first-run setup's windows again
 /// (MainActivity's UI action 140), which send ExternalReturn when they close.
 const SETUP_WIZARD_ROW: usize = 193;
@@ -1018,12 +1018,12 @@ fn settings_row(label: usize) -> usize {
     settings_rows().iter().position(|&r| r == label).unwrap_or(0)
 }
 
-/// Settings > Interface: Theme, Wallpaper (its page), Shelf View (Carousel
-/// or Grid), Recents, Game Titles, Shelves (Scroll, Grid or Off), Status
-/// Bar (its page).
+/// Settings > Interface: Shelf View (Carousel or Grid), Recents, Game
+/// Titles, Systems Page (Scroll, Grid or Off), Status Bar (its page).
+/// Theme is Settings' own row now (Diego 2026-12-18).
 /// 3.0 Test Shelf (156) left it in 3.0.0-lynxmini1: no test cart is left.
-const INTERFACE_PAGE_ROWS: [usize; 6] = [85, SHELF_VIEW_ROW, 86, 87, 177, 58];
-const INTERFACE_PAGE_KEYS: [usize; 6] = [usize::MAX, SHELF_VIEW_KEY, 19, 20, SHELVES_LAYOUT_KEY, usize::MAX];
+const INTERFACE_PAGE_ROWS: [usize; 5] = [SHELF_VIEW_ROW, 86, 87, 177, 58];
+const INTERFACE_PAGE_KEYS: [usize; 5] = [SHELF_VIEW_KEY, 19, 20, SHELVES_LAYOUT_KEY, usize::MAX];
 /// Interface > Theme (D-Slot, Dmussi 2026-12-06): Mode, Wallpaper (General's),
 /// Accent Color, and Wallpaper Options for the rest (each shelf's own,
 /// Blur, Halo, Drawing, Bar Color, Import, Delete).
@@ -1047,8 +1047,7 @@ const SHELF_VIEW_KEY: usize = 190;
 /// Interface > Shelves' value.
 /// (161 is PokeDaisy's Intro, 162 the Neo Geo BIOS, settings::NEOGEO_BIOS_KEY.)
 const SHELVES_LAYOUT_KEY: usize = 160;
-const INTERFACE_THEME_ROW: usize = 0;
-const INTERFACE_STATUS_ROW: usize = 5;
+const INTERFACE_STATUS_ROW: usize = 4;
 /// Settings > Interface > Wallpaper (Engine::wallpaper_rows): Shelf
 /// (General or a shelf), its Wallpaper, Blur, then Halo with Default or
 /// Tint (idle but for an image), Import, Delete.
@@ -1065,10 +1064,10 @@ fn percent_value(percent: u8) -> usize {
     match percent.min(100) / 10 { 0 => 5, tens => PERCENT_VALUES + usize::from(tens) - 1 }
 }
 
-/// Library, seven rows (Siham 2026-11-16, slot. 2.5; Emulators added in
-/// the Dmussi fork, Get Apps in D-Slot): D-Slot Folder, ROM, Saves & States,
-/// Emulators, Get Apps, RomM Server, Refresh Library. The page scrolls.
-const LIBRARY_ROWS: [usize; 7] = [149, 6, 150, 189, 190, 135, 9];
+/// Library, six rows so it never scrolls (Diego 2026-12-18): D-Slot Folder,
+/// ROM, Saves & States, RomM Server, Cart Studio, Refresh Library. Emulators
+/// and Get Apps lead the Apps grid now.
+const LIBRARY_ROWS: [usize; 6] = [149, 6, 150, 135, 2, 9];
 fn library_rows() -> &'static [usize] {
     &LIBRARY_ROWS
 }
@@ -1081,11 +1080,8 @@ const LIBRARY_SLOT_ROW: usize = 0;
 /// Library's rows by label.
 const LIBRARY_ROM_FOLDER: usize = 6;
 const LIBRARY_SAVES: usize = 150;
-/// Emulators: which systems slot. plays itself and which it hands to the
-/// player's own RetroArch (MainActivity's UI action 90, its window).
-const LIBRARY_EMULATORS: usize = 189;
-/// Get Apps: emulators and other apps from Obtainium lists (UI action 91).
-const LIBRARY_GET_APPS: usize = 190;
+/// Cart Studio's library: every cart's label and shell.
+const LIBRARY_CART_STUDIO: usize = 2;
 const LIBRARY_ROMM: usize = 135;
 const LIBRARY_REFRESH: usize = 9;
 /// Library > Saves & States: the Save Folder (where RetroArch keeps its
@@ -1244,7 +1240,7 @@ struct Engine {
     setting_carets: [(dslot_gfx::TexId, u32, u32); 2],
     /// dslot_ui::quick_caret_mid: where the carets' ink is centred.
     caret_mid: f32,
-    settings_hints: [(dslot_gfx::TexId, u32); 2],
+    settings_hints: [(dslot_gfx::TexId, u32); 3],
     about_texture: Option<dslot_gfx::TexId>,
     update_status: u8,
     update_auto: bool,
@@ -1713,8 +1709,9 @@ impl Engine {
             let tex = gpu.create_face(&face);
             (tex, face.w, face.h)
         });
+        // A settings page's legend in every legend's order: Change, A, B last.
         let settings_hints = [
-            hint_face("B", "Back"), arrows_hint_face("Change")
+            arrows_hint_face("Change"), hint_face("A", "Select"), hint_face("B", "Back")
         ].map(|face| {
             let tex = gpu.create_face(&face);
             (tex, face.w)
@@ -2652,8 +2649,6 @@ impl Engine {
                                             self.external_pending = true;
                                             ShelfOverlay::Menu { row }
                                         },
-                                        Some(RANDOM_ROW) => if self.select_random_cart() { ShelfOverlay::None }
-                                            else { ShelfOverlay::Menu { row } },
                                         Some(COLLECTIONS_ROW) => {
                                             UI_ACTION.lock().unwrap_or_else(|e| e.into_inner()).push_back(156);
                                             self.external_pending = true;
@@ -2665,19 +2660,13 @@ impl Engine {
                                             ShelfOverlay::Menu { row }
                                         },
                                         Some(1) => ShelfOverlay::Library { row: 0 },
-                                        // Cart Studio's library page.
-                                        Some(2) => if self.open_cart_library() { ShelfOverlay::CartLibrary }
-                                            else { ShelfOverlay::Menu { row } },
                                         Some(48) => {
                                             UI_ACTION.lock().unwrap_or_else(|e| e.into_inner()).push_back(15);
                                             self.external_pending = true;
                                             ShelfOverlay::Menu { row }
                                         },
                                         Some(25) => ShelfOverlay::Settings { row: 0 },
-                                        _ => {
-                                            self.prepare_about();
-                                            ShelfOverlay::About { row: 0 }
-                                        },
+                                        _ => ShelfOverlay::Menu { row },
                                     };
                                 }
                                 97 | 108 | 109 => self.close_menu(),
@@ -2693,15 +2682,15 @@ impl Engine {
                                     self.overlay = ShelfOverlay::SavesStates { row: 0 },
                                 // RomM, after Saves & States (Siham 2026-11-16).
                                 96 if row == library_row(LIBRARY_ROMM) && !self.external_pending => self.open_romm(),
+                                // Cart Studio: every cart's label and shell (X edits the cart in hand).
+                                96 if row == library_row(LIBRARY_CART_STUDIO) => if self.open_cart_library() {
+                                    self.overlay = ShelfOverlay::CartLibrary;
+                                },
                                 96 if !self.external_pending => if let Some(action) = match library_rows().get(row).copied() {
                                     // D-Slot Folder (its window, then Android's
                                     // picker), ROM, BIOS, Refresh.
                                     Some(149) => Some(70),
                                     Some(LIBRARY_ROM_FOLDER) => Some(1),
-                                    // Emulators: a window over Library, which
-                                    // sends ExternalReturn when it closes.
-                                    Some(LIBRARY_EMULATORS) => Some(90),
-                                    Some(LIBRARY_GET_APPS) => Some(91),
                                     Some(LIBRARY_REFRESH) => Some(2),
                                     _ => None,
                                 } {
@@ -2747,7 +2736,12 @@ impl Engine {
                                     row: move_menu_row(row, code, settings_rows().len(), self.menu_repeat_dispatch),
                                 },
                                 96 => match settings_rows().get(row).copied() {
+                                    Some(85) => self.overlay = ShelfOverlay::ThemeSettings { row: 0 },
                                     Some(81) => self.overlay = ShelfOverlay::GeneralSettings { row: 0 },
+                                    Some(31) => {
+                                        self.prepare_about();
+                                        self.overlay = ShelfOverlay::About { row: 0 };
+                                    },
                                     // A window over Settings, which sends
                                     // ExternalReturn when it closes.
                                     Some(ARTWORK_ROW) => if !self.external_pending {
@@ -2784,7 +2778,7 @@ impl Engine {
                                     row: move_menu_row(row, code, THEME_ROWS.len(), self.menu_repeat_dispatch),
                                 },
                                 21 | 22 | 96 => self.cycle_theme_row(row, code != 21, code == 96),
-                                97 => self.overlay = ShelfOverlay::GeneralSettings { row: INTERFACE_THEME_ROW },
+                                97 => self.overlay = ShelfOverlay::Settings { row: settings_row(85) },
                                 108 | 109 => self.close_menu(),
                                 _ => {}
                             },
@@ -2849,7 +2843,7 @@ impl Engine {
                                 // X: slot.'s logs saved to a file (#107).
                                 99 => UI_ACTION.lock().unwrap_or_else(|e| e.into_inner())
                                     .push_back(EXPORT_LOGS_ACTION),
-                                97 => self.overlay = ShelfOverlay::Menu { row: main_menu_row(31) },
+                                97 => self.overlay = ShelfOverlay::Settings { row: settings_row(31) },
                                 108 | 109 => self.close_menu(),
                                 _ => {}
                             },
@@ -3736,31 +3730,6 @@ impl Engine {
         *SEARCH_INDEX.lock().unwrap_or_else(|e| e.into_inner()) = Some(out);
     }
 
-    /// Search chose a game: the shelf moves to its system's shelf and to it,
-    /// the menu closed. Not while a game is seated or played. False when
-    /// no shelf holds it (rescanned away since).
-    /// Random Game: a game of the library (each system's shelf, no Recents,
-    /// Favorites or the test shelf), not the one chosen now when there are
-    /// others; false with none.
-    fn select_random_cart(&mut self) -> bool {
-        if self.inserted || self.awaiting_game { return false; }
-        let mut all: Vec<String> = Vec::new();
-        for (rack, shelf) in self.shelves.iter().enumerate() {
-            if rack == RECENTS_RACK || rack == FAVORITES_RACK || rack == TEST_RACK || rack == VIDEO_RACK { continue; }
-            all.extend(shelf.carts.iter().map(|cart| cart.rom.to_string_lossy().into_owned()));
-        }
-        all.sort();
-        all.dedup();
-        let now = self.selected_rom_uri();
-        if all.len() > 1 { all.retain(|uri| Some(uri) != now.as_ref()); }
-        if all.is_empty() { return false; }
-        let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos() as u64);
-        let mut x = seed ^ 0x9E37_79B9_7F4A_7C15;
-        x ^= x << 13; x ^= x >> 7; x ^= x << 17;
-        let uri = all[(x % all.len() as u64) as usize].clone();
-        self.select_cart_by_uri(&uri)
-    }
 
     fn select_cart_by_uri(&mut self, uri: &str) -> bool {
         if self.inserted || self.awaiting_game {
@@ -3910,7 +3879,6 @@ impl Engine {
     fn cycle_general_row(&mut self, row: usize, right: bool, confirm: bool) {
         let Some(which)=self.general_rows().get(row).copied() else {return};
         match which {
-            85 if confirm => self.overlay = ShelfOverlay::ThemeSettings { row: 0 },
             86 => {
                 self.settings.show_recents=!self.settings.show_recents;
                 self.rebuild_recents();
@@ -4867,37 +4835,43 @@ impl Engine {
         // 2026-11-16: white on the light bar couldn't be read).
     }
 
+    /// A butter-yellow capsule at the right of the row labelled `label` while
+    /// an update waits, a little before its › so they never touch, in its own
+    /// colours on every theme and wallpaper (Siham 2026-11-17). Main menu's
+    /// Settings row and Settings' About row wear it (Diego 2026-12-18).
+    fn draw_update_badge(&self, heading: usize, items: &[usize], label: usize, out: &mut Vec<Draw>) {
+        if self.update_status != 1 { return; }
+        let Some(at) = items.iter().position(|&r| r == label) else { return };
+        let x1 = out_w() as f32 - self.menu_side_room(heading, items).unwrap_or(PILL_RIGHT);
+        let chevron = (x1 - 14.0 - self.menu_opens.1 as f32 * 0.79).round();
+        let label_end = (37.0 + self.menu_textures[label].1 as f32 * 0.79).round() + 16.0;
+        let (tex, w, h) = self.update_badge;
+        let right = chevron - 12.0;
+        let scale = ((right - label_end) / w.max(1) as f32).min(1.0);
+        // The row, wherever the scrolled page has it.
+        let place = self.menu_row_place(at, items.len());
+        if let (true, Some((dy, shows))) = (w > 0 && scale >= 0.6, place) {
+            let (w, h) = (w as f32 * scale, h as f32 * scale);
+            let top = self.menu_rows_top(items.len().min(self.visible_rows()));
+            let centre = top + dy + 0.5 * QUICK_PITCH;
+            let ink = self.menu_ink();
+            if ink.is_some() { out.push(Draw::Ink(None)); }
+            out.push(Draw::Tex {
+                x: (right - w).round(), y: (centre - h / 2.0).round(), w, h, tex,
+                alpha: self.menu_fade(heading) * shows,
+            });
+            if ink.is_some() { out.push(Draw::Ink(ink)); }
+        }
+    }
+
     fn draw_overlay_page(&self, out: &mut Vec<Draw>) {
         match self.overlay {
             ShelfOverlay::None | ShelfOverlay::Shelves { .. } => {}
             ShelfOverlay::Menu { row } => {
                 let items = MAIN_MENU_ROWS;
                 self.draw_original_style_menu(0, &items, row, out);
-                if self.update_status == 1 {
-                    // A butter-yellow capsule at the right of About's row,
-                    // a little before its › so they never touch, in its own
-                    // colours on every theme and wallpaper (Siham 2026-11-17).
-                    let x1 = out_w() as f32 - self.menu_side_room(0, &items).unwrap_or(PILL_RIGHT);
-                    let chevron = (x1 - 14.0 - self.menu_opens.1 as f32 * 0.79).round();
-                    let label_end = (37.0 + self.menu_textures[31].1 as f32 * 0.79).round() + 16.0;
-                    let (tex, w, h) = self.update_badge;
-                    let right = chevron - 12.0;
-                    let scale = ((right - label_end) / w.max(1) as f32).min(1.0);
-                    // About's row, wherever the scrolled page has it.
-                    let place = self.menu_row_place(main_menu_row(31), items.len());
-                    if let (true, Some((dy, shows))) = (w > 0 && scale >= 0.6, place) {
-                        let (w, h) = (w as f32 * scale, h as f32 * scale);
-                        let top = self.menu_rows_top(items.len().min(self.visible_rows()));
-                        let centre = top + dy + 0.5 * QUICK_PITCH;
-                        let ink = self.menu_ink();
-                        if ink.is_some() { out.push(Draw::Ink(None)); }
-                        out.push(Draw::Tex {
-                            x: (right - w).round(), y: (centre - h / 2.0).round(), w, h, tex,
-                            alpha: self.menu_fade(0) * shows,
-                        });
-                        if ink.is_some() { out.push(Draw::Ink(ink)); }
-                    }
-                }
+                // An update waits: Settings' row says so on the way to About.
+                self.draw_update_badge(0, &items, 25, out);
             }
             ShelfOverlay::Library { row } => {
                 let values = self.library_value_faces();
@@ -4917,6 +4891,7 @@ impl Engine {
             }
             ShelfOverlay::Settings { row } => {
                 self.draw_original_style_menu(26, settings_rows(), row, out);
+                self.draw_update_badge(26, settings_rows(), 31, out);
             }
             ShelfOverlay::GeneralSettings { row } => {
                 self.draw_settings_menu(82, &INTERFACE_PAGE_ROWS, row, &INTERFACE_PAGE_KEYS, out);

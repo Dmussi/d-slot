@@ -13,8 +13,8 @@ import android.widget.TextView
  * The menu's Search window (UI action 120): a field, and the games whose
  * titles match as rows under it (LibrarySearch). The library list is read
  * and indexed off the UI thread; typing only filters what is already in
- * memory. Choosing a game closes the window and [onChoose] moves the shelf
- * to it; [onClose] runs however the window closes.
+ * memory. Choosing a game, or Random Game, closes the window and
+ * [onChoose] moves the shelf to it; [onClose] runs however the window closes.
  */
 internal object LibrarySearchDialog {
     private const val TYPING_PAUSE_MS = 120L
@@ -41,7 +41,7 @@ internal object LibrarySearchDialog {
                 return
             }
             if (all.isEmpty() || query.isBlank()) {
-                dialog.setMessage(if (all.isEmpty()) "No games yet. Check Library > Choose ROM Folder."
+                dialog.setMessage(if (all.isEmpty()) "No games yet. Check Library > ROM Folder."
                     else "Type part of a game's name. Press A to type.")
                 return
             }
@@ -60,6 +60,15 @@ internal object LibrarySearchDialog {
                     dialog.dismiss()
                 })
             }
+        }
+        // Random Game (the main menu's row until 2026-12-18): any game of
+        // the library, the shelf moved to it as a found one is.
+        dialog.addButton("Random Game") {
+            val pick = entries?.takeIf { it.isNotEmpty() }?.random() ?: return@addButton
+            if (chosen) return@addButton
+            chosen = true
+            onChoose(pick)
+            dialog.dismiss()
         }
         val refresh = Runnable { showResults() }
         field.addTextChangedListener(object : TextWatcher {

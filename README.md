@@ -10,12 +10,12 @@ Your games are cartridges on a shelf, with their real labels, as in slot. D-Slot
 
 ## What D-Slot adds
 
-- **Your emulators, per system and per game.** *Library › Emulators* sends each system to RetroArch (with your own `retroarch.cfg`, shaders, overlays, hotkeys and synced saves, and the core you pick) or a standalone app: melonDS, MelonDualDS, DraStic, Pizza Boy, Azahar, Borked3DS, Citra MMJ, DuckStation, M64Plus FZ, Mupen64Plus AE, PPSSPP, Flycast, Redream, Dolphin, Dolphin MMJR. **START** on a game opens *Game Options*. Choose *Launch With* to override its emulator or core, or manage the disc, play status, collections, screenshots and artwork. D-Slot carries no cores of its own, like ES-DE.
+- **Your emulators, per system and per game.** *Apps › Emulators* sends each system to RetroArch (with your own `retroarch.cfg`, shaders, overlays, hotkeys and synced saves, and the core you pick) or a standalone app: melonDS, MelonDualDS, DraStic, Pizza Boy, Azahar, Borked3DS, Citra MMJ, DuckStation, M64Plus FZ, Mupen64Plus AE, PPSSPP, Flycast, Redream, Dolphin, Dolphin MMJR. **START** on a game opens *Game Options*. Choose *Launch With* to override its emulator or core, or manage the disc, play status, collections, screenshots and artwork. D-Slot carries no cores of its own, like ES-DE.
 - **Nintendo DS and 3DS shelves**, with their own game cards, slots and wallpapers, and **PlayStation, Nintendo 64, PSP, Dreamcast and GameCube shelves**: discs with the game's cover printed on them, the Nintendo 64's cartridge and the UMD, made for D-Slot. Disc games are found in their ES-DE folders (`psx`, `n64`, `psp`, `dreamcast`, `gc`).
 - **The second screen** (AYN Thor, Retroid Pocket Dual, any Android with a second display): swipe between the selected game's label, box art, screenshot, title screen, logo and game info, and a **Guide** page that keeps a GameFAQs or Neoseeker walkthrough beside the game while you play, offline too.
 - **ScreenScraper sign-in** with your own account, for labels, art and info.
 - **ES-DE media.** Point it at your ES-DE folder and its scraped labels (`physicalmedia`), covers, screenshots, marquees and `gamelist.xml` info are used first.
-- **Get Apps.** *Library › Get Apps* installs and updates emulators and other apps from inside D-Slot, like [Obtainium](https://github.com/ImranR98/Obtainium): it reads Obtainium JSON lists, the [Obtainium Emulation Pack](https://github.com/RJNY/Obtainium-Emulation-Pack) by default, and finds each app's newest APK on GitHub, Codeberg, F-Droid, IzzyOnDroid or its download page.
+- **Get Apps.** *Apps › Get Apps* installs and updates emulators and other apps from inside D-Slot, like [Obtainium](https://github.com/ImranR98/Obtainium): it reads Obtainium JSON lists, the [Obtainium Emulation Pack](https://github.com/RJNY/Obtainium-Emulation-Pack) by default, and finds each app's newest APK on GitHub, Codeberg, F-Droid, IzzyOnDroid or its download page.
 - **Consoles on the shelves page**: each system's console or controller picture.
 - **Over-the-air updates** from this repository's releases.
 
@@ -26,8 +26,8 @@ Everything else is slot.'s: the cartridge shelf and its animations, Cart Studio,
 1. Install the APK from [Releases](https://github.com/Dmussi/d-slot/releases/latest).
 2. Choose your ROM folder (on internal storage or an SD card, so emulators can open the games).
 3. *Library › Saves & States*: point them at your synced RetroArch folders if you use Syncthing.
-4. *Library › Get Apps*: install the emulators you need.
-5. In *Library › Emulators*, use left and right or tap a system to change its default. Choose *Get Apps* for missing emulators. Download RetroArch cores in RetroArch.
+4. *Apps › Get Apps*: install the emulators you need.
+5. In *Apps › Emulators*, use left and right or tap a system to change its default. Choose *Get Apps* for missing emulators. Download RetroArch cores in RetroArch.
 6. In *Settings › Artwork*, choose your sources and select **Scrape Missing Artwork**. ScreenScraper sign-in and an ES-DE folder are optional.
 
 ### Artwork without an account
@@ -103,7 +103,7 @@ The port has since grown to other Android handhelds and more systems. The goal s
 ## Getting Started
 
 1. Download the APK from [Releases](https://github.com/Baggio94/slot-for-android/releases/latest) and install it on your Android handheld (Android 12 or later).
-2. Open slot., press **START → Library → Choose ROM Folder**, and select your games folder.
+2. Open slot., press **START → Library → ROM Folder**, and select your games folder.
 3. Pick a cartridge, insert it, and play!
 
 For supported formats, BIOS files, controls, updates, and optional features, see the [Getting Started guide](https://github.com/Baggio94/slot-for-android/wiki/Getting-Started).

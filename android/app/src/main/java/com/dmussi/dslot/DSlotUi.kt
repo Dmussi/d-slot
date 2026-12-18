@@ -148,9 +148,10 @@ internal object DSlotUi {
             orientation = android.widget.LinearLayout.VERTICAL
             // Where the window opens from, as the native pages' paths.
             val path = when (title.uppercase(Locale.ROOT)) {
-                "APPS", "RETROACHIEVEMENTS" -> "MENU"
-                "ROMM", "D-SLOT FOLDER", "OLD SLOT FOLDER", "BIOS FOLDER",
-                "EMULATORS", "COLLECTIONS" -> "MENU › LIBRARY"
+                "APPS", "RETROACHIEVEMENTS", "COLLECTIONS" -> "MENU"
+                "ROMM", "D-SLOT FOLDER", "OLD SLOT FOLDER", "BIOS FOLDER" -> "MENU › LIBRARY"
+                "EMULATORS", "GET APPS" -> "MENU › APPS"
+                "ADD APP", "APP LISTS" -> "APPS › GET APPS"
                 "GAME OPTIONS" -> "SHELF"
                 "LAUNCH WITH", "SCRAPE GAME" -> "SHELF › GAME OPTIONS"
                 "SEARCH" -> "MENU"

@@ -76,7 +76,7 @@ internal object SetupWizardPlan {
         return counts
     }
 
-    /** Systems in the order of `order` (Library > Emulators'), any others after, by name. */
+    /** Systems in the order of `order` (Apps > Emulators'), any others after, by name. */
     fun ordered(platforms: Collection<String>, order: List<String>): List<String> {
         val known = order.filter { it in platforms }
         return known + platforms.filter { it !in order }.distinct().sorted()
@@ -128,19 +128,19 @@ internal object SetupWizardPlan {
     }
 
     fun summary(facts: Facts): List<String> = buildList {
-        add(if (facts.romFolder != null) "ROM folder: ${facts.romFolder}. Change it in Library > Choose ROM Folder."
-            else "ROM folder: skipped. Choose it in Library > Choose ROM Folder.")
+        add(if (facts.romFolder != null) "ROM folder: ${facts.romFolder}. Change it in Library > ROM Folder."
+            else "ROM folder: skipped. Choose it in Library > ROM Folder.")
         val systems = facts.systems.size
         val ready = systems - facts.missing.size
         add(when {
-            facts.romFolder == null -> "Emulators: choose a ROM folder first, then Library > Emulators."
+            facts.romFolder == null -> "Emulators: choose a ROM folder first, then Apps > Emulators."
             facts.scanning -> "Reading your games… You can finish while the scan continues."
             systems == 0 -> "Emulators: no games found yet. Check the folder layout, then Library > Refresh Library."
             facts.missing.isEmpty() -> "Emulators: ready for " +
                 (if (systems == 1) "your system" else "all $systems systems") +
-                ". Change them in Library > Emulators."
+                ". Change them in Apps > Emulators."
             else -> "Emulators: $ready of $systems systems ready. Still missing: " +
-                facts.missing.joinToString(", ") + ". Get them in Library > Get Apps."
+                facts.missing.joinToString(", ") + ". Get them in Apps > Get Apps."
         })
         add(if (facts.saveFolder != null) "Save folder: ${facts.saveFolder}. Change it in Library > Saves & States."
             else "Save folder: skipped (optional). Library > Saves & States.")
@@ -153,5 +153,5 @@ internal object SetupWizardPlan {
     }
 
     const val HINTS = "SELECT opens the menu. START opens Game Options. Choose Launch With for a game's emulator. " +
-        "Run setup again from Settings > Setup Wizard."
+        "Run setup again from Settings > Run Setup Again."
 }

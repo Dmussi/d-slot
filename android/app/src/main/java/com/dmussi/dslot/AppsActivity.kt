@@ -61,6 +61,15 @@ class AppsActivity : Activity() {
         // Drawable constant states carry no Activity views. Reopening Apps
         // keeps decoded launcher artwork rather than flashing placeholders.
         private val lastIconStates = LinkedHashMap<String, Drawable.ConstantState>()
+
+        /** The first tiles open D-Slot's own windows: MainActivity's UI
+         *  actions for Get Apps and Emulators, opened once Apps has closed. */
+        const val GET_APPS_WINDOW = 91
+        const val EMULATORS_WINDOW = 90
+        @Volatile private var pendingWindow = 0
+
+        /** The window a tool tile asked for, once; 0 for none. */
+        fun takePendingWindow(): Int = pendingWindow.also { pendingWindow = 0 }
     }
 
     private var columns = 5
@@ -80,8 +89,18 @@ class AppsActivity : Activity() {
         }
     }
 
-    private data class Entry(val label: String, val packageName: String, val launch: Intent)
-    private var entries: List<Entry> = lastEntries
+    /** An app to launch, or one of D-Slot's own windows when [window] is set. */
+    private data class Entry(val label: String, val packageName: String, val launch: Intent,
+        val window: Int = 0, val glyph: Glyph? = null)
+    private var entries: List<Entry> = emptyList()
+
+    /** Get Apps and Emulators lead the grid, before the installed apps. */
+    private fun tools(): List<Entry> = listOf(
+        Entry("Get Apps", "dslot.tool.getapps",
+            Intent().setClassName(packageName, "dslot.tool.getapps"), GET_APPS_WINDOW, Glyph.DOWNLOAD),
+        Entry("Emulators", "dslot.tool.emulators",
+            Intent().setClassName(packageName, "dslot.tool.emulators"), EMULATORS_WINDOW, Glyph.GAMEPAD),
+    )
     private val appLoader = Executors.newSingleThreadExecutor { task ->
         Thread(task, "dslot-app-list-and-icons").apply {
             priority = Thread.NORM_PRIORITY - 1
@@ -142,6 +161,7 @@ class AppsActivity : Activity() {
             View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
             View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
         )
+        entries = tools() + lastEntries
         // Never synchronously enumerate all package metadata on the Android
         // main thread before the first Apps frame can be presented.
         val root = LinearLayout(this).apply {
@@ -234,13 +254,17 @@ class AppsActivity : Activity() {
                     tile = Tile(icon, title)
                     root.tag = tile
                 }
-                val cached = iconCache[entry.packageName]
-                    ?: lastIconStates[entry.packageName]?.newDrawable(resources)
-                tile.icon.setImageDrawable(
-                    cached?.constantState?.newDrawable(resources)
-                        ?: cached ?: packageManager.defaultActivityIcon
-                )
-                if (cached == null) requestIcon(entry.packageName)
+                if (entry.glyph != null) {
+                    tile.icon.setImageDrawable(GlyphDrawable(entry.glyph, DSlotUi.menuInk))
+                } else {
+                    val cached = iconCache[entry.packageName]
+                        ?: lastIconStates[entry.packageName]?.newDrawable(resources)
+                    tile.icon.setImageDrawable(
+                        cached?.constantState?.newDrawable(resources)
+                            ?: cached ?: packageManager.defaultActivityIcon
+                    )
+                    if (cached == null) requestIcon(entry.packageName)
+                }
                 tile.title.text = entry.label
                 root.contentDescription = entry.label
                 val selected = !homeSelected && position == selectedIndex
@@ -277,7 +301,7 @@ class AppsActivity : Activity() {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 lastEntries = fresh
                 val current = entries.getOrNull(selectedIndex)?.launch?.component
-                entries = fresh
+                entries = tools() + fresh
                 val retained = entries.indexOfFirst { it.launch.component == current }
                 selectedIndex = if (retained >= 0) retained
                     else selectedIndex.coerceIn(0, (entries.size - 1).coerceAtLeast(0))
@@ -463,6 +487,13 @@ class AppsActivity : Activity() {
 
     private fun launchSelected() {
         if (selectedIndex !in entries.indices) return
+        val window = entries[selectedIndex].window
+        if (window != 0) {
+            // MainActivity opens it over the menu once Apps has closed.
+            pendingWindow = window
+            finish()
+            return
+        }
         try {
             startActivity(entries[selectedIndex].launch)
         } catch (error: Exception) {

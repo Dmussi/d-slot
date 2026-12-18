@@ -800,6 +800,22 @@ class MainActivity : Activity() {
     // quiet: keep rendering every frame until the engine has consumed it.
     private var carouselAwakeUntil = 0L
     private var returnFromSlotChild = false
+
+    /** Emulators: a window over the menu that sends ExternalReturn when it closes. */
+    private fun openEmulatorsWindow() = try {
+        RetroArchLaunch.openWindow(this) { nativeExternalReturn() }
+    } catch (error: Exception) {
+        nativeExternalReturn()
+        DSlotLog.e(TAG, "Cannot open Emulators", error)
+    }
+
+    /** Get Apps: a window over the menu that sends ExternalReturn when it closes. */
+    private fun openGetAppsWindow() = try {
+        AppStore.openWindow(this) { nativeExternalReturn() }
+    } catch (error: Exception) {
+        nativeExternalReturn()
+        DSlotLog.e(TAG, "Cannot open Get Apps", error)
+    }
     private lateinit var shelfStatus: DSlotStatusIndicators
     // Last D-pad hat position (-1, 0, 1) of each controller reporting one.
     private val hats = HashMap<Int, IntArray>()
@@ -1008,12 +1024,7 @@ class MainActivity : Activity() {
                     catch (error: Exception) { DSlotLog.e(TAG, "Cannot open Collections", error); nativeExternalReturn() }
                 SEARCH_ACTION -> openSearch()
                 SETUP_WIZARD_ACTION -> openSetupWizard()
-                90 -> try {
-                    RetroArchLaunch.openWindow(this@MainActivity) { nativeExternalReturn() }
-                } catch (error: Exception) {
-                    nativeExternalReturn()
-                    DSlotLog.e(TAG, "Cannot open Emulators", error)
-                }
+                90 -> openEmulatorsWindow()
                 // Settings > Artwork: ES-DE folder, ScreenScraper, second screen.
                 92 -> try {
                     ArtworkSettings.openWindow(this@MainActivity) {
@@ -1025,12 +1036,7 @@ class MainActivity : Activity() {
                     nativeExternalReturn()
                     DSlotLog.e(TAG, "Cannot open Artwork", error)
                 }
-                91 -> try {
-                    AppStore.openWindow(this@MainActivity) { nativeExternalReturn() }
-                } catch (error: Exception) {
-                    nativeExternalReturn()
-                    DSlotLog.e(TAG, "Cannot open Get Apps", error)
-                }
+                91 -> openGetAppsWindow()
                 70 -> slotFolder.choose()
                 71 -> {
                     if (!RommSaves.toggle(this@MainActivity)) {
@@ -1856,7 +1862,7 @@ class MainActivity : Activity() {
                     } catch (_: RomSource.NeoGeoSet) { Systems.NEOGEO_SET }
                 } else name.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT)
                 require(ext in Systems.ROM_EXTENSIONS || ext == Systems.NEOGEO_SET) { "Unsupported ROM type" }
-                // Library > Emulators: every system plays in the player's own
+                // Apps > Emulators: every system plays in the player's own
                 // RetroArch or a standalone emulator, with its own settings
                 // and folders. A disc image's system is its shelf's, which
                 // the native side knows (its folder named it).
@@ -1864,7 +1870,7 @@ class MainActivity : Activity() {
                     Systems.platformForCore(nativeCoreForUri(rawUri)) ?: RetroArchLaunch.platformForExt(ext)
                 else RetroArchLaunch.platformForExt(ext)
                 if (platform == null) {
-                    nativeGameError(rawUri, "say:Install an emulator for this system, then choose it in Library > Emulators.")
+                    nativeGameError(rawUri, "say:Install an emulator for this system, then choose it in Apps > Emulators.")
                     return@execute
                 }
                 // The game's own emulator (LAUNCH WITH), by its portable key.
@@ -3240,8 +3246,14 @@ class MainActivity : Activity() {
         }
         if (returnFromSlotChild) {
             // Release the external-page guard, retaining the menu and its row.
+            // A tool tile in Apps keeps it for its window, which releases it
+            // when it closes.
             returnFromSlotChild = false
-            nativeExternalReturn()
+            when (AppsActivity.takePendingWindow()) {
+                AppsActivity.EMULATORS_WINDOW -> uiHandler.post { openEmulatorsWindow() }
+                AppsActivity.GET_APPS_WINDOW -> uiHandler.post { openGetAppsWindow() }
+                else -> nativeExternalReturn()
+            }
         }
         resumed = true
         AppStore.noteInstalls(this)

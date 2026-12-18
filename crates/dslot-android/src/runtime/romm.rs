@@ -823,6 +823,7 @@ impl Engine {
             if !page.all.is_empty() { keys.push(("SELECT", "FILTER")); }
             if !system.carts.is_empty() { keys.push(("START", "INFO")); }
         }
+        let mut keys = super::menu_look::legend_order(&keys);
         // A narrow screen drops the obvious hints first, never the spacing,
         // as Cart Studio's library.
         let hints_of = |keys: &[(&str, &str)]| -> Vec<(dslot_gfx::TexId, u32)> {

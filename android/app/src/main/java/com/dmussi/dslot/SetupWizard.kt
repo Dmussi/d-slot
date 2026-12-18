@@ -27,7 +27,7 @@ import java.util.concurrent.Executors
  * choose); an optional save backup folder; artwork; the second screen.
  * Meanwhile the second screen shows D-Slot's name and the library found.
  * It drives the existing flows: the ROM and Save Folder pickers
- * (MainActivity's own result handling), Get Apps, Library > Emulators'
+ * (MainActivity's own result handling), Get Apps, Apps > Emulators'
  * choices (RetroArchLaunch.setChoice) and Settings > Artwork. Its
  * decisions are SetupWizardPlan's.
  *
@@ -106,7 +106,7 @@ internal class SetupWizard(private val activity: MainActivity) {
         SecondScreen.setupLine = null
         prefs.edit().putString(KEY_STATE, SetupWizardPlan.stateAfter(prefs.getString(KEY_STATE, null), finished))
             .remove(KEY_STEP).apply()
-        if (!finished) DSlotToast.makeText(activity, "Run setup any time from Settings > Setup Wizard.",
+        if (!finished) DSlotToast.makeText(activity, "Run setup any time from Settings > Run Setup Again.",
             Toast.LENGTH_LONG).show()
         close()
     }
@@ -363,7 +363,7 @@ internal class SetupWizard(private val activity: MainActivity) {
         }
     }
 
-    /** CHOOSE DEFAULTS: each system's emulator, as Library > Emulators. */
+    /** CHOOSE DEFAULTS: each system's emulator, as Apps > Emulators. */
     private fun chooseDefaults(f: Found) {
         val picks = LinkedHashMap<String, Int>()
         val window = DSlotModalDialog(activity, "SETUP", "Choose defaults", onDismiss = { if (alive()) refresh() })

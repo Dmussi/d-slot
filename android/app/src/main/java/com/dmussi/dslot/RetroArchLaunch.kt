@@ -11,7 +11,7 @@ import android.provider.DocumentsContract
 import java.util.Locale
 
 /**
- * Library > Emulators (Dmussi fork): a system can be played by slot.'s own
+ * Apps > Emulators (Dmussi fork): a system can be played by slot.'s own
  * cores, as before, or handed to the player's own RetroArch, which runs the
  * cart with its own retroarch.cfg: its shaders, overlays, core options,
  * hotkeys, and the save folders the player keeps in sync with Syncthing.
@@ -529,7 +529,7 @@ internal object RetroArchLaunch {
         if (custom != null) {
             val name = appLabel(activity, custom)
             if (!installedApp(activity, custom))
-                return "$name isn't installed. Choose another emulator in Library > Emulators."
+                return "$name isn't installed. Choose another emulator in Apps > Emulators."
             // A fork of an emulator D-Slot knows (Azahar's, melonDS's) is
             // started the way that emulator is; any other app is handed
             // the game as a document to open.
@@ -542,15 +542,15 @@ internal object RetroArchLaunch {
         val standalone = Standalones.byId(chosen)
         if (standalone != null) {
             val pkg = Standalones.installedPackage(activity, standalone)
-                ?: return "Install ${standalone.name}, or choose another emulator in Library > Emulators."
+                ?: return "Install ${standalone.name}, or choose another emulator in Apps > Emulators."
             val intent = Standalones.intent(standalone, pkg, uri, pathFor(uri, activity))
                 ?: return "${standalone.name} can't open games from this folder. Choose your ROM folder on internal storage or an SD card."
             return send(activity, intent, "Sending $fileName to ${standalone.name}", standalone.name)
         }
         if (platform in Systems.NO_RETROARCH)
-            return "Install an emulator in Library > Get Apps, or press START and choose Launch With."
+            return "Install an emulator in Apps > Get Apps, or press START and choose Launch With."
         val pkg = chosenPackage(activity)
-            ?: return "Install an emulator for this system, then choose it in Library > Emulators."
+            ?: return "Install an emulator for this system, then choose it in Apps > Emulators."
         val path = pathFor(uri, activity)
             ?: return "RetroArch can't open games from this folder. Choose your ROM folder on internal storage or an SD card."
         val raCore = coreOf(chosen) ?: retroArchCore(core, platform)
@@ -568,7 +568,7 @@ internal object RetroArchLaunch {
         "Couldn't open $name."
     }
 
-    /** Library > Emulators: the RetroArch build, then one row per system and
+    /** Apps > Emulators: the RetroArch build, then one row per system and
      *  its emulator. Artwork and the second screen are in Settings > Artwork. */
     fun openWindow(activity: Activity, onClose: () -> Unit) {
         val present = installed(activity)
@@ -646,7 +646,7 @@ internal object RetroArchLaunch {
 
     /**
      * LAUNCH WITH (START on the shelf): how one game opens. System default
-     * follows Library > Emulators; any other row is this game's own, kept
+     * follows Apps > Emulators; any other row is this game's own, kept
      * by its portable key, so it survives rescans and other handhelds.
      */
     fun openLaunchWith(activity: Activity, platform: String, title: String, key: String,

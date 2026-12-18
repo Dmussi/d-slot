@@ -12,7 +12,7 @@ import android.view.View
  * Quick Settings' little pictures, drawn rather than shipped (no icon
  * set's art): each fits a square, in one colour.
  */
-internal enum class Glyph { WIFI, WIFI_OFF, BLUETOOTH, QUIET, SWAP, GEAR, BELL, BATTERY, SUN_LOW, SUN_HIGH, SOUND_LOW, SOUND_HIGH }
+internal enum class Glyph { WIFI, WIFI_OFF, BLUETOOTH, QUIET, SWAP, GEAR, BELL, BATTERY, SUN_LOW, SUN_HIGH, SOUND_LOW, SOUND_HIGH, DOWNLOAD, GAMEPAD }
 
 internal object Glyphs {
     private val pen = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
@@ -110,8 +110,43 @@ internal object Glyphs {
                 if (glyph == Glyph.SOUND_HIGH)
                     canvas.drawArc(RectF(X(0.42f), Y(0.22f), X(0.88f), Y(0.78f)), -50f, 100f, false, pen)
             }
+            // Get Apps: an arrow into a tray.
+            Glyph.DOWNLOAD -> {
+                canvas.drawLine(X(0.5f), Y(0.14f), X(0.5f), Y(0.62f), pen)
+                canvas.drawLine(X(0.3f), Y(0.44f), X(0.5f), Y(0.64f), pen)
+                canvas.drawLine(X(0.7f), Y(0.44f), X(0.5f), Y(0.64f), pen)
+                canvas.drawPath(Path().apply {
+                    moveTo(X(0.16f), Y(0.66f)); lineTo(X(0.16f), Y(0.84f))
+                    lineTo(X(0.84f), Y(0.84f)); lineTo(X(0.84f), Y(0.66f))
+                }, pen)
+            }
+            // Emulators: a controller with its D-pad and two buttons.
+            Glyph.GAMEPAD -> {
+                val r = s * 0.16f
+                canvas.drawRoundRect(RectF(X(0.08f), Y(0.3f), X(0.92f), Y(0.72f)), r, r, pen)
+                canvas.drawLine(X(0.22f), Y(0.51f), X(0.38f), Y(0.51f), pen)
+                canvas.drawLine(X(0.3f), Y(0.43f), X(0.3f), Y(0.59f), pen)
+                pen.style = Paint.Style.FILL
+                canvas.drawCircle(X(0.66f), Y(0.56f), s * 0.05f, pen)
+                canvas.drawCircle(X(0.76f), Y(0.46f), s * 0.05f, pen)
+            }
         }
     }
+}
+
+/** One glyph as a drawable, for an ImageView's icon. */
+internal class GlyphDrawable(private val glyph: Glyph, private val colour: Int) : android.graphics.drawable.Drawable() {
+    override fun draw(canvas: Canvas) {
+        val b = bounds
+        val s = minOf(b.width(), b.height()).toFloat()
+        Glyphs.draw(canvas, glyph, b.left + (b.width() - s) / 2f, b.top + (b.height() - s) / 2f, s, colour)
+    }
+    override fun setAlpha(alpha: Int) {}
+    override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) {}
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
+    override fun getIntrinsicWidth() = 96
+    override fun getIntrinsicHeight() = 96
 }
 
 /** One glyph as a view, its colour and level changeable. */

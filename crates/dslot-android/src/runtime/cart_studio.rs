@@ -1397,6 +1397,7 @@ impl Engine {
         let hints_of = |keys: &[(&'static str, &'static str)]| -> Vec<(dslot_gfx::TexId, u32)> {
             keys.iter().filter_map(|key| self.controls_hint_faces.get(key).copied()).collect()
         };
+        let hint_keys = super::menu_look::legend_order(&hint_keys);
         let mut hints = hints_of(&hint_keys);
         // A narrow screen drops the obvious A, then B (Siham 2026-11-09).
         let mut keys = hint_keys.clone();
@@ -1554,7 +1555,7 @@ impl Engine {
         let keys = [("B", "BACK"), ("X", "DELETE"),
             if search.on_results { ("R1", "KEYS") } else { ("R1", "RESULTS") },
             if search.on_results { ("A", "USE") } else { ("A", "TYPE") }];
-        let hints: Vec<(dslot_gfx::TexId, u32)> = keys.iter()
+        let hints: Vec<(dslot_gfx::TexId, u32)> = super::menu_look::legend_order(&keys).iter()
             .filter_map(|key| self.controls_hint_faces.get(key).copied()).collect();
         for (tex, w, x) in centred_hints(&hints, LEGEND_GAP) {
             out.push(Draw::Tex { x, y: self.legend_y(), w: w as f32, h: HINT_H as f32, tex, alpha: fade });

@@ -9,7 +9,7 @@ import android.net.Uri
 
 /**
  * Standalone Android emulators slot. can hand a cart to (Dmussi fork), one
- * chosen per system in Library > Emulators. How each is started follows the
+ * chosen per system in Apps > Emulators. How each is started follows the
  * launch rules Argosy and ES-DE use for the same apps.
  *
  * The cart goes as its own storage document, with read access granted for

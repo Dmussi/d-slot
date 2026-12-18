@@ -301,8 +301,8 @@ impl Engine {
         };
         if library.confirm {
             match code {
-                100 => { self.save_library_drafts(); self.leave_cart_library(ShelfOverlay::Menu { row: main_menu_row(2) }); }
-                97 => self.leave_cart_library(ShelfOverlay::Menu { row: main_menu_row(2) }),
+                100 => { self.save_library_drafts(); self.leave_cart_library(ShelfOverlay::Library { row: library_row(LIBRARY_CART_STUDIO) }); }
+                97 => self.leave_cart_library(ShelfOverlay::Library { row: library_row(LIBRARY_CART_STUDIO) }),
                 108 => self.leave_cart_library(self.menu_origin_overlay()),
                 96 => library.confirm = false,
                 _ => {}
@@ -368,7 +368,7 @@ impl Engine {
                 return;
             }
             97 | 108 if !library.drafts.is_empty() => library.confirm = true,
-            97 => self.leave_cart_library(ShelfOverlay::Menu { row: main_menu_row(2) }),
+            97 => self.leave_cart_library(ShelfOverlay::Library { row: library_row(LIBRARY_CART_STUDIO) }),
             108 => self.leave_cart_library(self.menu_origin_overlay()),
             _ => {}
         }
@@ -534,7 +534,7 @@ impl Engine {
         }
         // The legend.
         out.push(Draw::Rect { x: 0.0, y: 420.0, w: width, h: 60.0, colour: menu_ground() });
-        let mut keys: Vec<(&str, &str)> = if library.confirm {
+        let keys: Vec<(&str, &str)> = if library.confirm {
             vec![("B", "DISCARD"), ("A", "KEEP EDITING"), ("Y", "SAVE")]
         } else if library.drafts.is_empty() {
             vec![("B", "BACK"), ("L2 R2", "LETTER"), ("SELECT", "SIZE"), ("A", "EDIT")]
@@ -544,6 +544,7 @@ impl Engine {
         // A narrow screen drops the obvious hints, never the spacing: A then B
         // work the same everywhere; SELECT goes last, seen before any edit
         // (Siham 2026-11-09).
+        let mut keys = super::menu_look::legend_order(&keys);
         let hints_of = |keys: &[(&str, &str)]| -> Vec<(dslot_gfx::TexId, u32)> {
             keys.iter().filter_map(|key| self.controls_hint_faces.get(key).copied()).collect()
         };
