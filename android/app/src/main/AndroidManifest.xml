@@ -40,6 +40,7 @@
         <package android:name="com.pizzaemulators.pbds" />
         <package android:name="org.azahar_emu.azahar" />
         <package android:name="io.github.lime3ds.android" />
+        <package android:name="io.github.rfandango.azahar" />
         <package android:name="io.github.borked3ds.android" />
         <package android:name="org.citra.emu" />
         <package android:name="it.dbtecno.pizzaboygbapro" />
