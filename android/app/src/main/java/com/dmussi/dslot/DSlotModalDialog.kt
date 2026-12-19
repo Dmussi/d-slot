@@ -572,7 +572,10 @@ internal class DSlotModalDialog(
             // a scrolled row leaves behind, and the rows smeared over each
             // other (Diego 2026-12-18, Get Apps).
             setFormat(android.graphics.PixelFormat.TRANSLUCENT)
-            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            // A transparent colour paints nothing, so some GPUs kept the
+            // last frame under the glass and the rows left a trail (Diego
+            // 2026-12-18, Get Apps). This background erases to clear first.
+            setBackgroundDrawable(ClearDrawable())
             if (blurred) {
                 addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
                 attributes = attributes.apply { blurBehindRadius = DSlotUi.menuPixel(activity, 30) }
@@ -607,4 +610,16 @@ internal class DSlotModalDialog(
     fun isShowing(): Boolean = dialog.isShowing
     fun hasWindowFocus(): Boolean = dialog.window?.decorView?.hasWindowFocus() == true
     private fun dp(amount: Int) = DSlotUi.dp(activity, amount)
+}
+
+/** A window background that erases what lies under it to clear on every
+ *  frame, for a see-through window over the shelf. */
+private class ClearDrawable : android.graphics.drawable.Drawable() {
+    override fun draw(canvas: android.graphics.Canvas) {
+        canvas.drawColor(Color.TRANSPARENT, android.graphics.PorterDuff.Mode.CLEAR)
+    }
+    override fun setAlpha(alpha: Int) {}
+    override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) {}
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
 }
