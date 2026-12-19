@@ -144,7 +144,10 @@ internal class DSlotModalDialog(
     }
     /** Liquid glass (Diego 2026-12-18): the window is a glass panel a
      *  little in from the screen's edges, the shelf blurred behind it. */
-    private val blurred = DSlotUi.glassBlurs(activity)
+    /** Opaque since 2026-12-18: a see-through window left a trail of its
+     *  scrolled rows on the KONKR, whatever clears it. The glass keeps its
+     *  sheen, edge and pills over the theme's ground. */
+    private val blurred = false
     private val frame = android.widget.FrameLayout(activity).apply {
         val gap = DSlotUi.menuPixel(activity, 12)
         setPadding(gap, gap, gap, gap)
@@ -567,21 +570,9 @@ internal class DSlotModalDialog(
         dialog.show()
         dialog.window?.apply {
             setWindowAnimations(R.style.DSlotWindowAnimation)
-            // The shelf shows through, blurred where Android can. The
-            // surface must keep its alpha: an opaque one never clears what
-            // a scrolled row leaves behind, and the rows smeared over each
-            // other (Diego 2026-12-18, Get Apps).
-            setFormat(android.graphics.PixelFormat.TRANSLUCENT)
-            // A transparent colour paints nothing, so some GPUs kept the
-            // last frame under the glass and the rows left a trail (Diego
-            // 2026-12-18, Get Apps). This background erases to clear first.
-            setBackgroundDrawable(ClearDrawable())
-            if (blurred) {
-                addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-                attributes = attributes.apply { blurBehindRadius = DSlotUi.menuPixel(activity, 30) }
-            }
-            addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-            setDimAmount(if (blurred) .2f else .4f)
+            // An opaque ground under the glass panel: every frame covers the
+            // last, so scrolled rows leave no trail (Diego 2026-12-18).
+            setBackgroundDrawable(ColorDrawable(DSlotUi.glassGround()))
             addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
             setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN or
                 WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
@@ -610,16 +601,4 @@ internal class DSlotModalDialog(
     fun isShowing(): Boolean = dialog.isShowing
     fun hasWindowFocus(): Boolean = dialog.window?.decorView?.hasWindowFocus() == true
     private fun dp(amount: Int) = DSlotUi.dp(activity, amount)
-}
-
-/** A window background that erases what lies under it to clear on every
- *  frame, for a see-through window over the shelf. */
-private class ClearDrawable : android.graphics.drawable.Drawable() {
-    override fun draw(canvas: android.graphics.Canvas) {
-        canvas.drawColor(Color.TRANSPARENT, android.graphics.PorterDuff.Mode.CLEAR)
-    }
-    override fun setAlpha(alpha: Int) {}
-    override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) {}
-    @Deprecated("Deprecated in Java")
-    override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
 }

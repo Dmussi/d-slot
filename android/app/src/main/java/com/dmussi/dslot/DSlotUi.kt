@@ -150,6 +150,10 @@ internal object DSlotUi {
         (context.getSystemService(Context.WINDOW_SERVICE) as? android.view.WindowManager)
             ?.isCrossWindowBlurEnabled == true
 
+    /** The solid ground a window's glass panel lies on: the theme's own,
+     *  a shade deeper so the panel and its edge stand out. */
+    fun glassGround(): Int = blend(menuBackground, Color.BLACK, if (lightGlass) .08f else .28f)
+
     /** A window's glass: the theme's ground tinted by its bar colour, see-
      *  through over the blurred shelf, a sheen from the top and a bright
      *  hairline edge as light catching glass. */
