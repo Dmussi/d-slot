@@ -509,8 +509,29 @@ internal class DSlotModalDialog(
     /** Tabs across the top, under the heading (D-Slot, Get Apps, Dmussi
      *  2026-12-07): the one in front in the selected row's pill. A tap
      *  picks one; L1 and R1 step through them, round the ends. */
+    private var tabViews: List<TextView> = emptyList()
+    private var tabSlide: android.widget.HorizontalScrollView? = null
+    private var tabAt = 0
+
+    /** The tab in front, lit, the strip slid to it: a window that changes
+     *  its rows in place (Get Apps) shows the tab it switched to. */
+    fun selectTab(index: Int) {
+        if (index !in tabViews.indices) return
+        tabAt = index
+        tabViews.forEachIndexed { i, tab ->
+            tab.background = if (i == index) DSlotUi.rowBackground(activity, true) else DSlotUi.chipBackground(activity)
+            tab.setTextColor(if (i == index) DSlotUi.menuInk else DSlotUi.menuMuted)
+        }
+        val slide = tabSlide ?: return
+        val tab = tabViews[index]
+        slide.post { slide.smoothScrollTo((tab.left - (slide.width - tab.width) / 2).coerceAtLeast(0), 0) }
+    }
+
     fun setTabs(names: List<String>, selected: Int, onPick: (Int) -> Unit) {
         if (names.size < 2) return
+        tabAt = selected
+        val pick = { index: Int -> if (!busy && index != tabAt) { onPick(index); selectTab(index) } }
+        val tabs = ArrayList<TextView>()
         val strip = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -528,8 +549,9 @@ internal class DSlotModalDialog(
                 // Touch only: the D-pad stays on the rows, the shoulders on the tabs.
                 isFocusable = false
                 isClickable = true
-                setOnClickListener { if (!busy && !chosen) onPick(index) }
+                setOnClickListener { pick(index) }
             }
+            tabs.add(tab)
             if (chosen) front = tab
             strip.addView(tab, LinearLayout.LayoutParams(-2, DSlotUi.menuPixel(activity, 32)).apply {
                 if (index > 0) leftMargin = DSlotUi.menuPixel(activity, 4)
@@ -545,6 +567,8 @@ internal class DSlotModalDialog(
             overScrollMode = View.OVER_SCROLL_NEVER
             addView(strip, android.widget.FrameLayout.LayoutParams(-2, -1))
         }
+        tabViews = tabs
+        tabSlide = slide
         // Under the heading and its gap, over the rows.
         root.addView(slide, 2.coerceAtMost(root.childCount), LinearLayout.LayoutParams(-1, -2).apply {
             bottomMargin = DSlotUi.menuPixel(activity, 10)
@@ -554,7 +578,7 @@ internal class DSlotModalDialog(
         }
         val count = names.size
         setShoulders("PREV", "NEXT",
-            { onPick((selected - 1 + count) % count) }, { onPick((selected + 1) % count) })
+            { pick((tabAt - 1 + count) % count) }, { pick((tabAt + 1) % count) })
     }
 
     /** L1 and R1 switch a form's modes. The legend keeps every legend's

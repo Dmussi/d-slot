@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.widget.TextView
 import android.widget.Toast
 import org.json.JSONArray
 import org.json.JSONObject
@@ -423,49 +424,56 @@ internal object AppStore {
         listOf(ALL, INSTALLED, UPDATES) + listed.flatMap { it.categories }.distinct().sorted()
 
     private fun showList(activity: Activity, category: String, note: String, onClose: () -> Unit) {
-        val shown = when (category) {
-            ALL -> listed
-            INSTALLED -> listed.filter { installed(activity, it.id) != null }
-            UPDATES -> listed.filter { a -> found[key(a)]?.let { updateAvailable(activity, a, it) } == true }
-            else -> listed.filter { category in it.categories }
-        }
         var replaced = false
-        val lists = sources(activity).size
-        val message = "${shown.size} ${if (shown.size == 1) "app" else "apps"} from " +
-            "$lists ${if (lists == 1) "list" else "lists"}.$note"
-        val dialog = DSlotModalDialog(activity, "GET APPS", message,
+        var current = category
+        val dialog = DSlotModalDialog(activity, "GET APPS", "…",
             onDismiss = { if (!replaced) onClose() })
-        fun swap(to: String) {
-            replaced = true
-            dialog.dismiss()
-            showList(activity, to, "", onClose)
-        }
         val cats = categories()
-        val at = cats.indexOf(category).coerceAtLeast(0)
-        for (app in shown) {
-            val have = installed(activity, app.id)
-            val release = found[key(app)]
-            val state = when {
-                have == null -> ""
-                release != null && updateAvailable(activity, app, release) -> "   UPDATE"
-                else -> "   INSTALLED"
+        val appRows = ArrayList<TextView>()
+        /** The rows of a category, in place (Diego 2026-12-19): L1 and R1
+         *  closed the window and opened another, and it flickered. */
+        fun fill(to: String, extra: String) {
+            current = to
+            val shown = when (to) {
+                ALL -> listed
+                INSTALLED -> listed.filter { installed(activity, it.id) != null }
+                UPDATES -> listed.filter { a -> found[key(a)]?.let { updateAvailable(activity, a, it) } == true }
+                else -> listed.filter { to in it.categories }
             }
-            val row = dialog.addRow(app.name + state) {
-                replaced = true
-                dialog.dismiss()
-                showApp(activity, app) { showList(activity, category, "", onClose) }
+            val lists = sources(activity).size
+            dialog.setMessage("${shown.size} ${if (shown.size == 1) "app" else "apps"} from " +
+                "$lists ${if (lists == 1) "list" else "lists"}.$extra")
+            for (row in appRows) dialog.removeRow(row)
+            appRows.clear()
+            for (app in shown) {
+                val have = installed(activity, app.id)
+                val release = found[key(app)]
+                val update = have != null && release != null && updateAvailable(activity, app, release)
+                val row = dialog.addRow(app.name + if (update) "   UPDATE" else "") {
+                    replaced = true
+                    dialog.dismiss()
+                    showApp(activity, app) { showList(activity, current, "", onClose) }
+                }
+                // Installed: a green check at the row's end.
+                if (have != null && !update) row.setCompoundDrawablesRelativeWithIntrinsicBounds(
+                    null, null, DSlotUi.checkMark(activity), null)
+                dialog.onFocus(row) { SecondScreen.windowCard = card(activity, app) }
+                appRows.add(row)
             }
-            dialog.onFocus(row) { SecondScreen.windowCard = card(activity, app) }
+            dialog.focusFirst()
         }
-        if (category == INSTALLED || category == UPDATES) {
-            dialog.addButton("CHECK FOR UPDATES") {
-                dialog.setBusy(true)
-                dialog.setMessage("Checking ${listed.count { installed(activity, it.id) != null }} installed apps…")
-                worker.execute {
-                    for (app in listed.filter { installed(activity, it.id) != null }) {
-                        runCatching { latest(app) }.onSuccess { found[key(app)] = it }
-                    }
-                    main.post { if (dialog.isShowing()) swap(UPDATES) }
+        dialog.addButton("CHECK FOR UPDATES") {
+            dialog.setBusy(true)
+            dialog.setMessage("Checking ${listed.count { installed(activity, it.id) != null }} installed apps…")
+            worker.execute {
+                for (app in listed.filter { installed(activity, it.id) != null }) {
+                    runCatching { latest(app) }.onSuccess { found[key(app)] = it }
+                }
+                main.post {
+                    if (!dialog.isShowing()) return@post
+                    dialog.setBusy(false)
+                    fill(UPDATES, "")
+                    dialog.selectTab(cats.indexOf(UPDATES))
                 }
             }
         }
@@ -473,13 +481,13 @@ internal object AppStore {
             replaced = true
             dialog.dismiss()
             showAdd(activity, { showList(activity, AppSources.MY_APPS, "", onClose) }) {
-                showList(activity, category, "", onClose)
+                showList(activity, current, "", onClose)
             }
         }
         val listsRow = dialog.addButton("APP LISTS") {
             replaced = true
             dialog.dismiss()
-            showSources(activity) { showList(activity, category, "", onClose) }
+            showSources(activity) { showList(activity, current, "", onClose) }
         }
         dialog.onFocus(add) {
             SecondScreen.windowCard = SecondScreen.Card("Add an App", "Get Apps",
@@ -490,9 +498,9 @@ internal object AppStore {
                 "The Obtainium lists Get Apps reads. Add a list by its address, or remove one.")
         }
         // The lists as tabs across the top; L1 and R1 step through them.
-        dialog.setTabs(cats, at) { swap(cats[it]) }
+        dialog.setTabs(cats, cats.indexOf(category).coerceAtLeast(0)) { fill(cats[it], "") }
         dialog.show()
-        dialog.focusFirst()
+        fill(category, note)
     }
 
     private fun showApp(activity: Activity, app: StoreApp, back: () -> Unit) {

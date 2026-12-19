@@ -183,6 +183,37 @@ internal object DSlotUi {
             } else setColor(Color.TRANSPARENT)
         }
 
+    /** A green check, an installed app's mark in Get Apps (Diego 2026-12-19). */
+    fun checkMark(context: Context): android.graphics.drawable.Drawable {
+        val size = menuPixel(context, 22)
+        return object : android.graphics.drawable.Drawable() {
+            private val pen = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.rgb(52, 199, 89)
+                style = android.graphics.Paint.Style.STROKE
+                strokeWidth = size * .14f
+                strokeCap = android.graphics.Paint.Cap.ROUND
+                strokeJoin = android.graphics.Paint.Join.ROUND
+            }
+            override fun draw(canvas: android.graphics.Canvas) {
+                val b = bounds
+                val s = minOf(b.width(), b.height()).toFloat()
+                val x = b.left + (b.width() - s) / 2f
+                val y = b.top + (b.height() - s) / 2f
+                canvas.drawPath(android.graphics.Path().apply {
+                    moveTo(x + s * .18f, y + s * .52f)
+                    lineTo(x + s * .42f, y + s * .74f)
+                    lineTo(x + s * .84f, y + s * .28f)
+                }, pen)
+            }
+            override fun setAlpha(alpha: Int) { pen.alpha = alpha }
+            override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) { pen.colorFilter = colorFilter }
+            @Deprecated("Deprecated in Java")
+            override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
+            override fun getIntrinsicWidth() = size
+            override fun getIntrinsicHeight() = size
+        }
+    }
+
     /** An unchosen tab: a faint glass chip, so the row reads as tabs. */
     fun chipBackground(context: Context): GradientDrawable =
         GradientDrawable().apply {
