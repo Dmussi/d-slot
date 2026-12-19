@@ -145,9 +145,21 @@ internal class DSlotModalDialog(
     /** Liquid glass (Diego 2026-12-18): the window is a glass panel a
      *  little in from the screen's edges, the shelf blurred behind it. */
     /** Opaque since 2026-12-18: a see-through window left a trail of its
-     *  scrolled rows on the KONKR, whatever clears it. The glass keeps its
-     *  sheen, edge and pills over the theme's ground. */
-    private val blurred = false
+     *  scrolled rows on the KONKR, whatever clears it. Its frost is a
+     *  blurred picture of the shelf taken as it opens (backdrop), still
+     *  while the window is up, so the glass stays see-through to it. */
+    private val blurred = true
+    private val backdrop = android.widget.ImageView(activity).apply {
+        scaleType = android.widget.ImageView.ScaleType.FIT_XY
+        setRenderEffect(android.graphics.RenderEffect.createBlurEffect(
+            DSlotUi.menuPixel(activity, 10).toFloat(), DSlotUi.menuPixel(activity, 10).toFloat(),
+            android.graphics.Shader.TileMode.CLAMP))
+        lastShelf?.let { setImageBitmap(it) }
+    }
+    /** The theme's ground a little over the frost, so the glass reads. */
+    private val frost = View(activity).apply {
+        setBackgroundColor((DSlotUi.glassGround() and 0xffffff) or (0x55 shl 24))
+    }
     private val frame = android.widget.FrameLayout(activity).apply {
         val gap = DSlotUi.menuPixel(activity, 12)
         setPadding(gap, gap, gap, gap)
@@ -278,7 +290,11 @@ internal class DSlotModalDialog(
         root.addView(legend, LinearLayout.LayoutParams(-1,
             DSlotUi.menuPixel(activity, 53)))
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
-        dialog.setContentView(frame)
+        dialog.setContentView(android.widget.FrameLayout(activity).apply {
+            addView(backdrop, android.widget.FrameLayout.LayoutParams(-1, -1))
+            addView(frost, android.widget.FrameLayout.LayoutParams(-1, -1))
+            addView(frame, android.widget.FrameLayout.LayoutParams(-1, -1))
+        })
         dialog.setCanceledOnTouchOutside(false)
         dialog.setOnDismissListener {
             keyboard?.close()
@@ -336,6 +352,9 @@ internal class DSlotModalDialog(
             } else DSlotUi.menuPixel(activity, 16) + DSlotUi.menuEntryInset(activity)
             setPadding(inset, 0, inset, 0)
             isFocusable = true
+            // Android's own focus square showed behind the glass pill's
+            // round corners (Diego 2026-12-18).
+            defaultFocusHighlightEnabled = false
             isClickable = true
             contentDescription = label
             setOnFocusChangeListener { view, focused ->
@@ -358,6 +377,9 @@ internal class DSlotModalDialog(
             gravity = Gravity.CENTER_VERTICAL
             setPadding(DSlotUi.menuEntryInset(activity), 0, DSlotUi.menuEntryInset(activity), 0)
             isFocusable = true
+            // Android's own focus square showed behind the glass pill's
+            // round corners (Diego 2026-12-18).
+            defaultFocusHighlightEnabled = false
             isClickable = true
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
@@ -400,6 +422,9 @@ internal class DSlotModalDialog(
             gravity = Gravity.CENTER_VERTICAL
             setPadding(DSlotUi.menuEntryInset(activity), 0, DSlotUi.menuEntryInset(activity), 0)
             isFocusable = true
+            // Android's own focus square showed behind the glass pill's
+            // round corners (Diego 2026-12-18).
+            defaultFocusHighlightEnabled = false
             contentDescription = label
             setOnFocusChangeListener { view, focused ->
                 view.background = DSlotUi.rowBackground(activity, focused)
@@ -566,7 +591,26 @@ internal class DSlotModalDialog(
         dialog.setCancelable(!value)
     }
 
+    /** The shelf behind, a quarter of its size (the blur needs no more),
+     *  for the frost. Copied before this window covers it. */
+    private fun copyShelf() {
+        val window = activity.window ?: return
+        val decor = window.decorView
+        val (w, h) = decor.width / 4 to decor.height / 4
+        if (w <= 0 || h <= 0) return
+        val bitmap = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+        try {
+            android.view.PixelCopy.request(window, bitmap, { result ->
+                if (result == android.view.PixelCopy.SUCCESS) {
+                    lastShelf = bitmap
+                    backdrop.setImageBitmap(bitmap)
+                }
+            }, android.os.Handler(android.os.Looper.getMainLooper()))
+        } catch (_: Exception) { }
+    }
+
     fun show() {
+        copyShelf()
         dialog.show()
         dialog.window?.apply {
             setWindowAnimations(R.style.DSlotWindowAnimation)
@@ -602,3 +646,7 @@ internal class DSlotModalDialog(
     fun hasWindowFocus(): Boolean = dialog.window?.decorView?.hasWindowFocus() == true
     private fun dp(amount: Int) = DSlotUi.dp(activity, amount)
 }
+
+/** The shelf's last frosted picture: the next window shows it at once,
+ *  while its own copy is taken. */
+@Volatile private var lastShelf: android.graphics.Bitmap? = null
