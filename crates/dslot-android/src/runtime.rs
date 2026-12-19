@@ -1736,7 +1736,7 @@ impl Engine {
             (gpu.create_face(&face), face.w, face.h)
         });
         let shelf_status_start = {
-            let face = hint_face("SELECT", "Open Library");
+            let face = hint_face("START", "Open Library");
             (gpu.create_face(&face), face.w)
         };
         let setting_values = SETTING_VALUE_NAMES
@@ -2980,10 +2980,10 @@ impl Engine {
                             self.toggle_favorite();
                             return;
                         }
-                        // D-Slot: SELECT opens the menu. START picks how the cart
-                        // plays (SELECT's job in slot.): its built-in core when
-                        // this APK has cores, else its emulator (LAUNCH WITH).
-                        108 if !self.inserted
+                        // D-Slot (Diego 2026-12-18): START opens the menu,
+                        // SELECT how the cart opens (Open With, its window),
+                        // as slot. had it. An empty shelf: either opens the menu.
+                        109 if !self.inserted
                             && !self.shelves[self.active].carts.is_empty() => {
                             self.open_launch_with();
                             return;

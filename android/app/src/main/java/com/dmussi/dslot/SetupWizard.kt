@@ -375,7 +375,7 @@ internal class SetupWizard(private val activity: MainActivity) {
             window.addChoice(systemName(platform).uppercase(Locale.ROOT), options.map { it.second }, first) { picks[platform] = it }
         }
         if (picks.isEmpty()) window.addText("No emulators installed yet. Get one first.")
-        else window.addText("Use left and right to change an app. START on a game overrides its default.")
+        else window.addText("Use left and right to change an app. SELECT on a game overrides its default.")
         window.addButton("SAVE DEFAULTS") {
             for ((platform, index) in picks) {
                 f.options[platform]?.getOrNull(index)?.let { RetroArchLaunch.setChoice(activity, platform, it.first) }

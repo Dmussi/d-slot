@@ -662,7 +662,9 @@ internal object RetroArchLaunch {
     }
 
     /**
-     * LAUNCH WITH (START on the shelf): how one game opens. System default
+     * OPEN WITH (SELECT on the shelf, Diego 2026-12-18): how one game
+     * opens, then its status, collections, screenshots and art, one plain
+     * list. System default
      * follows Apps > Emulators; any other row is this game's own, kept
      * by its portable key, so it survives rescans and other handhelds.
      */
@@ -673,11 +675,10 @@ internal object RetroArchLaunch {
         val own = gameChoice(activity, key)
         val emulator = nameOf(activity, platform, own ?: choice(activity, platform))
         var replaced = false
-        val dialog = DSlotModalDialog(activity, "GAME OPTIONS",
-            "$title\n$system" + note?.let { "\n$it" }.orEmpty(),
+        val dialog = DSlotModalDialog(activity, "OPEN WITH",
+            "$title  ·  $system" + note?.let { "\n$it" }.orEmpty(),
             onDismiss = { if (!replaced) onClose() })
-        dialog.addSection("PLAY")
-        dialog.addRow("Launch with  ·  $emulator") {
+        dialog.addRow("EMULATOR  ·  $emulator") {
             replaced = true
             dialog.dismiss()
             chooseGameEmulator(activity, platform, title, key) {
@@ -694,7 +695,6 @@ internal object RetroArchLaunch {
                 Discs.setChosen(activity, key, if (chosen == 0) 0 else discs[chosen])
             }
         }
-        if (gameName != null || onScrape != null) dialog.addSection("LIBRARY")
         // Where the game stands for its player (Backlog), counted on the
         // systems page's PROFILE tab; kept by its portable name.
         if (gameName != null) {
@@ -740,13 +740,13 @@ internal object RetroArchLaunch {
             }
         }
         if (onScrape != null) {
-            dialog.addRow("SCRAPE THIS GAME") {
+            dialog.addRow("FIND ART") {
                 replaced = true
                 dialog.dismiss()
                 onScrape()
             }
         }
-        dialog.addButton("DONE") { dialog.dismiss() }
+        // B closes it: no DONE row to scroll past.
         if (gameName != null || discs.size > 1)
             dialog.setLegend("LEFT RIGHT" to "CHANGE", "A" to "SELECT", "B" to "BACK")
         dialog.show()
@@ -759,14 +759,13 @@ internal object RetroArchLaunch {
         val own = gameChoice(activity, key)
         val current = own?.let { optionIndex(options, platform, it) }?.takeIf { it >= 0 }
         var replaced = false
-        val dialog = DSlotModalDialog(activity, "LAUNCH WITH",
-            "$title\nChoose an emulator for this game only.",
+        val dialog = DSlotModalDialog(activity, "EMULATOR",
+            "$title: this game only.",
             onDismiss = { if (!replaced) onClose() })
-        if (own != null && current == null) dialog.addText("Saved emulator unavailable. Choose a replacement.")
-        dialog.addSection("EMULATOR")
-        fun mark(chosen: Boolean) = if (chosen) "  (chosen)" else ""
+        if (own != null && current == null) dialog.addText("Its emulator is gone. Choose another.")
+        fun mark(chosen: Boolean) = if (chosen) "   CURRENT" else ""
         val rows = ArrayList<android.widget.TextView>()
-        rows.add(dialog.addRow("System default: ${nameOf(activity, platform, choice(activity, platform))}" + mark(own == null)) {
+        rows.add(dialog.addRow("Default (${nameOf(activity, platform, choice(activity, platform))})" + mark(own == null)) {
             setGameChoice(activity, key, null)
             dialog.dismiss()
         })
@@ -779,7 +778,7 @@ internal object RetroArchLaunch {
         dialog.addRow("Another app…") {
             replaced = true
             dialog.dismiss()
-            pickApp(activity, "LAUNCH WITH", title, onClose) { packageName ->
+            pickApp(activity, "EMULATOR", title, onClose) { packageName ->
                 rememberCustom(activity, platform, packageName)
                 setGameChoice(activity, key, customId(packageName))
             }
@@ -791,7 +790,7 @@ internal object RetroArchLaunch {
         fun get(name: String, packages: List<String>) {
             if (kept.isNotEmpty() && packages.none { it in kept }) return
             if (!downloadsShown) {
-                dialog.addSection("GET APPS")
+                dialog.addSection("NOT INSTALLED")
                 downloadsShown = true
             }
             dialog.addRow("Get $name") {

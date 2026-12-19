@@ -152,6 +152,6 @@ internal object SetupWizardPlan {
         facts.secondScreen?.let { add("Second screen: ${if (it) "on" else "off"}. Settings > Artwork.") }
     }
 
-    const val HINTS = "SELECT opens the menu. START opens Game Options. Choose Launch With for a game's emulator. " +
+    const val HINTS = "START opens the menu. SELECT on a game opens Open With: its emulator, art and more. " +
         "Run setup again from Settings > Run Setup Again."
 }

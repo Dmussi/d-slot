@@ -747,7 +747,7 @@ internal class SecondScreen(
         internal fun gameInfoText(context: Context, info: SecondScreenArt.Info?, played: String?): String {
             val head = played?.let { it + "\n\n" }.orEmpty()
             if (info == null || info.isEmpty()) {
-                return head + "No game details found. Check Settings > Artwork or try START > Scrape This Game."
+                return head + "No game details found. Check Settings > Artwork or try SELECT > Find Art."
             }
             return head + buildString {
                 if (info.name.isNotBlank()) appendLine(info.name)

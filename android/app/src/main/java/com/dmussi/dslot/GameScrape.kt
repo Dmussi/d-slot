@@ -72,8 +72,7 @@ internal object GameScrape {
         val main = Handler(Looper.getMainLooper())
         val app = activity.applicationContext
         val rows = ArrayList<TextView>()
-        val prompt = "Search by game title. Without a ScreenScraper account, try a Libretro filename including the region."
-        val dialog = DSlotModalDialog(activity, "SCRAPE GAME", "$title\n$prompt", onDismiss = {
+        val dialog = DSlotModalDialog(activity, "FIND ART", "Type the game's name, then Search.", onDismiss = {
             main.removeCallbacksAndMessages(null)
             onClose()
         })
@@ -158,7 +157,7 @@ internal object GameScrape {
                         if (matched) {
                             ArtworkOptions.prefs(app).edit().putString("match:$uri", text).apply()
                             dialog.dismiss()
-                        } else dialog.setMessage("No images found. Try the full release name, including (USA) or (Europe).")
+                        } else dialog.setMessage("No art found. Try the file's full name with its region, as in (USA).")
                     }
                 }, "artwork-match").start()
                 return
@@ -203,8 +202,8 @@ internal object GameScrape {
                 dialog.dismiss()
             }
         }
+        // B cancels: SEARCH is the one button (Diego 2026-12-18).
         dialog.addButton("SEARCH") { search() }
-        dialog.addButton("CANCEL") { dialog.dismiss() }
         dialog.show()
         dialog.focusFirst()
     }

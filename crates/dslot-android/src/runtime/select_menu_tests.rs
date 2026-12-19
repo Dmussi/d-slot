@@ -1,5 +1,6 @@
-//! SELECT opens the main menu from the shelf and the shelves page, and
-//! closes it from any of its pages back to where it was opened.
+//! START opens the main menu from the shelf (SELECT from the shelves
+//! page), and either closes it from any of its pages back to where it was
+//! opened. SELECT on a game is Open With (Diego 2026-12-18).
 use super::*;
 
 fn entries() -> Vec<RomEntry> {
@@ -33,22 +34,27 @@ fn menu_pages() -> Vec<ShelfOverlay> {
 }
 
 #[test]
-fn select_opens_and_closes_the_menu_on_the_shelf() {
+fn start_opens_and_closes_the_menu_on_the_shelf() {
     let _surface = dslot_gfx::TestEgl::new();
     let mut engine = Engine::new(1, Some(&entries())).unwrap();
     assert_eq!(engine.overlay, ShelfOverlay::None);
-    press(&mut engine, 109);
+    press(&mut engine, 108);
     assert_eq!(engine.overlay, ShelfOverlay::Menu { row: 0 });
+    press(&mut engine, 108);
+    assert_eq!(engine.overlay, ShelfOverlay::None);
+    // SELECT on a game: Open With, a window, not the menu.
     press(&mut engine, 109);
     assert_eq!(engine.overlay, ShelfOverlay::None);
+    assert!(engine.external_pending);
+    engine.external_pending = false;
     // From any page of the menu, straight back to the shelf.
     for page in menu_pages() {
-        press(&mut engine, 109);
+        press(&mut engine, 108);
         engine.overlay = page;
         press(&mut engine, 109);
         assert_eq!(engine.overlay, ShelfOverlay::None, "SELECT on {page:?}");
-        // START too, as before.
-        press(&mut engine, 109);
+        // START too.
+        press(&mut engine, 108);
         engine.overlay = page;
         press(&mut engine, 108);
         assert_eq!(engine.overlay, ShelfOverlay::None, "START on {page:?}");

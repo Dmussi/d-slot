@@ -78,6 +78,10 @@ fn export(destination: &std::path::Path) -> Result<(), Box<dyn std::error::Error
         ("heading-d-slot-folder.png", heading("D-SLOT FOLDER")),
         ("heading-search.png", heading("SEARCH")),
         ("heading-scrape-game.png", heading("SCRAPE GAME")),
+        // SELECT on a game (Diego 2026-12-18): Open With, its emulator, Find Art.
+        ("heading-open-with.png", heading("OPEN WITH")),
+        ("heading-emulator.png", heading("EMULATOR")),
+        ("heading-find-art.png", heading("FIND ART")),
         ("heading-old-slot-folder.png", heading("OLD SLOT FOLDER")),
         ("heading-sleep-when-closed.png", heading("SLEEP WHEN CLOSED")),
         ("heading-saves-already-in-this-folder.png", heading("SAVES ALREADY IN THIS FOLDER")),

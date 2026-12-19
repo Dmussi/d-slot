@@ -181,14 +181,14 @@ fn the_carousel_s_other_keys_work_on_the_grid() {
     assert_eq!(index(&engine), (chosen / 4) * 4);
     assert!(engine.triggers.hold.is_none(), "no delete on the grid");
     engine.shelves[engine.active].select(chosen);
-    // START: LAUNCH WITH for the chosen game.
-    press(&mut engine, 108);
+    // SELECT: Open With for the chosen game (Diego 2026-12-18).
+    press(&mut engine, 109);
     assert!(engine.external_pending);
     engine.external_pending = false;
-    // SELECT: the menu, and back.
-    press(&mut engine, 109);
+    // START: the menu, and back.
+    press(&mut engine, 108);
     assert!(matches!(engine.overlay, ShelfOverlay::Menu { .. }));
-    press(&mut engine, 109);
+    press(&mut engine, 108);
     assert_eq!(engine.overlay, ShelfOverlay::None);
     // R1: the next system, on the grid too.
     press(&mut engine, 103);

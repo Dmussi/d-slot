@@ -442,7 +442,7 @@ pub fn page(files: &Files, title: &dyn Fn(&str) -> Option<String>, now: i64, tod
     let mut backlog = Section { title: BACKLOG_TITLE.into(), rows: Vec::new(), note: None, bars: Vec::new() };
     let marked = files.backlog.values().filter(|v| STATUSES.iter().any(|(id, _)| id == v)).count();
     if marked == 0 {
-        backlog.note = Some("START on a game, then Status.".into());
+        backlog.note = Some("SELECT on a game, then Status.".into());
     } else {
         for (id, label) in STATUSES {
             let count = files.backlog.values().filter(|v| *v == id).count();

@@ -85,7 +85,8 @@ internal object DSlotUi {
         } else {
             val dark = 0xff000000.toInt() or darkInk
             menuInk = dark
-            menuMuted = blend(dark, ground, .38f)
+            // A step darker than before: pale grey read poorly on glass.
+            menuMuted = blend(dark, ground, .28f)
             menuRule = blend(dark, ground, .7f)
             menuSurface = blend(ground, Color.BLACK, .06f)
             val k = floatArrayOf(Color.red(dark) - Color.red(ground).toFloat(),
@@ -198,8 +199,8 @@ internal object DSlotUi {
                 "ROMM", "D-SLOT FOLDER", "OLD SLOT FOLDER", "BIOS FOLDER" -> "MENU › LIBRARY"
                 "EMULATORS", "GET APPS" -> "MENU › APPS"
                 "ADD APP", "APP LISTS" -> "APPS › GET APPS"
-                "GAME OPTIONS" -> "SHELF"
-                "LAUNCH WITH", "SCRAPE GAME" -> "SHELF › GAME OPTIONS"
+                "OPEN WITH", "GAME OPTIONS" -> "SHELF"
+                "EMULATOR", "FIND ART", "LAUNCH WITH", "SCRAPE GAME" -> "SHELF › OPEN WITH"
                 "SEARCH" -> "MENU"
                 "ARTWORK" -> "MENU › SETTINGS"
                 "FILTER" -> "LIBRARY › ROMM"
@@ -416,9 +417,19 @@ internal object DSlotUi {
             setPadding(dp(context, 13), dp(context, 10),
                 dp(context, 13), dp(context, 10))
             minHeight = dp(context, 48)
-            background = plate(context)
+            background = fieldBackground(context, false)
             setOnFocusChangeListener { view, focused ->
-                view.background = plate(context, surface, focused)
+                view.background = fieldBackground(context, focused)
             }
+        }
+
+    /** A text field's box in the theme's glass (Diego 2026-12-18): on Light
+     *  it was Dark's charcoal plate, its dark text unreadable on it. */
+    fun fieldBackground(context: Context, focused: Boolean): GradientDrawable =
+        GradientDrawable().apply {
+            cornerRadius = menuPixel(context, 12).toFloat()
+            setColor(withAlpha(if (lightGlass) Color.WHITE else Color.BLACK, if (lightGlass) .72f else .28f))
+            setStroke(dp(context, if (focused) 2 else 1),
+                if (focused) menuInk else withAlpha(menuInk, .28f))
         }
 }
