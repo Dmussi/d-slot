@@ -592,21 +592,41 @@ internal class DSlotModalDialog(
     }
 
     /** The shelf behind, a quarter of its size (the blur needs no more),
-     *  for the frost. Copied before this window covers it. */
+     *  for the frost. Copied before this window covers it, from the
+     *  shelf's own GL surface: a copy of the activity's window leaves a
+     *  SurfaceView's pixels out, and the frost was flat (Diego 2026-12-19). */
     private fun copyShelf() {
         val window = activity.window ?: return
         val decor = window.decorView
-        val (w, h) = decor.width / 4 to decor.height / 4
+        val surface = findSurface(decor)
+        val source: View = surface ?: decor
+        val (w, h) = source.width / 4 to source.height / 4
         if (w <= 0 || h <= 0) return
         val bitmap = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+        val done = android.view.PixelCopy.OnPixelCopyFinishedListener { result ->
+            if (result == android.view.PixelCopy.SUCCESS) {
+                lastShelf = bitmap
+                backdrop.setImageBitmap(bitmap)
+            }
+        }
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
         try {
-            android.view.PixelCopy.request(window, bitmap, { result ->
-                if (result == android.view.PixelCopy.SUCCESS) {
-                    lastShelf = bitmap
-                    backdrop.setImageBitmap(bitmap)
-                }
-            }, android.os.Handler(android.os.Looper.getMainLooper()))
+            if (surface != null && surface.holder.surface.isValid)
+                android.view.PixelCopy.request(surface, bitmap, done, main)
+            else android.view.PixelCopy.request(window, bitmap, done, main)
         } catch (_: Exception) { }
+    }
+
+    /** The largest SurfaceView showing in [view]'s tree: the shelf. */
+    private fun findSurface(view: View): android.view.SurfaceView? {
+        if (view is android.view.SurfaceView) return view.takeIf { it.isShown && it.width > 0 }
+        if (view !is android.view.ViewGroup) return null
+        var best: android.view.SurfaceView? = null
+        for (i in 0 until view.childCount) {
+            val found = findSurface(view.getChildAt(i)) ?: continue
+            if (best == null || found.width * found.height > best.width * best.height) best = found
+        }
+        return best
     }
 
     fun show() {
