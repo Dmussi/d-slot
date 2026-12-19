@@ -48,6 +48,8 @@ internal class DSlotModalDialog(
     private var lastField: EditText? = null
     /** Rows whose value Left / Right (or A) change: the value's step. */
     private val choices = HashMap<TextView, (Int) -> Unit>()
+    /** What a row does when the cursor reaches it (the bottom screen's card). */
+    private val rowFocus = HashMap<View, () -> Unit>()
     private var onL1: (() -> Unit)? = null
     private var onR1: (() -> Unit)? = null
     private lateinit var legend: LinearLayout
@@ -137,9 +139,18 @@ internal class DSlotModalDialog(
     }
     private val root = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(DSlotUi.menuPixel(activity, 32), DSlotUi.menuPixel(activity, 20),
-            DSlotUi.menuPixel(activity, 32), dp(9))
-        setBackgroundColor(DSlotUi.menuBackground)
+        setPadding(DSlotUi.menuPixel(activity, 24), DSlotUi.menuPixel(activity, 14),
+            DSlotUi.menuPixel(activity, 24), dp(6))
+    }
+    /** Liquid glass (Diego 2026-12-18): the window is a glass panel a
+     *  little in from the screen's edges, the shelf blurred behind it. */
+    private val blurred = DSlotUi.glassBlurs(activity)
+    private val frame = android.widget.FrameLayout(activity).apply {
+        val gap = DSlotUi.menuPixel(activity, 12)
+        setPadding(gap, gap, gap, gap)
+        root.background = DSlotUi.glassPanel(activity, blurred)
+        root.clipToOutline = true
+        addView(root, android.widget.FrameLayout.LayoutParams(-1, -1))
     }
     private val body = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
@@ -161,6 +172,9 @@ internal class DSlotModalDialog(
         isVerticalScrollBarEnabled = false
         clipToPadding = false
         isFillViewport = false
+        // Rows fade at the edges instead of being cut in half.
+        isVerticalFadingEdgeEnabled = true
+        setFadingEdgeLength(DSlotUi.menuPixel(activity, 18))
     }
     private val actions = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
@@ -238,7 +252,12 @@ internal class DSlotModalDialog(
                 maxLines = if (isRaLogin) 2 else 5
             }
             messageText = text
-            body.addView(text)
+            // Fixed above the rows (Diego 2026-12-18): in the list it
+            // scrolled half out of view under Get Apps' tabs.
+            if (isRaLogin) body.addView(text)
+            else root.addView(text, LinearLayout.LayoutParams(-1, -2).apply {
+                leftMargin = DSlotUi.menuPixel(activity, 16) + DSlotUi.menuEntryInset(activity)
+            })
         }
         body.addView(errorText)
         scroll.addView(body, android.widget.FrameLayout.LayoutParams(-1, -2))
@@ -256,7 +275,7 @@ internal class DSlotModalDialog(
         root.addView(legend, LinearLayout.LayoutParams(-1,
             DSlotUi.menuPixel(activity, 53)))
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
-        dialog.setContentView(root)
+        dialog.setContentView(frame)
         dialog.setCanceledOnTouchOutside(false)
         dialog.setOnDismissListener {
             keyboard?.close()
@@ -319,6 +338,7 @@ internal class DSlotModalDialog(
             setOnFocusChangeListener { view, focused ->
                 view.background = DSlotUi.rowBackground(activity, focused)
                 setTextColor(if (focused) DSlotUi.menuInk else DSlotUi.menuMuted)
+                if (focused) rowFocus[view]?.invoke()
             }
             setOnClickListener { if (!busy) onClick() }
         }
@@ -342,6 +362,7 @@ internal class DSlotModalDialog(
             setOnFocusChangeListener { view, focused ->
                 view.background = DSlotUi.rowBackground(activity, focused)
                 setTextColor(if (focused) DSlotUi.menuInk else DSlotUi.menuMuted)
+                if (focused) rowFocus[view]?.invoke()
             }
             setOnClickListener { if (!busy) onClick() }
         }
@@ -356,6 +377,14 @@ internal class DSlotModalDialog(
     fun removeRow(row: TextView) {
         body.removeView(row)
         buttons.remove(row)
+        rowFocus.remove(row)
+    }
+
+    /** [action] runs each time the cursor reaches [row] (Diego 2026-12-18:
+     *  Get Apps' and Emulators' selection on the bottom screen). */
+    fun onFocus(row: View, action: () -> Unit) {
+        rowFocus[row] = action
+        if (dialog.currentFocus === row) action()
     }
 
     /**
@@ -372,6 +401,7 @@ internal class DSlotModalDialog(
             setOnFocusChangeListener { view, focused ->
                 view.background = DSlotUi.rowBackground(activity, focused)
                 setTextColor(if (focused) DSlotUi.menuInk else DSlotUi.menuMuted)
+                if (focused) rowFocus[view]?.invoke()
             }
         }
         fun show() {
@@ -464,7 +494,8 @@ internal class DSlotModalDialog(
                 gravity = Gravity.CENTER
                 maxLines = 1
                 setPadding(DSlotUi.menuPixel(activity, 14), 0, DSlotUi.menuPixel(activity, 14), 0)
-                background = DSlotUi.rowBackground(activity, chosen)
+                background = if (chosen) DSlotUi.rowBackground(activity, true)
+                    else DSlotUi.chipBackground(activity)
                 contentDescription = name
                 // Touch only: the D-pad stays on the rows, the shoulders on the tabs.
                 isFocusable = false
@@ -479,6 +510,9 @@ internal class DSlotModalDialog(
         // More tabs than fit: the strip slides, the one in front in view.
         val slide = android.widget.HorizontalScrollView(activity).apply {
             isHorizontalScrollBarEnabled = false
+            // Tabs past the edge fade out, a sign there are more.
+            isHorizontalFadingEdgeEnabled = true
+            setFadingEdgeLength(DSlotUi.menuPixel(activity, 28))
             isFocusable = false
             overScrollMode = View.OVER_SCROLL_NEVER
             addView(strip, android.widget.FrameLayout.LayoutParams(-2, -1))
@@ -533,7 +567,14 @@ internal class DSlotModalDialog(
         dialog.show()
         dialog.window?.apply {
             setWindowAnimations(R.style.DSlotWindowAnimation)
-            setBackgroundDrawable(ColorDrawable(DSlotUi.menuBackground))
+            // The shelf shows through, blurred where Android can.
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            if (blurred) {
+                addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                attributes = attributes.apply { blurBehindRadius = DSlotUi.menuPixel(activity, 30) }
+            }
+            addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            setDimAmount(if (blurred) .2f else .4f)
             addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
             setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN or
                 WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)

@@ -22,6 +22,16 @@ class SecondScreenTest {
             SecondScreen.Selection.parse("Nintendo DS\tMario Kart DS\tcontent://a/b\tNDS"))
     }
 
+    @Test fun readsAMenuRowOverTheShelfsGame() {
+        val menu = SecondScreen.MenuSelection.parse(
+            "@menu\tSettings\tTheme\tLight or dark.\tNintendo DS\tMario Kart DS\tcontent://a/b\tNDS")
+        assertEquals(SecondScreen.Card("Theme", "Settings", "Light or dark."), menu?.card)
+        assertEquals(SecondScreen.Selection("Nintendo DS", "Mario Kart DS", "content://a/b", "NDS"), menu?.behind)
+        // No game on the shelf: the card alone.
+        assertNull(SecondScreen.MenuSelection.parse("@menu\tMenu\tSearch\tFind a game.")?.behind)
+        assertNull(SecondScreen.MenuSelection.parse("Game Boy Advance\tZelda\tcontent://a/b"))
+    }
+
     @Test fun swipesWrapAroundThePages() {
         assertEquals(SecondScreen.Page.SCREENSHOT, SecondScreen.Page.BOX.next(1))
         assertEquals(SecondScreen.Page.GUIDE, SecondScreen.Page.BOX.next(-1))

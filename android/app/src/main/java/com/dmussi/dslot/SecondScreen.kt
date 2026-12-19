@@ -171,8 +171,22 @@ internal class SecondScreen(
             return
         }
         val line = try { selected() } catch (_: Throwable) { null }
+        Selection.parse(line)?.takeIf { !line.orEmpty().startsWith("@") }?.let { lastCart = it }
+        // A window's card (Get Apps, Emulators) over the game last on the shelf.
+        windowCard?.let { card ->
+            val key = "card:$card"
+            if (key == shown) return
+            shown = key
+            view.showCard(card, lastCart)
+            return
+        }
         if (line == shown) return
         shown = line
+        MenuSelection.parse(line)?.let { menu ->
+            if (menu.card.body.isBlank()) view.show(menu.behind ?: lastCart)
+            else view.showCard(menu.card, menu.behind ?: lastCart)
+            return
+        }
         val shelf = SystemSelection.parse(line)
         if (shelf != null) view.showSystem(shelf) else view.show(Selection.parse(line))
     }
@@ -200,6 +214,24 @@ internal class SecondScreen(
                 val parts = line?.split('\t') ?: return null
                 if (parts.size !in 3..4 || parts[2].isBlank()) return null
                 return Selection(parts[0], parts[1], parts[2], parts.getOrElse(3) { "" })
+            }
+        }
+    }
+
+    /** A glass card over the bottom screen (Diego 2026-12-18): a menu row
+     *  and what it does, or what a window has selected (Get Apps, Emulators). */
+    data class Card(val title: String, val subtitle: String, val body: String)
+
+    /** A menu page's highlighted row, as dslot-android publishes it:
+     *  "@menu", the page, the row, what it does, then the shelf's cart
+     *  line when there is one. */
+    data class MenuSelection(val card: Card, val behind: Selection?) {
+        companion object {
+            fun parse(line: String?): MenuSelection? {
+                val parts = line?.split('\t') ?: return null
+                if (parts.size < 4 || parts[0] != "@menu") return null
+                val behind = if (parts.size > 4) Selection.parse(parts.drop(4).joinToString("\t")) else null
+                return MenuSelection(Card(parts[2], parts[1], parts[3]), behind)
             }
         }
     }
@@ -266,6 +298,12 @@ internal class SecondScreen(
         private lateinit var dots: TextView
         private lateinit var hint: TextView
         private lateinit var column: LinearLayout
+        /** The glass card over the stage (Diego 2026-12-18). */
+        private lateinit var cardView: LinearLayout
+        private lateinit var cardSub: TextView
+        private lateinit var cardTitle: TextView
+        private lateinit var cardBody: TextView
+        private var card: Card? = null
         private var cart: Selection? = null
         private var page = Page.BOX
         /** Bumped by every change, so a late answer for another cart or page is dropped. */
@@ -345,6 +383,25 @@ internal class SecondScreen(
                         .apply { topMargin = pad / 2 })
                 }
             }
+            cardSub = TextView(context).apply {
+                typeface = font; textSize = 12f; letterSpacing = .15f
+            }
+            cardTitle = TextView(context).apply {
+                typeface = font; textSize = 22f; maxLines = 2
+            }
+            cardBody = TextView(context).apply {
+                typeface = font; textSize = 15f; setLineSpacing(0f, 1.2f)
+            }
+            cardView = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(pad, pad * 3 / 4, pad, pad)
+                visibility = View.GONE
+                addView(cardSub)
+                addView(cardTitle, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = pad / 6 })
+                addView(cardBody, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = pad / 2 })
+            }
             val stage = android.widget.FrameLayout(context).apply {
                 addView(picture, android.widget.FrameLayout.LayoutParams(
                     android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
@@ -355,6 +412,9 @@ internal class SecondScreen(
                 addView(systemRow, android.widget.FrameLayout.LayoutParams(
                     android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
                     android.widget.FrameLayout.LayoutParams.MATCH_PARENT))
+                addView(cardView, android.widget.FrameLayout.LayoutParams(
+                    android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                    android.widget.FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
             }
             title = TextView(context).apply {
                 typeface = font; textSize = 20f; setTextColor(DSlotUi.ink)
@@ -436,6 +496,12 @@ internal class SecondScreen(
             column.setBackgroundColor(ground)
             for (view in listOf(facts, systemFacts, title)) view.setTextColor(ink)
             for (view in listOf(dots, hint)) view.setTextColor(DSlotUi.menuMuted)
+            if (::cardView.isInitialized) {
+                cardView.background = DSlotUi.glassPanel(context, blurred = true)
+                cardTitle.setTextColor(ink)
+                cardBody.setTextColor(ink)
+                cardSub.setTextColor(DSlotUi.menuMuted)
+            }
             // The gold is too pale on a light ground: drawn deeper there.
             system.setTextColor(if (lightGround) android.graphics.Color.rgb(150, 112, 30) else DSlotUi.accent)
         }
@@ -449,18 +515,49 @@ internal class SecondScreen(
         fun show(selection: Selection?) {
             setup = null
             shelf = null
+            card = null
             cart = selection
             if (::picture.isInitialized) render()
+        }
+
+        /** A glass card over the game behind it, dimmed (Diego 2026-12-18). */
+        fun showCard(shown: Card, behind: Selection?) {
+            setup = null
+            shelf = null
+            card = shown
+            val same = behind == cart
+            cart = behind
+            if (!::picture.isInitialized) return
+            // The game's page loads once; the card changes over it.
+            if (!same || picture.drawable == null) render() else applyCard()
+        }
+
+        private fun applyCard() {
+            val shownCard = card
+            if (shownCard == null) {
+                cardView.visibility = View.GONE
+                for (view in listOf(picture, factsScroll, systemRow)) view.alpha = 1f
+                return
+            }
+            cardSub.text = shownCard.subtitle.uppercase(java.util.Locale.ROOT)
+            cardTitle.text = shownCard.title
+            cardBody.text = shownCard.body
+            cardBody.visibility = if (shownCard.body.isBlank()) View.GONE else View.VISIBLE
+            cardView.visibility = View.VISIBLE
+            hint.visibility = View.GONE
+            for (view in listOf(picture, factsScroll, systemRow)) view.alpha = .3f
         }
 
         /** The setup wizard's line under D-Slot's name (SetupWizard). */
         private var setup: String? = null
         fun showSetup(line: String) {
+            card = null
             setup = line
             if (::picture.isInitialized) render()
         }
 
         fun showSystem(selection: SystemSelection) {
+            card = null
             setup = null
             shelf = selection
             cart = null
@@ -526,6 +623,11 @@ internal class SecondScreen(
 
         private fun render() {
             paint()
+            renderPage()
+            applyCard()
+        }
+
+        private fun renderPage() {
             val mine = ++token
             setup?.let { line ->
                 systemRow.visibility = View.GONE
@@ -747,6 +849,13 @@ internal class SecondScreen(
 
         /** While the setup wizard is open, its line for this screen. */
         @Volatile var setupLine: String? = null
+
+        /** What a window over the menu has selected, shown as a glass card
+         *  on the bottom screen (Get Apps, Emulators); null when none is up. */
+        @Volatile var windowCard: Card? = null
+
+        /** The game last selected on the shelf, behind a card. */
+        @Volatile private var lastCart: Selection? = null
 
         fun enabled(context: Context): Boolean =
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ON, true)

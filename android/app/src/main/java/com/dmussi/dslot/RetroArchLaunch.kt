@@ -570,7 +570,11 @@ internal object RetroArchLaunch {
 
     /** Apps > Emulators: the RetroArch build, then one row per system and
      *  its emulator. Artwork and the second screen are in Settings > Artwork. */
-    fun openWindow(activity: Activity, onClose: () -> Unit) {
+    fun openWindow(activity: Activity, onClosed: () -> Unit) {
+        // The bottom screen shows the highlighted system while Emulators is up.
+        val onClose = { SecondScreen.windowCard = null; onClosed() }
+        fun systemCard(name: String, playing: String, choices: Int) = SecondScreen.Card(name, "Emulators",
+            "Plays with $playing." + if (choices > 1) " Left and right choose another of the $choices installed." else "")
         val present = installed(activity)
         val message = if (present.isEmpty()) {
             "Showing installed apps. Get Apps adds more emulators."
@@ -599,26 +603,39 @@ internal object RetroArchLaunch {
             val current = optionIndex(options, platform, original)
             val labels = options.map { it.second }
             val offset = if (current < 0) 1 else 0
-            dialog.addChoice(name.uppercase(Locale.ROOT),
-                if (current < 0) listOf("Unavailable") + labels else labels, current + offset) {
+            val shownLabels = if (current < 0) listOf("Unavailable") + labels else labels
+            val row = dialog.addChoice(name.uppercase(Locale.ROOT), shownLabels, current + offset) {
                 setChoice(activity, platform, if (it < offset) original else options[it - offset].first)
+                SecondScreen.windowCard = systemCard(name, shownLabels[it], labels.size)
+            }
+            dialog.onFocus(row) {
+                val now = optionIndex(options, platform, choice(activity, platform))
+                SecondScreen.windowCard = systemCard(name, if (now < 0) "nothing installed yet" else labels[now], labels.size)
             }
         }
         if (missing.isNotEmpty()) {
             dialog.addSection("NO EMULATOR INSTALLED")
             dialog.addText(missing.joinToString(", "))
         }
-        dialog.addRow("GET APPS") {
+        val getApps = dialog.addRow("GET APPS") {
             replaced = true
             dialog.dismiss()
             AppStore.openWindow(activity) { openWindow(activity, onClose) }
         }
+        dialog.onFocus(getApps) {
+            SecondScreen.windowCard = SecondScreen.Card("Get Apps", "Emulators",
+                "Install and update emulators and other apps from Obtainium lists.")
+        }
         dialog.setLegend("LEFT RIGHT" to "CHANGE", "A" to "SELECT", "B" to "BACK")
         // Any other app, for a system: the system, then the app.
-        dialog.addRow("USE ANOTHER APP") {
+        val another = dialog.addRow("USE ANOTHER APP") {
             replaced = true
             dialog.dismiss()
             pickSystem(activity) { openWindow(activity, onClose) }
+        }
+        dialog.onFocus(another) {
+            SecondScreen.windowCard = SecondScreen.Card("Use Another App", "Emulators",
+                "Play a system with any installed app, even one D-Slot doesn't list.")
         }
         dialog.addButton("DONE") { dialog.dismiss() }
         dialog.show()

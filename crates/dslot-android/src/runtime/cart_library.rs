@@ -533,7 +533,7 @@ impl Engine {
             }
         }
         // The legend.
-        out.push(Draw::Rect { x: 0.0, y: 420.0, w: width, h: 60.0, colour: menu_ground() });
+        self.draw_glass_part(0.0, 420.0, width, 60.0, out);
         let keys: Vec<(&str, &str)> = if library.confirm {
             vec![("B", "DISCARD"), ("A", "KEEP EDITING"), ("Y", "SAVE")]
         } else if library.drafts.is_empty() {

@@ -10,6 +10,8 @@ pub use art::cover;
 pub use art::decode_png_bytes as decode_png;
 mod backdrop;
 pub mod mosaic;
+pub mod glass;
+pub use glass::{glass_backdrop, glass_panel};
 pub mod stripes;
 pub use stripes::{stripes, stripes_native};
 pub mod consoles;

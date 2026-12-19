@@ -733,9 +733,76 @@ fn selected_system_line_is_told_from_a_cart() {
 
 #[cfg(test)]
 #[test]
+fn selected_menu_line_carries_the_row_and_the_shelfs_game() {
+    let cart = selected_cart_line("Nintendo DS", "Mario Kart DS", "content://a/b", "NDS");
+    let line = selected_menu_line("Settings", "Theme", menu_help("Theme"), Some(cart));
+    let parts: Vec<&str> = line.split('\t').collect();
+    assert_eq!(&parts[..3], ["@menu", "Settings", "Theme"]);
+    assert!(!parts[3].is_empty(), "Theme has an explanation");
+    assert_eq!(&parts[4..], ["Nintendo DS", "Mario Kart DS", "content://a/b", "NDS"]);
+    // Every main menu, Library and Settings row says what it does.
+    for &label in MAIN_MENU_ROWS.iter().chain(LIBRARY_ROWS.iter()).chain(SETTINGS_ROWS.iter()) {
+        assert!(!menu_help(MENU_TEXT[label]).is_empty(), "{} has no explanation", MENU_TEXT[label]);
+    }
+}
+
+#[cfg(test)]
+#[test]
 fn selected_cart_line_keeps_three_fields() {
     let line = selected_cart_line("Game Boy Advance", "Zelda\tMinish", "content://x/y", "GBA");
     assert_eq!(line.split('\t').collect::<Vec<_>>(), ["Game Boy Advance", "Zelda Minish", "content://x/y", "GBA"]);
+}
+
+/// A menu page's highlighted row for the second display (Diego
+/// 2026-12-18): "@menu", the page, the row, what it does, then the shelf's
+/// cart line (its four fields) when there is one.
+fn selected_menu_line(page: &str, label: &str, help: &str, cart: Option<String>) -> String {
+    let clean = |text: &str| text.replace(['\t', '\n', '\r'], " ");
+    let mut line = format!("@menu\t{}\t{}\t{}", clean(page), clean(label), clean(help));
+    if let Some(cart) = cart { line.push('\t'); line.push_str(&cart); }
+    line
+}
+
+/// What a menu row does, a sentence or two for the second screen; empty
+/// for a row that needs none.
+fn menu_help(label: &str) -> &'static str {
+    match label {
+        "Search" => "Find a game by its name and jump to it on the shelf. Random Game picks one for you.",
+        "Collections" => "Your own groups of games, from any system, in the order you like.",
+        "Library" => "Where your games and saves live: folders, RomM and Cart Studio.",
+        "Apps" => "Your Android apps, with Get Apps and Emulators first.",
+        "Settings" => "Theme, home screen, artwork, controls and more.",
+        "Quick Settings" => "Brightness, volume, Wi-Fi and the other quick switches.",
+        "D-Slot Folder" => "One folder for D-Slot's own files: art, saves, themes and settings.",
+        "ROM Folder" => "The folder D-Slot looks in for your games.",
+        "Saves & States" => "Where saves are kept, and syncing them with RomM.",
+        "RomM Server" => "Browse and download games from your RomM server.",
+        "Cart Studio" => "Every cart's label and shell, to change one or many at once.",
+        "Refresh Library" => "Look through the ROM folder again for games added or removed.",
+        "Save Folder" => "The folder RetroArch and D-Slot keep game saves in.",
+        "Sync Saves with RomM" => "Send saves to your RomM server and bring them back on other devices.",
+        "Theme" => "Light or dark, the wallpaper, and the accent colour.",
+        "Home Screen" => "How the shelf looks: carousel or grid, recent games, titles and the status bar.",
+        "Artwork" => "Box art, screenshots and the second screen's game pages.",
+        "Controls" => "Button layout for each controller, and hotkeys in games.",
+        "About" => "D-Slot's version, and updates when one is waiting.",
+        "Run Setup Again" => "The first-run setup: folders, emulators and artwork, one step at a time.",
+        "Handheld" => "Sleep, standby and what this handheld does when it is closed.",
+        "Shelf View" => "Carts on a carousel, or a grid of covers.",
+        "Recent Games" => "A shelf of the games you played last.",
+        "Game Titles" => "Show each game's name under its cart.",
+        "Systems Page" => "The page of all your systems: scroll, grid, or off.",
+        "Status Bar" => "The clock, battery and icons along the top of the shelf.",
+        "Clock & Battery" => "Where the clock and battery sit.",
+        "Icon Row" => "Whether the status icons sit at the top or the bottom.",
+        "Wi-Fi & Bluetooth" => "Show Wi-Fi and Bluetooth in the status bar.",
+        "App Icons" => "Show the apps that are running in the status bar.",
+        "Mode" => "Dark, Light, OLED or Original.",
+        "Wallpaper" => "The picture behind the shelf and these menus.",
+        "Accent Color" => "The colour of highlights and bars.",
+        "Wallpaper Options" => "Blur, tint and each shelf's own wallpaper.",
+        _ => "",
+    }
 }
 
 fn narrow_label(label: &str) -> &str {
@@ -1197,6 +1264,10 @@ struct Engine {
     /// (a new count starts it again) and how many it has sent.
     disk_fill: (usize, usize, usize, usize),
     wallpaper_texture: Option<dslot_gfx::TexId>,
+    /// Liquid glass (Diego 2026-12-18): the wallpaper blurred far, for the
+    /// menus to show through, and the glass panel laid over it.
+    glass_backdrop: Option<dslot_gfx::TexId>,
+    glass_panel: Option<dslot_gfx::TexId>,
     wallpaper_personal: bool,
     /// How light the wallpaper is behind the status bar's top line.
     wallpaper_top_luma: Option<f32>,
@@ -1510,6 +1581,14 @@ impl Engine {
         steps.mark("settings and wallpaper read");
         let wallpaper_top_luma = wallpaper_pixels.as_deref()
             .map(|rgba| dslot_ui::top_line_luma(rgba, dslot_ui::native_w()));
+        let glass_backdrop = wallpaper_pixels.as_deref()
+            .and_then(|rgba| dslot_ui::glass_backdrop(rgba, dslot_ui::native_w(), dslot_ui::native_h()))
+            .map(|(rgba, w, h)| gpu.create_texture(w, h, &rgba));
+        let glass_panel = {
+            let (w, h) = (dslot_ui::native_w(), dslot_ui::native_h());
+            let unit = w as f32 / out_w() as f32;
+            Some(gpu.create_texture(w, h, &dslot_ui::glass_panel(w, h, 12.0 * unit, 26.0 * unit, 1.25 * unit)))
+        };
         let wallpaper_texture = wallpaper_pixels.map(|rgba|
             gpu.create_texture(dslot_ui::native_w(), dslot_ui::native_h(), &rgba));
         // Preserve existing Config/theme.txt custom colours as an opt-out.
@@ -1802,6 +1881,8 @@ impl Engine {
             settings,
             disk_fill: (0, 0, 0, 0),
             wallpaper_texture,
+            glass_backdrop,
+            glass_panel,
             wallpaper_personal,
             wallpaper_top_luma,
             shelf_wallpaper_texs: Vec::new(),
@@ -3080,7 +3161,32 @@ impl Engine {
                     None => selected_system_line("", "", games, "system"),
                 },
             })
+        } else if let (Some((page, label)), false, false) = (self.menu_focus(), self.inserted, self.awaiting_game) {
+            // A menu page (Diego 2026-12-18): its highlighted row and what
+            // it does, over the game still on the shelf.
+            let text = MENU_TEXT.get(label).copied().unwrap_or("");
+            let cart = self.shelves[self.active].carts.get(self.shelves[self.active].index);
+            Some(selected_menu_line(page, text, menu_help(text), cart.map(|cart|
+                selected_cart_line(cart.platform.name(), cart.navigation_title(),
+                    &cart.rom.to_string_lossy(), cart.platform.dir_name()))))
         } else { None }
+    }
+
+    /// A menu page with a bottom-screen explanation: its name and the
+    /// label of its highlighted row.
+    fn menu_focus(&self) -> Option<(&'static str, usize)> {
+        let pick = |rows: &[usize], row: usize| rows.get(row).copied();
+        match self.overlay {
+            ShelfOverlay::Menu { row } => Some(("Menu", pick(&MAIN_MENU_ROWS, row)?)),
+            ShelfOverlay::Library { row } => Some(("Library", pick(library_rows(), row)?)),
+            ShelfOverlay::SavesStates { row } => Some(("Saves & States", pick(saves_rows(), row)?)),
+            ShelfOverlay::Settings { row } => Some(("Settings", pick(settings_rows(), row)?)),
+            ShelfOverlay::GeneralSettings { row } => Some(("Home Screen", pick(&INTERFACE_PAGE_ROWS, row)?)),
+            ShelfOverlay::InterfaceSettings { row } => Some(("Status Bar", pick(interface_rows().0, row)?)),
+            ShelfOverlay::ThemeSettings { row } => Some(("Theme", pick(&THEME_ROWS, row)?)),
+            ShelfOverlay::RotateSettings { row } => Some(("Handheld", pick(&ROTATE_ROWS, row)?)),
+            _ => None,
+        }
     }
 
     pub(super) fn open_launch_with(&mut self) {
@@ -3470,6 +3576,13 @@ impl Engine {
         self.wallpaper_personal = personal;
         if let Some(rgba) = image.as_deref() {
             self.wallpaper_top_luma = Some(dslot_ui::top_line_luma(rgba, dslot_ui::native_w()));
+        }
+        if let Some((glass, w, h)) = image.as_deref()
+            .and_then(|rgba| dslot_ui::glass_backdrop(rgba, dslot_ui::native_w(), dslot_ui::native_h())) {
+            self.glass_backdrop = Some(match self.glass_backdrop {
+                Some(tex) => { self.gpu.update_texture(tex, w, h, &glass); tex }
+                None => self.gpu.create_texture(w, h, &glass),
+            });
         }
         if let Some(rgba) = image {
             self.wallpaper_texture = Some(if let Some(tex) = self.wallpaper_texture {
@@ -4685,10 +4798,7 @@ impl Engine {
 
     /// A menu's ground: opaque.
     fn draw_menu_ground(&self, _rows_top: f32, out: &mut Vec<Draw>) {
-        out.push(Draw::Rect {
-            x: 0.0, y: 0.0, w: out_w() as f32, h: OUT_H as f32,
-            colour: menu_ground(),
-        });
+        self.draw_glass_part(0.0, 0.0, out_w() as f32, OUT_H as f32, out);
     }
 
     fn draw_original_style_menu(&self, heading: usize, items: &[usize],
@@ -4913,10 +5023,7 @@ impl Engine {
             ShelfOverlay::About { row } => {
                 // The native KONKR sticker stays intact, shifted up to make room
                 // for two transparent menu rows and a non-focusable status line.
-                out.push(Draw::Rect {
-                    x: 0.0, y: 0.0, w: out_w() as f32, h: OUT_H as f32,
-                    colour: menu_ground(),
-                });
+                self.draw_glass_part(0.0, 0.0, out_w() as f32, OUT_H as f32, out);
                 // Narrower than the 720 of the KONKR's 3:2 (4:3 640, Retroid
                 // Pocket Classic 552, 1:1 480): the sticker shrinks to the
                 // width and the rows keep their right margin. It once went
@@ -5906,6 +6013,8 @@ mod select_menu_tests;
 mod shelf_grid_tests;
 #[cfg(all(test, target_os = "linux"))]
 mod accent_bar_tests;
+#[cfg(all(test, target_os = "linux"))]
+mod glass_look_tests;
 
 mod jni_exports;
 mod controls_ui;

@@ -137,10 +137,52 @@ internal object DSlotUi {
         return out
     }
 
+    /** Light grounds (Light, Original): dark text over pale glass. */
+    private val lightGlass: Boolean get() = menuInkFilter != null
+
+    private fun withAlpha(colour: Int, alpha: Float): Int =
+        (colour and 0xffffff) or ((alpha.coerceIn(0f, 1f) * 255).toInt() shl 24)
+
+    /** Liquid glass (Diego 2026-12-18): whether Android blurs what lies
+     *  behind a window here. Off (battery saver, some GPUs), the glass is
+     *  denser so the text still reads over the shelf. */
+    fun glassBlurs(context: Context): Boolean =
+        (context.getSystemService(Context.WINDOW_SERVICE) as? android.view.WindowManager)
+            ?.isCrossWindowBlurEnabled == true
+
+    /** A window's glass: the theme's ground tinted by its bar colour, see-
+     *  through over the blurred shelf, a sheen from the top and a bright
+     *  hairline edge as light catching glass. */
+    fun glassPanel(context: Context, blurred: Boolean): GradientDrawable {
+        val tint = blend(menuBackground, selected, .22f)
+        val alpha = when {
+            lightGlass -> if (blurred) .62f else .9f
+            else -> if (blurred) .58f else .88f
+        }
+        val sheen = blend(tint, Color.WHITE, if (lightGlass) .35f else .1f)
+        return GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(withAlpha(sheen, alpha), withAlpha(tint, alpha), withAlpha(tint, alpha))).apply {
+            cornerRadius = menuPixel(context, 26).toFloat()
+            setStroke(maxOf(1, menuPixel(context, 1)), withAlpha(Color.WHITE, if (lightGlass) .75f else .3f))
+        }
+    }
+
+    /** A selected row or tab: a brighter glass pill with its own edge,
+     *  over the window's glass. */
     fun rowBackground(context: Context, focused: Boolean): GradientDrawable =
         GradientDrawable().apply {
-            setColor(if (focused) selected else Color.TRANSPARENT)
-            cornerRadius = menuPixel(context, 11).toFloat()
+            cornerRadius = menuPixel(context, 16).toFloat()
+            if (focused) {
+                setColor(withAlpha(Color.WHITE, if (lightGlass) .62f else .2f))
+                setStroke(maxOf(1, menuPixel(context, 1)), withAlpha(Color.WHITE, if (lightGlass) .95f else .5f))
+            } else setColor(Color.TRANSPARENT)
+        }
+
+    /** An unchosen tab: a faint glass chip, so the row reads as tabs. */
+    fun chipBackground(context: Context): GradientDrawable =
+        GradientDrawable().apply {
+            cornerRadius = menuPixel(context, 16).toFloat()
+            setColor(withAlpha(Color.WHITE, if (lightGlass) .3f else .07f))
         }
 
     fun menuHeader(context: Context, title: String): View =

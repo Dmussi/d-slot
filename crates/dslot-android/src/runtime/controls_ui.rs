@@ -664,7 +664,7 @@ impl Engine {
         self.draw_menu_scrollbar(top, count, fade, out);
         self.draw_menu_header(self.controls_path(), face(&view.heading, true), fade, out);
         // The legend, under its own band.
-        out.push(Draw::Rect { x: 0.0, y: 420.0, w: width, h: 60.0, colour: menu_ground() });
+        self.draw_glass_part(0.0, 420.0, width, 60.0, out);
         for (tex, w, x) in centred_hints(&view.hints, LEGEND_GAP) {
             out.push(Draw::Tex { x, y: self.legend_y(), w: w as f32, h: HINT_H as f32, tex, alpha: fade });
         }

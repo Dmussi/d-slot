@@ -39,6 +39,18 @@ pub enum Draw {
         alpha: f32,
         turn: f32,
     },
+    /// Part of a texture: `part` is its u, v, width and height in 0..1,
+    /// stretched over x, y, w, h. Liquid glass's backdrop restored under a
+    /// page's bands (Diego 2026-12-18).
+    TexPart {
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        tex: TexId,
+        alpha: f32,
+        part: [f32; 4],
+    },
     Game,
     Shot {
         tex: TexId,
@@ -95,6 +107,7 @@ pub struct Sprites {
     u_paper: gl::types::GLint,
     u_ink: gl::types::GLint,
     u_span: gl::types::GLint,
+    u_sub: gl::types::GLint,
     /// The Draw::Ink in force, kept across a list split by Game draws.
     ink: std::cell::Cell<Option<InkMap>>,
     /// The Draw::Span in force, the same way.
@@ -159,7 +172,7 @@ impl Sprites {
             gl::RGBA,
             Some(&[255u8; 4]),
         );
-        let (u_rect, u_colour, u_turn, u_map, u_paper, u_ink, u_span);
+        let (u_rect, u_colour, u_turn, u_map, u_paper, u_ink, u_span, u_sub);
         unsafe {
             gl::UseProgram(prog);
             gl::Uniform1i(crate::gl::uniform_location(prog, "u_tex"), 0);
@@ -175,6 +188,8 @@ impl Sprites {
             u_paper = crate::gl::uniform_location(prog, "u_paper");
             u_ink = crate::gl::uniform_location(prog, "u_ink");
             u_span = crate::gl::uniform_location(prog, "u_span");
+            u_sub = crate::gl::uniform_location(prog, "u_sub");
+            gl::Uniform4f(u_sub, 0.0, 0.0, 1.0, 1.0);
             gl::Uniform1f(u_map, 0.0);
             gl::Uniform4f(u_span, SPAN_ALL[0], SPAN_ALL[1], SPAN_ALL[2], SPAN_ALL[3]);
         }
@@ -193,6 +208,7 @@ impl Sprites {
             u_paper,
             u_ink,
             u_span,
+            u_sub,
             ink: std::cell::Cell::new(None),
             span: std::cell::Cell::new(None),
         })
@@ -278,6 +294,7 @@ impl Sprites {
         }
         self.set_span(self.span.get());
         let mut mapped = false;
+        let mut part_set = false;
         for item in items {
             let (x, y, w, h, tex, colour, turn) = match *item {
                 Draw::Ink(map) => {
@@ -323,8 +340,20 @@ impl Sprites {
                     Some(t) => (x, y, w, h, *t, [1.0, 1.0, 1.0, alpha], turn),
                     None => continue,
                 },
+                Draw::TexPart { x, y, w, h, tex, alpha, part } => match self.textures.get(tex.0) {
+                    Some(t) => {
+                        unsafe { gl::Uniform4f(self.u_sub, part[0], part[1], part[2], part[3]) };
+                        part_set = true;
+                        (x, y, w, h, *t, [1.0, 1.0, 1.0, alpha], 0.0)
+                    }
+                    None => continue,
+                },
                 Draw::Game | Draw::Shot { .. } => continue,
             };
+            if part_set && !matches!(item, Draw::TexPart { .. }) {
+                unsafe { gl::Uniform4f(self.u_sub, 0.0, 0.0, 1.0, 1.0) };
+                part_set = false;
+            }
             // Only textures take the ink; a Rect keeps its own colour.
             let map = self.ink.get().is_some() && !matches!(item, Draw::Rect { .. });
             if map != mapped {
@@ -346,6 +375,9 @@ impl Sprites {
         }
         if mapped {
             unsafe { gl::Uniform1f(self.u_map, 0.0) };
+        }
+        if part_set {
+            unsafe { gl::Uniform4f(self.u_sub, 0.0, 0.0, 1.0, 1.0) };
         }
         if self.span.get().is_some() {
             self.set_span(None);

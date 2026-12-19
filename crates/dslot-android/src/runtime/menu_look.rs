@@ -244,7 +244,8 @@ impl Engine {
         let cursor = if self.menu_cursor_y.is_finite() { self.menu_cursor_y }
             else { top + selected as f32 * QUICK_PITCH };
         let y = (cursor - scroll).clamp(top - QUICK_PITCH, top + shown * QUICK_PITCH);
-        self.draw_menu_pill(PILL_LEFT, x1, y + (QUICK_PITCH - PILL_H as f32) / 2.0, alpha, out);
+        // A little see-through, glass over glass (Diego 2026-12-18).
+        self.draw_menu_pill(PILL_LEFT, x1, y + (QUICK_PITCH - PILL_H as f32) / 2.0, alpha * 0.84, out);
     }
 
     /// Hide what a long page's sliding rows leave above and below its six.
@@ -252,8 +253,35 @@ impl Engine {
         if count <= VISIBLE_ROWS { return; }
         let width = out_w() as f32;
         let bottom = top + VISIBLE_ROWS as f32 * QUICK_PITCH - 2.0;
-        out.push(Draw::Rect { x: 0.0, y: 0.0, w: width, h: top + 2.0, colour: menu_ground() });
-        out.push(Draw::Rect { x: 0.0, y: bottom, w: width, h: OUT_H as f32 - bottom, colour: menu_ground() });
+        self.draw_glass_part(0.0, 0.0, width, top + 2.0, out);
+        self.draw_glass_part(0.0, bottom, width, OUT_H as f32 - bottom, out);
+    }
+
+    /// Liquid glass (Diego 2026-12-18) over part of the screen, canvas
+    /// units: the wallpaper blurred (the theme's ground with Wallpaper
+    /// None), the theme's ground over it half see-through, then the glass
+    /// panel. A page's whole ground, or a band hiding its sliding rows,
+    /// the same pixels as the ground under it.
+    pub(super) fn draw_glass_part(&self, x: f32, y: f32, w: f32, h: f32, out: &mut Vec<Draw>) {
+        let (sw, sh) = (out_w() as f32, OUT_H as f32);
+        let part = [x / sw, y / sh, w / sw, h / sh];
+        let ground = menu_ground();
+        let backdrop = self.glass_backdrop.filter(|_| !self.wallpaper_none());
+        self.without_ink(out, |out| {
+            match backdrop {
+                Some(tex) => {
+                    out.push(Draw::TexPart { x, y, w, h, tex, alpha: 1.0, part });
+                    // Light grounds take a little more of their colour, so
+                    // their dark text still reads.
+                    let tint = if self.menu_ink().is_some() { 0.62 } else { 0.52 };
+                    out.push(Draw::Rect { x, y, w, h, colour: [ground[0], ground[1], ground[2], tint] });
+                }
+                None => out.push(Draw::Rect { x, y, w, h, colour: ground }),
+            }
+            if let Some(tex) = self.glass_panel {
+                out.push(Draw::TexPart { x, y, w, h, tex, alpha: 1.0, part });
+            }
+        });
     }
 
     /// A long page's scroll bar, right of its rows.
@@ -609,27 +637,33 @@ mod render {
             let at = (((y * k) as usize) * w as usize + (x * k) as usize) * 4;
             [rgba[at], rgba[at + 1], rgba[at + 2]]
         };
+        // Liquid glass (Diego 2026-12-18): the ground is the theme's colour
+        // over the blurred wallpaper and under the glass, so near it.
+        let near = |got: [u8; 3], want: [u8; 3]| {
+            let off = (0..3).map(|i| (got[i] as i32 - want[i] as i32).abs()).max().unwrap();
+            assert!(off <= 56, "{got:?} is far from {want:?}");
+        };
         // Dark: no palette, no ink.
-        assert_eq!(pixel(&mut engine, 700.0, 460.0), menu_style::menu_ground_rgb());
+        near(pixel(&mut engine, 700.0, 460.0), menu_style::menu_ground_rgb());
         assert!(engine.menu_ink().is_none());
         // Dark > OLED > Light.
         engine.cycle_appearance(true);
         engine.cycle_appearance(true);
-        assert_eq!(pixel(&mut engine, 700.0, 460.0), menu_style::MenuPalette::LIGHT.ground);
+        near(pixel(&mut engine, 700.0, 460.0), menu_style::MenuPalette::LIGHT.ground);
         assert!(engine.menu_ink().is_some());
-        // The selected row's bar is white and its label dark.
+        // The selected row's bar is white, a little see-through, and its label dark.
         let top = engine.menu_rows_top(6) + QUICK_PITCH;
-        assert_eq!(pixel(&mut engine, 300.0, top + 8.0), [255, 255, 255]);
+        assert!(pixel(&mut engine, 300.0, top + 8.0).iter().all(|&v| v >= 215));
         let darkest = (40..240).map(|x| pixel(&mut engine, x as f32, top + QUICK_PITCH / 2.0))
             .map(|c| c.iter().map(|&v| v as u32).sum::<u32>()).min().unwrap();
         assert!(darkest < 3 * 90, "the selected label isn't dark: {darkest}");
         // Original on a GBA shelf: indigo, white text, nothing redrawn.
         engine.cycle_appearance(true);
-        assert_eq!(pixel(&mut engine, 700.0, 460.0), menu_style::MenuPalette::original(6).ground);
+        near(pixel(&mut engine, 700.0, 460.0), menu_style::MenuPalette::original(6).ground);
         assert!(engine.menu_ink().is_none());
         // Back to Dark.
         engine.cycle_appearance(true);
-        assert_eq!(pixel(&mut engine, 700.0, 460.0), menu_style::menu_ground_rgb());
+        near(pixel(&mut engine, 700.0, 460.0), menu_style::menu_ground_rgb());
         assert!(menu_style::palette().is_none());
     }
 

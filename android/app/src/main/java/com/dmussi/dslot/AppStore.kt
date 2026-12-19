@@ -385,7 +385,9 @@ internal object AppStore {
     private val found = java.util.concurrent.ConcurrentHashMap<String, StoreRelease>()
 
     /** Apps > Get Apps. [onClose] when its last window closes. */
-    fun openWindow(activity: Activity, onClose: () -> Unit) {
+    fun openWindow(activity: Activity, onClosed: () -> Unit) {
+        // The bottom screen shows the highlighted app while Get Apps is up.
+        val onClose = { SecondScreen.windowCard = null; onClosed() }
         noteInstalls(activity)
         DSlotToast.makeText(activity, "Loading apps…", Toast.LENGTH_SHORT).show()
         worker.execute {
@@ -397,6 +399,24 @@ internal object AppStore {
                 showList(activity, ALL, note, onClose)
             }
         }
+    }
+
+    /** The bottom screen's card for an app: what it is, where it comes
+     *  from, and whether it is installed or has an update. */
+    private fun card(activity: Activity, app: StoreApp): SecondScreen.Card {
+        val have = installed(activity, app.id)
+        val release = found[key(app)]
+        val from = runCatching { Uri.parse(app.url).host.orEmpty().removePrefix("www.") }.getOrDefault("")
+        val subtitle = listOfNotNull(app.categories.firstOrNull(), app.author.ifBlank { null }, from.ifBlank { null })
+            .distinct().joinToString(" · ")
+        val state = when {
+            have == null -> "Not installed."
+            release != null && updateAvailable(activity, app, release) ->
+                "Installed: ${have.first.ifBlank { "yes" }}. Update: ${release.version}."
+            else -> "Installed: ${have.first.ifBlank { "yes" }}."
+        }
+        val body = listOf(app.about.trim(), state).filter { it.isNotBlank() }.joinToString("\n\n")
+        return SecondScreen.Card(app.name, subtitle, body)
     }
 
     private fun categories(): List<String> =
@@ -430,11 +450,12 @@ internal object AppStore {
                 release != null && updateAvailable(activity, app, release) -> "   UPDATE"
                 else -> "   INSTALLED"
             }
-            dialog.addRow(app.name + state) {
+            val row = dialog.addRow(app.name + state) {
                 replaced = true
                 dialog.dismiss()
                 showApp(activity, app) { showList(activity, category, "", onClose) }
             }
+            dialog.onFocus(row) { SecondScreen.windowCard = card(activity, app) }
         }
         if (category == INSTALLED || category == UPDATES) {
             dialog.addButton("CHECK FOR UPDATES") {
@@ -448,17 +469,25 @@ internal object AppStore {
                 }
             }
         }
-        dialog.addButton("ADD AN APP") {
+        val add = dialog.addButton("ADD AN APP") {
             replaced = true
             dialog.dismiss()
             showAdd(activity, { showList(activity, AppSources.MY_APPS, "", onClose) }) {
                 showList(activity, category, "", onClose)
             }
         }
-        dialog.addButton("APP LISTS") {
+        val listsRow = dialog.addButton("APP LISTS") {
             replaced = true
             dialog.dismiss()
             showSources(activity) { showList(activity, category, "", onClose) }
+        }
+        dialog.onFocus(add) {
+            SecondScreen.windowCard = SecondScreen.Card("Add an App", "Get Apps",
+                "Add any app by its address: a GitHub or Codeberg project, an F-Droid page, or a page with an APK link.")
+        }
+        dialog.onFocus(listsRow) {
+            SecondScreen.windowCard = SecondScreen.Card("App Lists", "Get Apps",
+                "The Obtainium lists Get Apps reads. Add a list by its address, or remove one.")
         }
         // The lists as tabs across the top; L1 and R1 step through them.
         dialog.setTabs(cats, at) { swap(cats[it]) }
@@ -467,6 +496,7 @@ internal object AppStore {
     }
 
     private fun showApp(activity: Activity, app: StoreApp, back: () -> Unit) {
+        SecondScreen.windowCard = card(activity, app)
         val have = installed(activity, app.id)
         val head = buildString {
             append(app.name)

@@ -5,7 +5,8 @@ use dslot_ui::{
 
 fn bottom_edge(d: &Draw) -> Option<f32> {
     match *d {
-        Draw::Rect { y, h, .. } | Draw::Tex { y, h, .. } | Draw::Turned { y, h, .. } => Some(y + h),
+        Draw::Rect { y, h, .. } | Draw::Tex { y, h, .. } | Draw::Turned { y, h, .. }
+        | Draw::TexPart { y, h, .. } => Some(y + h),
         Draw::Game | Draw::Shot { .. } | Draw::Ink(_) | Draw::Span(_) => None,
     }
 }
