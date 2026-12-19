@@ -567,7 +567,11 @@ internal class DSlotModalDialog(
         dialog.show()
         dialog.window?.apply {
             setWindowAnimations(R.style.DSlotWindowAnimation)
-            // The shelf shows through, blurred where Android can.
+            // The shelf shows through, blurred where Android can. The
+            // surface must keep its alpha: an opaque one never clears what
+            // a scrolled row leaves behind, and the rows smeared over each
+            // other (Diego 2026-12-18, Get Apps).
+            setFormat(android.graphics.PixelFormat.TRANSLUCENT)
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             if (blurred) {
                 addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
