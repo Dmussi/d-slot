@@ -141,7 +141,7 @@ internal object DSlotUi {
     /** Light grounds (Light, Original): dark text over pale glass. */
     private val lightGlass: Boolean get() = menuInkFilter != null
 
-    private fun withAlpha(colour: Int, alpha: Float): Int =
+    fun withAlpha(colour: Int, alpha: Float): Int =
         (colour and 0xffffff) or ((alpha.coerceIn(0f, 1f) * 255).toInt() shl 24)
 
     /** Liquid glass (Diego 2026-12-18): whether Android blurs what lies

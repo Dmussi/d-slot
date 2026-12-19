@@ -298,6 +298,12 @@ internal class SecondScreen(
         private lateinit var dots: TextView
         private lateinit var hint: TextView
         private lateinit var column: LinearLayout
+        /** Frosted glass under the bottom screen (Diego 2026-12-19: the black
+         *  looked off): the game's picture, tiny and blurred, behind a tint
+         *  of the theme's ground, under a glass panel like the windows'. */
+        private lateinit var backdrop: ImageView
+        private lateinit var frost: View
+        private var backdropFrom: android.graphics.Bitmap? = null
         /** The glass card over the stage (Diego 2026-12-18). */
         private lateinit var cardView: LinearLayout
         private lateinit var cardSub: TextView
@@ -479,7 +485,23 @@ internal class SecondScreen(
             }
             column.setOnTouchListener(swipe)
             factsScroll.setOnTouchListener(swipe)
-            setContentView(column)
+            backdrop = ImageView(context).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                val soft = DSlotUi.dp(context, 36).toFloat()
+                setRenderEffect(android.graphics.RenderEffect.createBlurEffect(
+                    soft, soft, android.graphics.Shader.TileMode.CLAMP))
+            }
+            frost = View(context)
+            val edge = DSlotUi.dp(context, 10)
+            val root = android.widget.FrameLayout(context).apply {
+                addView(backdrop, android.widget.FrameLayout.LayoutParams(-1, -1))
+                addView(frost, android.widget.FrameLayout.LayoutParams(-1, -1))
+                addView(column, android.widget.FrameLayout.LayoutParams(-1, -1).apply {
+                    setMargins(edge, edge, edge, edge)
+                })
+            }
+            setContentView(root)
+            setBackdrop(null)
             paint()
             render()
         }
@@ -493,7 +515,10 @@ internal class SecondScreen(
             val ink = DSlotUi.menuInk
             val lightGround = ink != DSlotUi.ink
             window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(ground))
-            column.setBackgroundColor(ground)
+            // Glass: the art shows through the tint, the panel's rim and
+            // sheen over it, as in the windows on the top screen.
+            if (::frost.isInitialized) frost.setBackgroundColor(DSlotUi.withAlpha(ground, if (lightGround) .5f else .45f))
+            column.background = DSlotUi.glassPanel(context, blurred = true)
             for (view in listOf(facts, systemFacts, title)) view.setTextColor(ink)
             for (view in listOf(dots, hint)) view.setTextColor(DSlotUi.menuMuted)
             if (::cardView.isInitialized) {
@@ -504,6 +529,28 @@ internal class SecondScreen(
             }
             // The gold is too pale on a light ground: drawn deeper there.
             system.setTextColor(if (lightGround) android.graphics.Color.rgb(150, 112, 30) else DSlotUi.accent)
+        }
+
+        /** The glass's colours from [from], the picture on show (the shelf's
+         *  last snapshot with none yet). Shrunk to a few pixels first, so the
+         *  blur is cheap and only the colours stay; a new one fades in. */
+        private fun setBackdrop(from: android.graphics.Bitmap?) {
+            if (!::backdrop.isInitialized) return
+            val source = from ?: (if (backdrop.drawable == null) lastShelf else null) ?: return
+            if (source === backdropFrom) return
+            backdropFrom = source
+            val wide = 48
+            val high = (wide * source.height / source.width.coerceAtLeast(1)).coerceIn(8, 96)
+            val small = try {
+                android.graphics.Bitmap.createScaledBitmap(source, wide, high, true)
+            } catch (_: Throwable) { return }
+            val next = android.graphics.drawable.BitmapDrawable(context.resources, small)
+            val before = backdrop.drawable.let { (it as? android.graphics.drawable.TransitionDrawable)?.getDrawable(1) ?: it }
+            if (before == null) { backdrop.setImageDrawable(next); return }
+            val fade = android.graphics.drawable.TransitionDrawable(arrayOf(before, next))
+            fade.isCrossFadeEnabled = true
+            backdrop.setImageDrawable(fade)
+            fade.startTransition(350)
         }
 
         override fun onStop() {
@@ -607,6 +654,7 @@ internal class SecondScreen(
                     main.post {
                         if (mine != token) return@post
                         systemPicture.setImageBitmap(bitmap)
+                        setBackdrop(bitmap)
                         systemLogo.setImageBitmap(logo)
                         systemLogo.visibility = if (logo != null) View.VISIBLE else View.GONE
                         systemFacts.text = text
@@ -696,9 +744,11 @@ internal class SecondScreen(
                         if (shown == Page.INFO) {
                             facts.text = infoText(result as? SecondScreenArt.Info, played)
                             infoShot.setImageBitmap(shot)
+                            setBackdrop(shot)
                             infoShot.visibility = if (shot != null) View.VISIBLE else View.GONE
                         } else {
                             picture.setImageBitmap(bitmap)
+                            setBackdrop(bitmap)
                             if (bitmap == null) {
                                 hint.text = "No ${shown.title.lowercase(java.util.Locale.ROOT)} found"
                                 hint.visibility = View.VISIBLE

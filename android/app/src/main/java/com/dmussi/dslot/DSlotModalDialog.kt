@@ -693,4 +693,4 @@ internal class DSlotModalDialog(
 
 /** The shelf's last frosted picture: the next window shows it at once,
  *  while its own copy is taken. */
-@Volatile private var lastShelf: android.graphics.Bitmap? = null
+@Volatile internal var lastShelf: android.graphics.Bitmap? = null
