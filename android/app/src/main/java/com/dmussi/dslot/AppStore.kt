@@ -134,7 +134,7 @@ internal object AppStore {
         val failed = ArrayList<String>()
         for (url in sources(context)) {
             val file = cache(context, url)
-            val text = runCatching { fetch(url, MAX_LIST).also { file.writeText(it) } }
+            val text = runCatching { fetchList(url).also { file.writeText(it) } }
                 .getOrElse { if (file.isFile) file.readText() else { failed += url; null } }
                 ?: continue
             runCatching { AppSources.parse(text) }.getOrElse { failed += url; emptyList() }
@@ -144,6 +144,32 @@ internal object AppStore {
             .forEach { apps.putIfAbsent(it.id.ifBlank { it.url }, it) }
         AppSources.parse(AppSources.BUILT_IN).forEach { apps.putIfAbsent("built-in:" + it.url, it) }
         return apps.values.sortedBy { it.name.lowercase(Locale.ROOT) } to failed
+    }
+
+    /**
+     * A list's text. A list kept in a GitHub repo that has gone (Diego
+     * 2026-12-22: the emulation pack dropped its -latest.json and now ships
+     * the list only with each release, so Get Apps showed one app) is taken
+     * from the repo's newest release instead: its .json asset.
+     */
+    private fun fetchList(url: String): String {
+        val first = runCatching { fetch(url, MAX_LIST) }
+        first.getOrNull()?.let { return it }
+        val repo = Regex("^https://raw\\.githubusercontent\\.com/([^/]+)/([^/]+)/").find(url)
+            ?: throw first.exceptionOrNull()!!
+        val (owner, name) = repo.destructured
+        val release = JSONObject(fetch("https://api.github.com/repos/$owner/$name/releases/latest", MAX_PAGE,
+            listOf("Accept" to "application/vnd.github+json")))
+        val assets = release.optJSONArray("assets") ?: throw first.exceptionOrNull()!!
+        val wanted = url.substringAfterLast('/').substringBefore("-latest").substringBefore(".json")
+        val jsons = (0 until assets.length()).map { assets.getJSONObject(it) }
+            .filter { it.optString("name").endsWith(".json", true) }
+        // "obtainium-emulation-pack-v1.2.3.json" first, then any like it.
+        val versioned = Regex("^" + Regex.escape(wanted) + "-v?[0-9]", RegexOption.IGNORE_CASE)
+        val asset = jsons.firstOrNull { versioned.containsMatchIn(it.optString("name")) }
+            ?: jsons.firstOrNull { it.optString("name").startsWith(wanted, true) } ?: jsons.firstOrNull()
+            ?: throw first.exceptionOrNull()!!
+        return fetch(asset.getString("browser_download_url"), MAX_LIST)
     }
 
     // ---- Network -------------------------------------------------------
